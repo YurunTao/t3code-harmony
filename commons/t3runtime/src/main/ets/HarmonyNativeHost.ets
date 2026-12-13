@@ -9,11 +9,11 @@
  */
 
 import { hilog } from "@kit.PerformanceAnalysisKit";
-import { http, webSocket, connection, BearerTypes } from "@kit.NetworkKit";
+import { http, webSocket, connection } from "@kit.NetworkKit";
 import { assetStore } from "@kit.AssetStoreKit";
 import { fileIo as fs } from "@kit.CoreFileKit";
 import { cryptoFramework } from "@kit.CryptoArchitectureKit";
-import { url as urlKit } from "@kit.ArkTS";
+import { url as urlKit, util } from "@kit.ArkTS";
 import { deviceInfo, systemDateTime } from "@kit.BasicServicesKit";
 import {
   type NativeHost,
@@ -248,23 +248,16 @@ export class HarmonyNativeHost implements NativeHost {
   }
 
   private readNetPath(): NativeNetworkPath {
-    // TODO(Gate 0): confirm getNetCapabilities shape on the target SDK.
+    // TODO(Gate 0): confirm the synchronous capabilities API and the bearer-type enum on the target
+    // SDK. Phase 0 reports online/offline only; Wi-Fi-vs-cellular kind detection lands with the Phase 1
+    // reconnect probe. Wrapped so an API mismatch degrades to "unknown" rather than throwing.
     try {
-      const caps = connection.getNetCapabilities();
-      if (caps === undefined) {
+      const caps = connection.getNetCapabilitiesSync();
+      if (caps === undefined || caps === null) {
         return { status: "offline", kind: "other" };
       }
-      const bearers = caps.bearerTypes ?? [];
-      let kind: NativeNetworkPath["kind"] = "other";
-      if (bearers.includes(BearerTypes.BEARER_WIFI)) {
-        kind = "wifi";
-      } else if (bearers.includes(BearerTypes.BEARER_MOBILE) || bearers.includes(BearerTypes.BEARER_CELLULAR)) {
-        kind = "cellular";
-      } else if (bearers.includes(BearerTypes.BEARER_ETHERNET)) {
-        kind = "ethernet";
-      }
-      const up = (caps.linkUpBands ?? []).length > 0 || (caps.linkDownBands ?? []).length > 0;
-      return { status: up ? "online" : "offline", kind };
+      const bands = [...(caps.linkUpBands ?? []), ...(caps.linkDownBands ?? [])];
+      return { status: bands.length > 0 ? "online" : "offline", kind: "other" };
     } catch {
       return { status: "unknown", kind: "other" };
     }
@@ -337,7 +330,8 @@ export class HarmonyNativeHost implements NativeHost {
       const buffer = new ArrayBuffer(stat.size);
       fs.readSync(file.fd, buffer);
       const bytes = new Uint8Array(buffer);
-      return new TextDecoder().decode(bytes);
+      // ArkTS has no guaranteed global TextDecoder; @kit.ArkTS util is the native equivalent.
+      return new util.TextDecoder("utf-8").decode(bytes);
     } finally {
       fs.closeSync(file);
     }
@@ -349,8 +343,8 @@ export class HarmonyNativeHost implements NativeHost {
     const tmp = `${absolute}.tmp`;
     const file = fs.openSync(tmp, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
     try {
-      const bytes = new TextEncoder().encode(contents);
-      fs.writeSync(file.fd, bytes);
+      // fs.writeSync accepts a string and encodes it as UTF-8; avoids a TextEncoder dependency.
+      fs.writeSync(file.fd, contents);
     } finally {
       fs.closeSync(file);
     }
