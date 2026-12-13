@@ -38,6 +38,10 @@
     {
       "name": "t3runtime",
       "srcPath": "./commons/t3runtime"
+    },
+    {
+      "name": "uikit",
+      "srcPath": "./commons/uikit"
     }
   ]
 }

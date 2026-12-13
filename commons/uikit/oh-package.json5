@@ -1,0 +1,12 @@
+{
+  "name": "uikit",
+  "version": "1.0.0",
+  "description": "T3 Code HarmonyOS design system: responsive breakpoints and the WorkspaceShell layout.",
+  "main": "Index.ets",
+  "author": "T3 Code Harmony",
+  "license": "MIT",
+  "dependencies": {
+    "t3runtime": "file:../t3runtime"
+  },
+  "devDependencies": {}
+}

@@ -1,119 +1,285 @@
 /**
- * Phase 0 debug page — the smallest surface that exercises the whole runtime:
- * pair with a `t3` server from a pairing URL, then list the registered environments. It proves the
- * native host, the bundled connection graph, secure-storage persistence, and the ArkUI layer all wire
- * together on device. Later phases replace this with the full session list / chat timeline.
+ * App root — the Phase 1 workspace shell.
+ *
+ * Wires the reactive stores (EnvironmentStore / ShellStore / ThreadStore) to `WorkspaceShell`:
+ *   - sidebar:   paired environments + the selected environment's thread list + pairing form;
+ *   - content:   the selected thread's timeline + composer, or a prompt when nothing is selected;
+ *   - inspector: reserved for Phase 2+ (diff / git / files).
+ *
+ * The runtime is started by `EntryAbility`; this page binds the stores to it. Deep ArkUI V2 specifics
+ * (@BuilderParam passing, @Trace reactivity, window-size wiring) are Gate 0 refinement items — the
+ * store/layout architecture here is what matters and mirrors the plan.
  */
 
-import { T3RuntimeClient } from "t3runtime";
-import type { EnvironmentSummary } from "t3runtime";
-
-function errorMessage(error: Object): string {
-  return error instanceof Error ? error.message : String(error);
-}
+import { WorkspaceShell, breakpointStore } from "uikit";
+import {
+  EnvironmentStore,
+  ShellStore,
+  ThreadStore,
+  T3RuntimeClient,
+  themeStore,
+  type EnvironmentSummary,
+  type ThreadItem,
+  type ThreadRow,
+} from "t3runtime";
 
 @Entry
-@Component
+@ComponentV2
 struct Index {
-  @State pairingUrl: string = "";
-  @State statusMessage: string = "Idle";
-  @State environments: EnvironmentSummary[] = [];
-  @State isBusy: boolean = false;
+  private envStore: EnvironmentStore = new EnvironmentStore();
+  private shellStore: ShellStore = new ShellStore();
+  private threadStore: ThreadStore = new ThreadStore();
+
+  @Local selectedThreadId: string = "";
+  @Local composerText: string = "";
+  @Local pairingUrl: string = "";
+  @Local statusMessage: string = "";
+  @Local isBusy: boolean = false;
 
   aboutToAppear(): void {
-    this.refresh();
+    const runtime = T3RuntimeClient.shared().getRuntime();
+    this.envStore.bind(runtime);
+    // Gate 0: sync with the real system color mode + initial window width via the window-size listener.
+    themeStore.initSystem(false);
+    breakpointStore.update(1280);
   }
 
-  async refresh(): Promise<void> {
-    try {
-      const result = await T3RuntimeClient.shared().listEnvironments();
-      this.environments = result.slice();
-      this.statusMessage = `Loaded ${this.environments.length} environment(s)`;
-    } catch (error) {
-      this.statusMessage = `Error: ${errorMessage(error as Object)}`;
+  aboutToDisappear(): void {
+    this.threadStore.unbind();
+    this.shellStore.unbind();
+    this.envStore.unbind();
+  }
+
+  private runtime(): ReturnType<T3RuntimeClient["getRuntime"]> {
+    return T3RuntimeClient.shared().getRuntime();
+  }
+
+  private selectEnvironment(environmentId: string): void {
+    this.envStore.select(environmentId);
+    this.threadStore.unbind();
+    this.selectedThreadId = "";
+    this.shellStore.bind(this.runtime(), environmentId);
+  }
+
+  private selectThread(row: ThreadRow): void {
+    this.selectedThreadId = row.id;
+    this.threadStore.bind(this.runtime(), this.envStore.selectedId, row.id);
+  }
+
+  private send(): void {
+    if (this.composerText.trim().length === 0) {
+      return;
     }
+    this.threadStore.send(this.composerText);
+    this.composerText = "";
   }
 
-  async pair(): Promise<void> {
+  private pair(): void {
     const url = this.pairingUrl.trim();
     if (url.length === 0) {
       this.statusMessage = "Enter a pairing URL first";
       return;
     }
     this.isBusy = true;
-    try {
-      const environmentId = await T3RuntimeClient.shared().registerPairing({ pairingUrl: url });
-      this.statusMessage = `Paired environment: ${environmentId}`;
-      this.pairingUrl = "";
-      await this.refresh();
-    } catch (error) {
-      this.statusMessage = `Pairing failed: ${errorMessage(error as Object)}`;
-    } finally {
-      this.isBusy = false;
-    }
+    this.statusMessage = "Pairing…";
+    T3RuntimeClient.shared()
+      .registerPairing({ pairingUrl: url })
+      .then((environmentId: string) => {
+        this.statusMessage = `Paired: ${environmentId}`;
+        this.pairingUrl = "";
+        this.selectEnvironment(environmentId);
+      })
+      .catch((error: unknown) => {
+        this.statusMessage = `Pairing failed: ${error instanceof Error ? error.message : String(error)}`;
+      })
+      .finally(() => {
+        this.isBusy = false;
+      });
   }
 
-  build() {
+  @Builder
+  sidebar() {
     Column() {
-      Text("T3 Code")
-        .fontSize(28)
-        .fontWeight(FontWeight.Bold)
-        .margin({ top: 24, bottom: 8 })
-
-      Text("Remote control for your t3 coding-agent server")
+      Text("Environments")
         .fontSize(13)
-        .fontColor("#888888")
-        .margin({ bottom: 20 })
+        .fontColor(this.envStoreSelectedColor())
+        .margin({ top: 12, bottom: 4 })
 
-      TextInput({ placeholder: "Pairing URL (from `t3 pair`)", text: this.pairingUrl })
-        .height(44)
-        .margin({ left: 16, right: 16 })
-        .onChange((value: string) => {
-          this.pairingUrl = value;
-        })
-
-      Row({ space: 12 }) {
-        Button("Pair")
-          .onClick(() => {
-            this.pair();
-          })
-          .enabled(!this.isBusy)
-        Button("Refresh")
-          .onClick(() => {
-            this.refresh();
-          })
-          .enabled(!this.isBusy)
-          .backgroundColor("#555555")
+      List({ space: 2 }) {
+        ForEach(this.envStore.environments, (env: EnvironmentSummary) => {
+          ListItem() {
+            Text(env.label.length > 0 ? env.label : env.environmentId)
+              .fontSize(15)
+              .padding(10)
+              .width("100%")
+              .onClick(() => {
+                this.selectEnvironment(env.environmentId);
+              })
+          }
+        }, (env: EnvironmentSummary) => env.environmentId)
       }
-      .margin({ top: 12 })
+      .height(140)
 
-      Text(this.statusMessage)
+      Divider()
+
+      Text("Threads")
         .fontSize(13)
-        .fontColor("#666666")
-        .margin({ top: 16, left: 16, right: 16 })
+        .fontColor(this.envStoreSelectedColor())
+        .margin({ top: 8, bottom: 4 })
 
-      List({ space: 8 }) {
-        ForEach(this.environments, (item: EnvironmentSummary) => {
+      List({ space: 2 }) {
+        ForEach(this.shellStore.threads, (row: ThreadRow) => {
           ListItem() {
             Column() {
-              Text(item.label)
-                .fontSize(16)
-                .fontWeight(FontWeight.Medium)
-              Text(item.environmentId)
-                .fontSize(12)
-                .fontColor("#999999")
+              Text(row.title).fontSize(15).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(row.status).fontSize(11).fontColor("#888888")
             }
             .alignItems(HorizontalAlign.Start)
             .width("100%")
-            .padding(12)
+            .padding(10)
+            .onClick(() => {
+              this.selectThread(row);
+            })
           }
-        }, (item: EnvironmentSummary) => item.environmentId)
+        }, (row: ThreadRow) => row.id)
       }
-      .width("100%")
       .layoutWeight(1)
-      .margin({ top: 12 })
+
+      Divider()
+
+      // Pairing form
+      TextInput({ placeholder: "Pairing URL (t3 pair)", text: this.pairingUrl })
+        .fontSize(13)
+        .margin({ left: 8, right: 8 })
+        .onChange((value: string) => {
+          this.pairingUrl = value;
+        })
+      Button("Pair")
+        .fontSize(14)
+        .enabled(!this.isBusy)
+        .margin({ top: 6, bottom: 6 })
+        .onClick(() => {
+          this.pair();
+        })
+      Text(this.statusMessage)
+        .fontSize(11)
+        .fontColor("#888888")
+        .margin({ bottom: 8 })
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .width("100%")
     .height("100%")
+  }
+
+  @Builder
+  content() {
+    Column() {
+      if (this.selectedThreadId.length === 0) {
+        Column() {
+          Text("T3 Code")
+            .fontSize(24)
+            .fontWeight(FontWeight.Bold)
+          Text("Pair an environment, then pick a thread")
+            .fontSize(13)
+            .fontColor("#888888")
+            .margin({ top: 8 })
+        }
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else {
+        List({ space: 10 }) {
+          ForEach(this.threadItems(), (item: ThreadItem) => {
+            ListItem() {
+              Column() {
+                Text(this.itemLabel(item.kind))
+                  .fontSize(11)
+                  .fontColor("#888888")
+                Text(item.text)
+                  .fontSize(15)
+                  .width("100%")
+              }
+              .alignItems(HorizontalAlign.Start)
+              .width("100%")
+              .padding(10)
+            }
+          }, (item: ThreadItem) => item.id)
+        }
+        .layoutWeight(1)
+
+        Divider()
+
+        Row({ space: 8 }) {
+          TextInput({ placeholder: "Message…", text: this.composerText })
+            .layoutWeight(1)
+            .onChange((value: string) => {
+              this.composerText = value;
+            })
+          Button("Send")
+            .onClick(() => {
+              this.send();
+            })
+        }
+        .width("100%")
+        .padding(8)
+      }
+    }
+    .width("100%")
+    .height("100%")
+  }
+
+  @Builder
+  inspector() {
+    Column() {
+      Text("Inspector")
+        .fontSize(13)
+        .fontColor("#888888")
+        .margin(12)
+      Text("Diff / Git / Files arrive in Phase 2.")
+        .fontSize(12)
+        .fontColor("#aaaaaa")
+        .margin({ left: 12, right: 12 })
+    }
+    .width("100%")
+    .height("100%")
+  }
+
+  private threadItems(): ThreadItem[] {
+    const thread = this.threadStore.thread;
+    return thread === null ? [] : thread.items;
+  }
+
+  private itemLabel(kind: ThreadItem["kind"]): string {
+    if (kind === "user") {
+      return "You";
+    }
+    if (kind === "assistant") {
+      return "Assistant";
+    }
+    if (kind === "tool") {
+      return "Tool";
+    }
+    if (kind === "plan") {
+      return "Plan";
+    }
+    return kind;
+  }
+
+  private envStoreSelectedColor(): string {
+    return themeStore.colors.textMuted;
+  }
+
+  build() {
+    WorkspaceShell({
+      sidebar: (): void => {
+        this.sidebar();
+      },
+      content: (): void => {
+        this.content();
+      },
+      inspector: (): void => {
+        this.inspector();
+      },
+    })
   }
 }

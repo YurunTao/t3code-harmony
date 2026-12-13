@@ -29,6 +29,14 @@ export class T3RuntimeClient {
     this.runtime = T3Runtime.create(new HarmonyNativeHost(cacheDir));
   }
 
+  /**
+   * The raw runtime, for binding the reactive stores (EnvironmentStore/ShellStore/ThreadStore).
+   * Throws if `start()` has not run yet.
+   */
+  getRuntime(): T3Runtime {
+    return this.require();
+  }
+
   registerPairing(input: PairingInput): Promise<string> {
     return this.require().registerPairing(input);
   }
