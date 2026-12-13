@@ -9,32 +9,39 @@ The goal is one HAP that runs on **phone, foldable, tablet, and HarmonyOS 2in1 P
 control of a `t3` server running on a desktop or VPS — no React Native, no browser shell, no rewritten
 protocol layer.
 
-> **Status: Phase 0 complete.** The client-runtime graph is bundled, adapted to HarmonyOS kits, and proven
-> to build and run offline via a Node smoke test. The Stage project skeleton, native host bridge, and a
-> Phase 0 debug page are in place. On-device validation (Gate 0) and the Phase 1 chat timeline are next.
+> **Status: Phase 0 complete & verified; Phase 1 UI scaffolded.** The client-runtime graph is bundled,
+> adapted to HarmonyOS kits, and proven to build and run offline via a Node smoke test; the `T3Runtime`
+> facade (shell / commands / thread snapshots) is verified the same way. The Stage skeleton, native-host
+> bridge, reactive store layer, `uikit` HAR, and a Phase 1 workspace-shell root page are in place as a
+> **structural scaffold** — the ArkTS UI needs the on-device pass (Gate 0) described in
+> [`docs/PROGRESS.md`](docs/PROGRESS.md), since this environment has no ArkTS compiler or device.
 
 ---
 
 ## Architecture
 
 ```
-┌─ products/entry (HAP) ─────────────────────────────────────────────┐
-│  EntryAbility · pages/Index (Phase 0 debug) · permissions · deeplink │
-├─ commons/t3runtime (HAR) ──────────────────────────────────────────┤
-│  src/main/js/t3runtime.js   ← bundled @t3tools/client-runtime +      │
-│                               contracts + shared + effect + noble    │
-│  src/main/ets/                                                      │
-│    HarmonyNativeHost.ets  ← NativeHost implemented on HarmonyOS kits │
-│    T3RuntimeClient.ets    ← ArkTS singleton facade                   │
-│    AppStateManager.ets    ← foreground/background signal source      │
-└─────────────────────────────────────────────────────────────────────┘
+┌─ products/entry (HAP) ───────────────────────────────────────────────┐
+│  EntryAbility · pages/Index (WorkspaceShell root) · permissions · link │
+├─ commons/uikit (HAR) ────────────────────────────────────────────────┤
+│  Breakpoint.ets (compact/medium/expanded) · WorkspaceShell.ets        │
+├─ commons/t3runtime (HAR) ────────────────────────────────────────────┤
+│  src/main/js/t3runtime.js  ← bundled @t3tools/client-runtime +         │
+│                              contracts + shared + effect + noble       │
+│  src/main/ets/                                                         │
+│    HarmonyNativeHost.ets ← NativeHost on HarmonyOS kits                │
+│    T3RuntimeClient.ets   ← ArkTS singleton (getRuntime)                │
+│    store/{Theme,Models,Stores}.ets ← @ObservedV2 state ← facade        │
+│    AppStateManager.ets   ← foreground/background signal source         │
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
 The runtime never rewrites T3's protocol. `tools/bundle-client-runtime.mjs` bundles the real
 `@t3tools/client-runtime` (resolved from a sibling `t3code-check` checkout) into a single ESM file. The
 ArkTS layer implements a small `NativeHost` contract — WebSocket with handshake headers, HTTP, secure
 storage, file cache, crypto, network/app-state signals — and the bundled `Connection.layerWithOptions`
-graph runs on top of it through a `ManagedRuntime`.
+graph runs on top of it through a `ManagedRuntime`. The `T3Runtime` facade exposes shell/command/thread
+ APIs as Promises + callbacks; `@ObservedV2` stores in `t3runtime/store` bridge those to ArkUI V2.
 
 ### Why this shape works
 

@@ -6,6 +6,29 @@ because they could not be validated offline.
 
 ---
 
+## Current status
+
+| Layer | State | Verified? |
+| --- | --- | --- |
+| Bundle pipeline (`tools/`, `runtime/src`) | **Done** — `t3runtime.js` (3.4 MB) bundles the full client-runtime graph | ✅ Node smoke test |
+| Native host contract + 6 adapters + relay | **Done** | ✅ smoke (graph builds, graceful rejects) |
+| `T3Runtime` facade v2 (shell / commands / thread snapshots) | **Done** | ✅ smoke (full API, connection graph) |
+| Theme tokens (hex `t3-code` light/dark from bundle) | **Done** | ✅ bundle export |
+| ArkTS native host (`HarmonyNativeHost.ets`) | **Scaffold** | ⚠️ Gate 0 (no ArkTS compiler/device here) |
+| ArkTS store layer (theme / models / stores) | **Scaffold** | ⚠️ Gate 0 |
+| `uikit` HAR (breakpoints + WorkspaceShell) | **Scaffold** | ⚠️ Gate 0 |
+| entry root page (Phase 1 workspace shell) | **Scaffold** | ⚠️ Gate 0 |
+| Feature HARs (chats/workspace/forge) extracted as modules | Not started (UI currently lives in the entry root page) | — |
+| Phase 2–4 (diff/git/terminal/preview, PR/issues/usage, system kits) | Not started | — |
+
+**The honest boundary:** everything under `runtime/`, `tools/`, and the bundle is verified by the Node smoke
+test. Everything under `commons/*/src/main/ets` and `products/entry/src/main/ets` is a **structural scaffold**
+written without an ArkTS compiler or device — it captures the architecture, the facade wiring, and the plan's
+contracts, but its ArkUI specifics (V2 reactivity, `@BuilderParam` passing, window-size wiring, and the exact
+field names the snapshot parsers in `Models.ets` assume) need the on-device pass described in Gate 0 below.
+
+---
+
 ## Phase 0 — Bundle pipeline, native host, skeleton  ✅ complete (offline-validated)
 
 ### Bundling (`tools/`, `runtime/`)
@@ -76,18 +99,34 @@ isolated to one method, so a fix is local. Verify in this order:
 8. **Pairing end-to-end** — `registerPairing({ pairingUrl })` against a real `t3` server: descriptor fetch,
    token exchange, catalog persistence, and a live session list.
 
+### UI / data-model Gate 0 (the ArkTS scaffold)
+
+9. **Snapshot parser field names** — `Models.ets` guesses the keys of `OrchestrationV2ShellSnapshot`
+   (`projects[].id/title`, `threads[].id/title/projectId/status/updatedAt`) and thread items
+   (`items[]/turnItems[]`, `role`, `text`). If a list renders empty on device, these keys are the first
+   thing to correct against the real wire shape.
+10. **ArkUI V2 reactivity** — whether reading `breakpointStore.*` / `@Trace` store fields inside a
+    `@ComponentV2.build()` re-renders on change, and whether `@ObservedV2` stores held as plain private
+    fields (not `@Local`) are tracked. Adjust to `@Local`/`@Provider`+`@Consumer` if not.
+11. **`@BuilderParam` passing** — the root page passes builders as `sidebar: (): void => { this.sidebar(); }`.
+    Confirm ArkUI accepts this (vs. `sidebar: this.sidebar`) and that `WorkspaceShell`'s slots render.
+12. **Window size + color mode wiring** — the root page stubs `breakpointStore.update(1280)` and
+    `themeStore.initSystem(false)`. Wire the real values from `EntryAbility`'s window (`windowSizeChange` /
+    breakpoint listener) and the system color-mode setting; also convert the five oklch built-in themes
+    before offering them (ArkUI may not parse `oklch()`).
+
 ---
 
-## Phase 1 — responsive shell + chat timeline  ⬜ next
+## Phase 1 — responsive shell + chat timeline  🔶 scaffolded (structure done, UI needs Gate 0)
 
-- [ ] `commons/uikit` HAR: the five theme palettes (light/dark), `WorkspaceShell`, compact/medium/expanded
-      breakpoints (`<600vp` single column, `600–840vp` split, `≥840vp` three-column + keyboard shortcuts).
-- [ ] `features/chats`: session list (grouped by environment/project, status dots, unread, pin, search),
-      `NewChat` (provider/model/worktree pickers), the thread timeline (`List` + `Repeat` virtualization,
-      native HAST Markdown, tool-call fold cards, subagent progress, proposed-plan approval, permission
-      banners, `request_secret` input), and the composer (`@`/`/` triggers, attachment picker, stop/queue).
-- [ ] Wire `BoundedThreadSnapshotLoader` + `ThreadHistoryController` into `ohosHostLayer.ts` (deferred from
-      Phase 0, which only needed `ShellSnapshotLoader`).
+- [x] `commons/uikit` HAR: `WorkspaceShell` + compact/medium/expanded breakpoints (scaffold). The five
+      oklch theme palettes are exported from the bundle but need a conversion layer; the hex `t3-code`
+      light/dark theme is live via `Theme.ets`.
+- [🔶] Session list / thread timeline / composer / pairing — present in the entry root page as a structural
+      scaffold (not yet extracted into a `features/chats` HAR; no HAST Markdown, tool-fold cards, or
+      approval UI yet).
+- [ ] Wire `BoundedThreadSnapshotLoader` + `ThreadHistoryController` + incremental WS streaming into the
+      facade for the 120Hz live timeline (currently `watchThreadSnapshot` polls the bounded snapshot).
 
 ## Phase 2–4
 
