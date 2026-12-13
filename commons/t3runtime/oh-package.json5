@@ -1,0 +1,10 @@
+{
+  "name": "t3runtime",
+  "version": "1.0.0",
+  "description": "T3 Code client runtime bridge: bundles @t3tools/client-runtime and adapts it to HarmonyOS kits.",
+  "main": "Index.ets",
+  "author": "T3 Code Harmony",
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {}
+}

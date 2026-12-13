@@ -1,0 +1,19 @@
+{
+  "apiType": "stageMode",
+  "buildOption": {
+    // The runtime bridge imports a large generated ESM bundle (src/main/js/t3runtime.js) typed by its
+    // adjacent .d.ts. Keep ArkTS from demanding first-party types for it.
+    "strictMode": {
+      "caseSensitiveCheck": true,
+      "useNormalizedOHMUrl": true
+    }
+  },
+  "buildOptionSet": [
+    {
+      "name": "release",
+      "arkOptions": {
+        "byteCodeHar": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "t3code_harmony",
+  "version": "1.0.0",
+  "description": "T3 Code — HarmonyOS native remote-control client for the t3 coding-agent server.",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.18"
+  }
+}

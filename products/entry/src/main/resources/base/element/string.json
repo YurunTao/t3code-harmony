@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "T3 Code entry module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "T3 Code remote control for the t3 coding-agent server"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "T3 Code"
+    }
+  ]
+}

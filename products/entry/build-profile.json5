@@ -1,0 +1,12 @@
+{
+  "apiType": "stageMode",
+  "buildOption": {},
+  "buildOptionSet": [
+    {
+      "name": "release",
+      "arkOptions": {
+        "byteCodeHar": false
+      }
+    }
+  ]
+}
