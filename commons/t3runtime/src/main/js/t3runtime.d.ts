@@ -170,3 +170,31 @@ export declare class T3Runtime {
 export declare function setNativeHost(host: NativeHost): void;
 export declare function hasNativeHost(): boolean;
 export declare function installGlobals(): void;
+
+// ---- Design tokens (synced from upstream shared/themePalettes) ----
+
+export type ThemeAppearance = "light" | "dark";
+
+/** Color roles such as `canvas`, `surface`, `text`, `accent`. Typed loosely for ArkTS ergonomics. */
+export type ThemeColorRole = string;
+
+/** A full set of role → color mappings. The `t3-code` theme values are hex (ArkUI-renderable). */
+export type ThemeColors = Readonly<Record<ThemeColorRole, string>>;
+
+export type ThemeDefinition = Readonly<{
+  id: string;
+  label: string;
+  appearance: ThemeAppearance;
+  colors: ThemeColors;
+  variants?: Readonly<Partial<Record<ThemeAppearance, ThemeColors>>>;
+  sidebarArtwork?: boolean;
+}>;
+
+export declare const T3_CODE_LIGHT_THEME_COLORS: ThemeColors;
+export declare const T3_CODE_DARK_THEME_COLORS: ThemeColors;
+export declare const MOBILE_DEFAULT_THEME_ID: string;
+export declare const BUILT_IN_THEME_IDS: readonly string[];
+export declare function getThemeColorsForAppearance(
+  theme: ThemeDefinition,
+  appearance: ThemeAppearance,
+): ThemeColors | null;
