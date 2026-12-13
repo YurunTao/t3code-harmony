@@ -1,0 +1,39 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Node / bundling pipeline
+tools/node_modules/
+.npm-cache-t3harmony/
+# The bundled runtime (t3runtime.js) is committed so DevEco builds out-of-the-box;
+# regenerate it with `node tools/bundle-client-runtime.mjs`. Only the dev sourcemap is ignored.
+commons/t3runtime/src/main/js/*.js.map
+
+# HarmonyOS / DevEco
+/node_modules/
+/oh_modules/
+/.hvigor/
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test/
+/.idea/
+**/build/
+/.preview/
+/.dist/
+/local.properties
+*.hap
+*.hsp
+*.app
+**/.cxx/
+**/.tests/
+
+# Signing material never belongs in the repo
+*.p12
+*.cer
+*.p7b
+*.keystore
+
+# Editor
+.vscode/
+*.swp
