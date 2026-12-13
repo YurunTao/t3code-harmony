@@ -1,18 +1,22 @@
 /**
- * Bundle entry for the HarmonyOS `commons/t3runtime` module.
+ * Bundle entry point. `tools/bundle-client-runtime.mjs` compiles this (and everything it pulls in —
+ * the @t3tools/client-runtime connection graph, contracts, shared, effect, noble) into the single ESM
+ * file `commons/t3runtime/src/main/js/t3runtime.js` that the ArkTS HAR imports.
  *
- * `tools/bundle-client-runtime.mjs` compiles this (and everything it pulls in transitively — the
- * client-runtime connection graph, contracts, shared, effect, gt-i18n, @noble/curves) into a single
- * ESM file at `commons/t3runtime/src/main/js/t3runtime.js`. The ArkTS layer imports that file and talks
- * to it exclusively through the `T3Runtime` facade, so no Effect types cross the boundary.
+ * The public surface is the `T3Runtime` facade plus the `NativeHost` contract the ArkTS layer implements.
  */
 
 export { T3Runtime } from "./runtime.ts";
 export type {
+  Disposer,
   EnvironmentSummary,
   EnvironmentsWatcher,
   PairingInput,
-  Unsubscribe,
+  SendMessageOptions,
+  ShellSnapshot,
+  ShellWatcher,
+  ThreadSnapshot,
+  ThreadWatcher,
 } from "./runtime.ts";
 
 export { setNativeHost, hasNativeHost } from "./nativeHost.ts";

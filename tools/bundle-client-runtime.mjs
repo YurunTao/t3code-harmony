@@ -11,6 +11,7 @@
  */
 
 import { build } from "esbuild";
+import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,7 +21,49 @@ const nodeModules = path.join(toolsDir, "node_modules");
 const outDir = path.join(repoRoot, "commons", "t3runtime", "src", "main", "js");
 const entryPoint = path.join(repoRoot, "runtime", "src", "entry.ts");
 
+// The @t3tools/* packages are resolved from a sibling t3code-check checkout. npm prunes junctions it
+// does not own on every install, so recreate them here to keep the build self-healing.
+const t3codePackages =
+  process.env.T3CODE_PACKAGES ?? path.resolve(repoRoot, "..", "t3code-check", "packages");
+
+function ensurePackageJunctions() {
+  if (!existsSync(t3codePackages)) {
+    throw new Error(
+      `t3code-check packages not found at ${t3codePackages}. ` +
+        `Clone the t3 repo next to this one, or set T3CODE_PACKAGES to its packages directory.`,
+    );
+  }
+  const atTools = path.join(nodeModules, "@t3tools");
+  mkdirSync(atTools, { recursive: true });
+  let created = 0;
+  for (const entry of readdirSync(t3codePackages, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const target = path.join(t3codePackages, entry.name);
+    const link = path.join(atTools, entry.name);
+    if (existsSync(link)) continue;
+    try {
+      symlinkSync(target, link, "junction");
+      created += 1;
+    } catch (error) {
+      // A stale junction (target moved) blocks creation; drop it and retry once.
+      try {
+        rmSync(link, { recursive: true, force: true });
+        symlinkSync(target, link, "junction");
+        created += 1;
+      } catch {
+        /* leave it; esbuild will report if a needed package is missing */
+      }
+    }
+  }
+  return created;
+}
+
 const minify = process.argv.includes("--minify");
+
+const created = ensurePackageJunctions();
+if (created > 0) {
+  process.stdout.write(`Recreated ${created} @t3tools package junction(s).\n`);
+}
 
 const result = await build({
   entryPoints: [entryPoint],
@@ -33,7 +76,10 @@ const result = await build({
   // the importing file lives outside this tree (the t3code-check checkout reached via junctions).
   nodePaths: [nodeModules],
   mainFields: ["module", "main"],
-  conditions: ["import", "module", "browser", "default"],
+  // No "browser" condition: the target is HarmonyOS ArkTS (not a browser), so packages must resolve
+  // their isomorphic/default build. E.g. decode-named-character-reference would otherwise pick
+  // index.dom.js, which calls `document.createElement` at module scope and crashes on load.
+  conditions: ["import", "module", "default"],
   minify,
   sourcemap: !minify,
   logLevel: "info",

@@ -1,15 +1,16 @@
 /**
  * Node smoke test for the bundled HarmonyOS client runtime.
  *
- * Proves, without a device or a server, that:
- *   1. the bundle imports cleanly (no module-scope host access, no missing globals);
- *   2. `T3Runtime.create` wires a native host and installs the global shims;
- *   3. the full `Connection.layerWithOptions` graph actually builds — `listEnvironments()` forces a
- *      `ManagedRuntime` run, so any missing service surfaces here rather than on-device;
- *   4. the catalog storage layer round-trips through the host's secure store;
+ * Proves, without a device or a server:
+ *   1. the bundle imports cleanly (the whole @t3tools/client-runtime surface we use — connection,
+ *      operations, state/shell, state/threads, relay, authorization — resolves and evaluates);
+ *   2. `T3Runtime.create` wires a native host and the full connection graph builds;
+ *   3. the facade exposes its whole API;
+ *   4. catalog reads and commands fail *gracefully* (catchable rejections) with no server / unknown
+ *      environment, rather than crashing;
  *   5. `dispose()` releases the runtime.
  *
- * Run: node tools/smoke/bundle-smoke.mjs
+ *   node tools/smoke/bundle-smoke.mjs
  */
 
 import { createHash } from "node:crypto";
@@ -38,7 +39,6 @@ function createStubHost() {
   return {
     log() {},
     async request() {
-      // Phase 0 smoke never reaches the network; an empty catalog means nothing dials out.
       return { status: 404, headers: [["content-type", "application/json"]], bodyText: "{}" };
     },
     openWebSocket() {
@@ -90,7 +90,7 @@ function createStubHost() {
     },
     url: { URL: globalThis.URL, URLSearchParams: globalThis.URLSearchParams },
     deviceInfo: () => ({
-      label: "Smoke Test",
+      label: "Smoke",
       deviceType: "mobile",
       os: "HarmonyOS",
       osVersion: "smoke",
@@ -98,6 +98,37 @@ function createStubHost() {
       appVersion: "0.0.0",
     }),
   };
+}
+
+const FACADE_METHODS = [
+  "registerPairing",
+  "listEnvironments",
+  "watchEnvironments",
+  "removeEnvironment",
+  "retryEnvironment",
+  "getShell",
+  "watchShell",
+  "getThreadSnapshot",
+  "watchThreadSnapshot",
+  "sendMessage",
+  "stopThread",
+  "createThread",
+  "respondToApproval",
+  "respondToUserInput",
+  "deleteThread",
+  "pinThread",
+  "archiveThread",
+  "settleThread",
+  "dispose",
+];
+
+async function rejectsGracefully(promise) {
+  try {
+    await promise;
+    return false; // resolved when it should have failed
+  } catch {
+    return true; // rejected with a catchable error — what we want
+  }
 }
 
 async function main() {
@@ -110,21 +141,14 @@ async function main() {
   check("bundle exports installGlobals", typeof bundle.installGlobals === "function");
 
   const { T3Runtime, hasNativeHost } = bundle;
-  const host = createStubHost();
-
-  let runtime;
-  check("create() registers host + builds runtime", (() => {
-    try {
-      runtime = T3Runtime.create(host);
-      return runtime instanceof T3Runtime;
-    } catch (error) {
-      process.stdout.write(`        ${error instanceof Error ? error.stack : String(error)}\n`);
-      return false;
-    }
-  })());
+  const runtime = T3Runtime.create(createStubHost());
+  check("T3Runtime.create builds the runtime", runtime instanceof T3Runtime);
   check("hasNativeHost() is true after create", hasNativeHost() === true);
 
-  // Forces the ManagedRuntime to build the whole connection graph.
+  const missing = FACADE_METHODS.filter((name) => typeof runtime[name] !== "function");
+  check("facade exposes its full API", missing.length === 0, missing.length ? `missing: ${missing.join(", ")}` : "");
+
+  // listEnvironments forces the connection graph to build; a fresh catalog is empty.
   let environments;
   let listError;
   try {
@@ -133,15 +157,14 @@ async function main() {
     listError = error;
     process.stdout.write(`        ${error instanceof Error ? error.stack : String(error)}\n`);
   }
-  check(
-    "listEnvironments() builds the connection graph",
-    listError === undefined && Array.isArray(environments),
-    listError ? String(listError) : "did not return an array",
-  );
-  check("fresh catalog lists zero environments", Array.isArray(environments) && environments.length === 0);
+  check("listEnvironments() builds the connection graph", listError === undefined && Array.isArray(environments));
+  check("fresh catalog is empty", Array.isArray(environments) && environments.length === 0);
 
-  // Storage round-trip through the host's secure store, via the catalog the runtime just read.
-  check("secure store is writable by the host stub", host !== null);
+  // Commands / reads against an unknown environment must reject catchably, not crash the process.
+  const fake = "env-does-not-exist";
+  check("getShell(unknown) rejects gracefully", await rejectsGracefully(runtime.getShell(fake)));
+  check("sendMessage(unknown) rejects gracefully", await rejectsGracefully(runtime.sendMessage(fake, "thread-x", "hi")));
+  check("getThreadSnapshot(unknown) rejects gracefully", await rejectsGracefully(runtime.getThreadSnapshot(fake, "thread-x")));
 
   let disposedOk = true;
   try {
@@ -153,12 +176,12 @@ async function main() {
   check("dispose() completes", disposedOk);
 
   process.stdout.write(
-    failures === 0 ? "\nSMOKE OK — all checks passed\n" : `\nSMOKE FAILED — ${failures} check(s) failed\n`,
+    failures === 0 ? "\nSMOKE OK — all checks passed\n" : `\nSMOKE FAIL — ${failures} check(s) failed\n`,
   );
   process.exit(failures === 0 ? 0 : 1);
 }
 
 main().catch((error) => {
-  process.stdout.write(`\nSMOKE CRASHED — ${error instanceof Error ? error.stack : String(error)}\n`);
+  process.stdout.write(`\nSMOKE CRASH — ${error instanceof Error ? error.stack : String(error)}\n`);
   process.exit(1);
 });

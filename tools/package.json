@@ -22,6 +22,10 @@
     "@noble/hashes": "1.8.0",
     "effect": "4.2.0",
     "esbuild": "0.28.2",
-    "gt-i18n": "2.0.0-samsara.15"
+    "gt-i18n": "2.0.0-samsara.15",
+    "micromark-util-decode-string": "^2.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5"
   }
 }
