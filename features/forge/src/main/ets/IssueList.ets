@@ -1,0 +1,54 @@
+/**
+ * Issue list (Linear/Jira/forge issues). Presentational; bound to ForgeStore.issues. Tapping an issue
+ * can start a triage session — a Phase 4 refinement.
+ */
+
+import { themeStore } from "t3runtime";
+import type { IssueRow } from "./ForgeModels.ets";
+
+@ComponentV2
+export struct IssueList {
+  @Param issues: IssueRow[] = [];
+
+  build() {
+    List({ space: 6 }) {
+      ForEach(this.issues, (issue: IssueRow) => {
+        ListItem() {
+          Column({ space: 4 }) {
+            Text(`#${issue.number}  ${issue.title}`)
+              .fontSize(14)
+              .fontColor(themeStore.text)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width("100%")
+            Row({ space: 6 }) {
+              Text(issue.state)
+                .fontSize(11)
+                .fontColor(issue.state === "open" ? themeStore.accent : themeStore.textMuted)
+              Text(issue.author)
+                .fontSize(11)
+                .fontColor(themeStore.textMuted)
+              ForEach(issue.labels, (label: string) => {
+                Text(label)
+                  .fontSize(10)
+                  .fontColor(themeStore.colors.accentSurfaceForeground ?? themeStore.textMuted)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                  .backgroundColor(themeStore.colors.accentSurface ?? themeStore.surface)
+                  .borderRadius(6)
+              }, (label: string) => label)
+            }
+            .width("100%")
+          }
+          .alignItems(HorizontalAlign.Start)
+          .width("100%")
+          .padding(10)
+          .backgroundColor(themeStore.surface)
+          .borderRadius(8)
+        }
+      }, (issue: IssueRow) => issue.id)
+    }
+    .width("100%")
+    .height("100%")
+    .padding(8)
+  }
+}

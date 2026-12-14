@@ -7,6 +7,10 @@
   "license": "MIT",
   "dependencies": {
     "t3runtime": "file:../../commons/t3runtime",
-    "uikit": "file:../../commons/uikit"
+    "uikit": "file:../../commons/uikit",
+    "chats": "file:../../features/chats",
+    "workspace": "file:../../features/workspace",
+    "forge": "file:../../features/forge",
+    "settings": "file:../../features/settings"
   }
 }

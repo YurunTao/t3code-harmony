@@ -51,6 +51,14 @@
     {
       "name": "workspace",
       "srcPath": "./features/workspace"
+    },
+    {
+      "name": "forge",
+      "srcPath": "./features/forge"
+    },
+    {
+      "name": "settings",
+      "srcPath": "./features/settings"
     }
   ]
 }

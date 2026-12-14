@@ -1,0 +1,13 @@
+{
+  "name": "forge",
+  "version": "1.0.0",
+  "description": "T3 Code forge features: pull requests, issues, workflows, usage.",
+  "main": "Index.ets",
+  "author": "T3 Code Harmony",
+  "license": "MIT",
+  "dependencies": {
+    "t3runtime": "file:../../commons/t3runtime",
+    "uikit": "file:../../commons/uikit"
+  },
+  "devDependencies": {}
+}
