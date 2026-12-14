@@ -9,12 +9,14 @@ The goal is one HAP that runs on **phone, foldable, tablet, and HarmonyOS 2in1 P
 control of a `t3` server running on a desktop or VPS — no React Native, no browser shell, no rewritten
 protocol layer.
 
-> **Status: Phase 0 complete & verified; Phase 1 UI scaffolded.** The client-runtime graph is bundled,
-> adapted to HarmonyOS kits, and proven to build and run offline via a Node smoke test; the `T3Runtime`
-> facade (shell / commands / thread snapshots) is verified the same way. The Stage skeleton, native-host
-> bridge, reactive store layer, `uikit` HAR, and a Phase 1 workspace-shell root page are in place as a
-> **structural scaffold** — the ArkTS UI needs the on-device pass (Gate 0) described in
-> [`docs/PROGRESS.md`](docs/PROGRESS.md), since this environment has no ArkTS compiler or device.
+> **Status: runtime verified; core builds on SDK API 26; Phase 1–4 feature modules scaffolded & integrated.**
+> The client-runtime graph is bundled, adapted to HarmonyOS kits, and proven to build and run offline via a
+> Node smoke test; the `T3Runtime` facade (shell / commands / thread snapshots) is verified the same way. The
+> core (`t3runtime`, `uikit`, `entry`) compiles in DevEco 26 / SDK API 26 (`hvigorw assembleHap`). The Phase
+> 1–4 feature HARs (`chats`, `workspace`, `forge`, `settings`) and the entry integration that composes them are
+> built as a **structural scaffold** — they need the on-device build/iteration pass (Gate 0) in
+> [`docs/PROGRESS.md`](docs/PROGRESS.md), since this environment has no ArkTS compiler or device. Phase 2–4
+> data wiring (git/diff/forge facade APIs) and device features (Share/Live-View/Form kits) are the next layer.
 
 ---
 
@@ -22,14 +24,22 @@ protocol layer.
 
 ```
 ┌─ products/entry (HAP) ───────────────────────────────────────────────┐
-│  EntryAbility · pages/Index (WorkspaceShell root) · permissions · link │
+│  EntryAbility (runtime start, window→breakpoint, colorMode→theme,      │
+│  deeplink) · pages/Index (composes the feature HARs into WorkspaceShell)│
+├─ feature HARs ───────────────────────────────────────────────────────┤
+│  chats:     SessionList · ThreadTimeline · Composer · MarkdownView ·    │
+│             NewChatSheet · ApprovalCard                                 │
+│  workspace: GitPanel · DiffReviewView · FileBrowser · TerminalView ·    │
+│             PreviewView · WorkspaceStore                                │
+│  forge:     PullRequestList · IssueList · WorkflowView · UsageDashboard │
+│  settings:  PairingScreen · EnvironmentList · ThemeSettings             │
 ├─ commons/uikit (HAR) ────────────────────────────────────────────────┤
 │  Breakpoint.ets (compact/medium/expanded) · WorkspaceShell.ets        │
 ├─ commons/t3runtime (HAR) ────────────────────────────────────────────┤
 │  src/main/js/t3runtime.js  ← bundled @t3tools/client-runtime +         │
 │                              contracts + shared + effect + noble       │
 │  src/main/ets/                                                         │
-│    HarmonyNativeHost.ets ← NativeHost on HarmonyOS kits                │
+│    HarmonyNativeHost.ets ← NativeHost on HarmonyOS kits (SDK API 26)   │
 │    T3RuntimeClient.ets   ← ArkTS singleton (getRuntime)                │
 │    store/{Theme,Models,Stores}.ets ← @ObservedV2 state ← facade        │
 │    AppStateManager.ets   ← foreground/background signal source         │
