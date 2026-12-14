@@ -8,6 +8,24 @@ export { AppStateManager } from "./src/main/ets/AppStateManager.ets";
 
 // Reactive state stores + view-models.
 export { CloudStore, EnvironmentStore, ShellStore, ThreadStore } from "./src/main/ets/store/Stores.ets";
+export { ServerSettingsStore } from "./src/main/ets/store/ServerSettingsStore.ets";
+export { DEFAULT_NAV_TAB_ORDER, preferencesStore, PreferencesStore } from "./src/main/ets/store/Preferences.ets";
+export type {
+  ChatWidthPref,
+  ComposerEnterBehaviorPref,
+  DiffColorSchemePref,
+  DiffLayoutPref,
+  EffortDisplayPref,
+  FollowUpBehaviorPref,
+  MonoFontId,
+  NavTabId,
+  NotificationModePref,
+  ProjectGroupingMode,
+  ReadAloudModePref,
+  TimestampFormatPref,
+  ToolCallVisibilityPref,
+  UiFontId,
+} from "./src/main/ets/store/Preferences.ets";
 export { themeStore, ThemeStore } from "./src/main/ets/store/Theme.ets";
 export type {
   ColorSchemePreference,
@@ -35,11 +53,13 @@ export type {
 export { OHOS_THEME_OPTIONS, projectMonogram, resolveOhosTheme, T3Runtime } from "./src/main/js/t3runtime.js";
 export type {
   ApprovalInput,
+  ArchivedThreadView,
   CloudAccountView,
   CloudAccountWatcher,
   CloudEnvironmentView,
   CloudHostRequestView,
   CommitView,
+  CreateScheduledTaskInput,
   CreateThreadOptions,
   DiffFileKind,
   DiffLineKind,
@@ -54,6 +74,7 @@ export type {
   GitChangedFileView,
   GitStatusView,
   IssueView,
+  McpServerView,
   ModelSelectionInput,
   NativeDeviceInfo,
   NativeHost,
@@ -66,11 +87,16 @@ export type {
   PendingUserQuestionView,
   PreviewSessionView,
   ProjectMonogramView,
+  ProjectUpdateInput,
   ProviderInfoView,
   ProviderModelView,
   PullRequestView,
+  ScheduledTaskView,
+  ScheduledTasksWatcher,
   SendMessageOptions,
   ServerOverviewView,
+  ServerProviderStatusView,
+  ServerSettingsView,
   ShellSnapshot,
   ShellWatcher,
   TerminalExitCallback,

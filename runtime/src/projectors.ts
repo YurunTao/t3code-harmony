@@ -1332,3 +1332,346 @@ export function projectPreviews(raw: unknown): PreviewSessionView[] {
   }
   return out;
 }
+
+// ---- Settings v5 projectors (Server Settings, Providers, MCP, Scheduled Tasks, Archive) ----
+
+export interface ServerProviderStatusView {
+  readonly instanceId: string;
+  readonly driver: string;
+  readonly displayName: string;
+  readonly enabled: boolean;
+  readonly installed: boolean;
+  readonly authStatus: string;
+  readonly authEmail: string;
+  readonly canAuthenticate: boolean;
+  readonly canLogout: boolean;
+  readonly modelCount: number;
+  readonly defaultModel: string;
+  readonly documentationUrl: string;
+}
+
+export interface McpServerView {
+  readonly name: string;
+  readonly transport: string;
+  readonly target: string;
+  readonly enabled: boolean;
+  readonly disabledForAgents: boolean;
+  readonly source: "t3" | "agent";
+}
+
+export interface ServerSettingsView {
+  readonly serverVersion: string;
+  readonly environmentName: string;
+  readonly managedOrganization: string;
+  readonly lockedSettings: readonly string[];
+
+  // Threads
+  readonly defaultThreadEnvMode: "" | "local" | "worktree";
+  readonly defaultRuntimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
+  readonly responseStreamingMode: "turn" | "paragraph";
+  readonly enableAgentBrowserAccess: boolean;
+  readonly autoResumeLimitedThreads: boolean;
+  readonly snoozeLimitedThreads: boolean;
+  readonly sidebarAutoSettleOnMerge: boolean;
+  readonly sidebarAutoSettleAfterDays: number | null;
+  readonly sidebarAutoSettleKeepPullRequests: boolean;
+  readonly promptSuggestionsEnabled: boolean;
+
+  // Source control & issues
+  readonly removeAgentCreditsOnMerge: boolean;
+  readonly defaultAutoPull: boolean;
+  readonly ghqCloneLayout: boolean;
+  readonly pullRequestMergeMethod: "" | "merge" | "squash" | "rebase";
+  readonly reviewGuidesEnabled: boolean;
+  readonly sourceControlWritingStyleMode: string;
+  readonly sourceControlFollowTemplates: boolean;
+
+  // Worktrees
+  readonly newWorktreesStartFromOrigin: boolean;
+  readonly worktreeSubmodules: "" | "recursive" | "top-level" | "none";
+  readonly branchNamingMode: "static" | "semantic" | "custom";
+  readonly branchNamePrefix: string;
+  readonly branchNameInstructions: string;
+  readonly worktreesDirectory: string;
+
+  // Maintenance & Access
+  readonly enableProviderUpdateChecks: boolean;
+  readonly continueThreadsAfterServerUpdate: boolean;
+  readonly keepAwakeWhileAgentsWork: boolean;
+  readonly requireConnectDeviceApproval: boolean;
+  readonly enablePreviewTunnel: boolean;
+
+  // Server Labs / Betas
+  readonly threadGroupsEnabled: boolean;
+  readonly fastWorktreeCheckout: boolean;
+  readonly backgroundCompactionEnabled: boolean;
+  readonly workflowsEnabled: boolean;
+  readonly agentFeedbackMode: "off" | "on-request" | "auto";
+  readonly idleCompaction: string;
+
+  // MCP & Tools
+  readonly mcpGatewayEnabled: boolean;
+  readonly mcpServers: readonly McpServerView[];
+  readonly disabledSkills: readonly string[];
+
+  // Providers
+  readonly providers: readonly ServerProviderStatusView[];
+}
+
+export interface ScheduledTaskView {
+  readonly id: string;
+  readonly title: string;
+  readonly prompt: string;
+  readonly projectId: string;
+  readonly scheduleKind: string;
+  readonly scheduleSummary: string;
+  readonly enabled: boolean;
+  readonly threadMode: string;
+  readonly nextRunAt: string;
+  readonly lastRunError: string;
+  readonly blockedByPolicy: string;
+}
+
+export interface ArchivedThreadView {
+  readonly id: string;
+  readonly projectId: string;
+  readonly projectTitle: string;
+  readonly title: string;
+  readonly branch: string;
+  readonly archivedAt: string;
+  readonly updatedAt: string;
+}
+
+function bool(value: unknown, fallback = false): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+export function projectServerSettings(configRaw: unknown, settingsOverride?: unknown): ServerSettingsView {
+  const cfg = rec(configRaw);
+  const env = rec(cfg["environment"]);
+  const settings = rec(settingsOverride ?? cfg["settings"]);
+  const policy = rec(cfg["managedPolicy"]);
+
+  const lockedSettings: string[] = [];
+  for (const item of arr(policy["lockedSettings"])) {
+    if (typeof item === "string" && item.length > 0) lockedSettings.push(item);
+  }
+
+  const rawEnvMode = str(settings["defaultThreadEnvMode"]);
+  const defaultThreadEnvMode: "" | "local" | "worktree" =
+    rawEnvMode === "local" || rawEnvMode === "worktree" ? rawEnvMode : "";
+
+  const rawRt = str(settings["defaultRuntimeMode"], "full-access");
+  const defaultRuntimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access" =
+    rawRt === "approval-required" || rawRt === "auto-accept-edits" || rawRt === "auto" || rawRt === "full-access"
+      ? rawRt
+      : "full-access";
+
+  const rawStream = str(settings["responseStreamingMode"], "paragraph");
+  const responseStreamingMode: "turn" | "paragraph" = rawStream === "turn" ? "turn" : "paragraph";
+
+  const rawAfterDays = settings["sidebarAutoSettleAfterDays"];
+  const sidebarAutoSettleAfterDays =
+    typeof rawAfterDays === "number" && Number.isFinite(rawAfterDays) ? Math.round(rawAfterDays) : null;
+
+  const rawMerge = str(settings["pullRequestMergeMethod"]);
+  const pullRequestMergeMethod: "" | "merge" | "squash" | "rebase" =
+    rawMerge === "merge" || rawMerge === "squash" || rawMerge === "rebase" ? rawMerge : "";
+
+  const writingStyle = rec(settings["sourceControlWritingStyle"]);
+
+  const rawSub = str(settings["worktreeSubmodules"]);
+  const worktreeSubmodules: "" | "recursive" | "top-level" | "none" =
+    rawSub === "recursive" || rawSub === "top-level" || rawSub === "none" ? rawSub : "";
+
+  const rawBranchMode = str(settings["branchNamingMode"], "semantic");
+  const branchNamingMode: "static" | "semantic" | "custom" =
+    rawBranchMode === "static" || rawBranchMode === "custom" ? rawBranchMode : "semantic";
+
+  const feedback = rec(settings["agentFeedback"]);
+  const rawFeedback = str(feedback["mode"], "off");
+  const agentFeedbackMode: "off" | "on-request" | "auto" =
+    rawFeedback === "on-request" || rawFeedback === "auto" ? rawFeedback : "off";
+
+  const disabledMcpSet = new Set<string>();
+  for (const name of arr(settings["disabledAgentMcpServers"])) {
+    if (typeof name === "string" && name.length > 0) disabledMcpSet.add(name);
+  }
+
+  const mcpServers: McpServerView[] = [];
+  const rawMcpMap = rec(settings["mcpServers"]);
+  for (const [name, rawCfg] of Object.entries(rawMcpMap)) {
+    const m = rec(rawCfg);
+    const transport = rec(m["transport"]);
+    const tType = str(transport["type"] ?? m["type"], "stdio");
+    const target =
+      str(transport["url"] ?? m["url"]) ||
+      [str(transport["command"] ?? m["command"]), ...arr(transport["args"] ?? m["args"]).map((a) => str(a))]
+        .filter((s) => s.length > 0)
+        .join(" ");
+    mcpServers.push({
+      name,
+      transport: tType,
+      target,
+      enabled: m["enabled"] !== false,
+      disabledForAgents: disabledMcpSet.has(name),
+      source: "t3",
+    });
+  }
+
+  const disabledSkills: string[] = [];
+  for (const sk of arr(settings["disabledSkills"])) {
+    if (typeof sk === "string" && sk.length > 0) disabledSkills.push(sk);
+  }
+
+  const providers: ServerProviderStatusView[] = [];
+  for (const pRaw of arr(cfg["providers"])) {
+    const p = rec(pRaw);
+    const instanceId = str(p["instanceId"]);
+    if (instanceId.length === 0) continue;
+    const auth = rec(p["auth"]);
+    const setup = rec(p["setup"]);
+    const models = arr(p["models"]);
+    const driver = str(p["driver"]);
+    providers.push({
+      instanceId,
+      driver,
+      displayName: str(p["displayName"], driver || instanceId),
+      enabled: p["enabled"] !== false,
+      installed: p["installed"] !== false,
+      authStatus: str(auth["status"], "unknown"),
+      authEmail: str(auth["email"]),
+      canAuthenticate: setup["canAuthenticate"] === true,
+      canLogout: auth["canLogout"] === true || setup["canAuthenticate"] === true,
+      modelCount: models.length,
+      defaultModel: str(p["defaultModel"]),
+      documentationUrl: str(setup["documentationUrl"]),
+    });
+  }
+
+  return {
+    serverVersion: str(env["serverVersion"] ?? cfg["serverVersion"]),
+    environmentName: str(settings["environmentName"] ?? env["label"]),
+    managedOrganization: str(policy["organization"]),
+    lockedSettings,
+
+    defaultThreadEnvMode,
+    defaultRuntimeMode,
+    responseStreamingMode,
+    enableAgentBrowserAccess: bool(settings["enableAgentBrowserAccess"], true),
+    autoResumeLimitedThreads: bool(settings["autoResumeLimitedThreads"], false),
+    snoozeLimitedThreads: bool(settings["snoozeLimitedThreads"], false),
+    sidebarAutoSettleOnMerge: bool(settings["sidebarAutoSettleOnMerge"], false),
+    sidebarAutoSettleAfterDays,
+    sidebarAutoSettleKeepPullRequests: bool(settings["sidebarAutoSettleKeepPullRequests"], true),
+    promptSuggestionsEnabled: bool(settings["promptSuggestionsEnabled"], true),
+
+    removeAgentCreditsOnMerge: bool(settings["removeAgentCreditsOnMerge"], false),
+    defaultAutoPull: bool(settings["defaultAutoPull"], false),
+    ghqCloneLayout: bool(settings["ghqCloneLayout"], false),
+    pullRequestMergeMethod,
+    reviewGuidesEnabled: bool(settings["reviewGuidesEnabled"], false),
+    sourceControlWritingStyleMode: str(writingStyle["mode"], "default"),
+    sourceControlFollowTemplates: bool(writingStyle["followChangeRequestTemplates"], true),
+
+    newWorktreesStartFromOrigin: bool(settings["newWorktreesStartFromOrigin"], true),
+    worktreeSubmodules,
+    branchNamingMode,
+    branchNamePrefix: str(settings["branchNamePrefix"]),
+    branchNameInstructions: str(settings["branchNameInstructions"]),
+    worktreesDirectory: str(settings["worktreesDirectory"]),
+
+    enableProviderUpdateChecks: bool(settings["enableProviderUpdateChecks"], true),
+    continueThreadsAfterServerUpdate: bool(settings["continueThreadsAfterServerUpdate"], true),
+    keepAwakeWhileAgentsWork: bool(settings["keepAwakeWhileAgentsWork"], false),
+    requireConnectDeviceApproval: bool(settings["requireConnectDeviceApproval"], false),
+    enablePreviewTunnel: bool(settings["enablePreviewTunnel"], false),
+
+    threadGroupsEnabled: bool(settings["threadGroupsEnabled"], false),
+    fastWorktreeCheckout: bool(settings["fastWorktreeCheckout"], false),
+    backgroundCompactionEnabled: bool(settings["backgroundCompactionEnabled"], false),
+    workflowsEnabled: bool(settings["workflowsEnabled"], false),
+    agentFeedbackMode,
+    idleCompaction: str(
+      settings["idleCompaction"],
+      settings["compactIdleThreads"] === true ? "beforeCacheExpires" : "onReturn",
+    ),
+
+    mcpGatewayEnabled: bool(settings["mcpGatewayEnabled"], false),
+    mcpServers,
+    disabledSkills,
+
+    providers,
+  };
+}
+
+export function projectScheduledTasks(raw: unknown): ScheduledTaskView[] {
+  const r = rec(raw);
+  const out: ScheduledTaskView[] = [];
+  for (const tRaw of arr(r["tasks"] ?? r["items"])) {
+    const t = rec(tRaw);
+    const id = str(t["id"]);
+    if (id.length === 0) continue;
+    const sched = rec(t["schedule"]);
+    const kind = str(sched["type"] ?? sched["kind"], "interval");
+    let summary = kind;
+    if (kind === "interval") {
+      const mins = num(sched["everyMinutes"] ?? sched["intervalMinutes"], 60);
+      summary = mins >= 60 ? `Every ${Math.round(mins / 60)}h` : `Every ${mins}m`;
+    } else if (kind === "daily") {
+      summary = `Daily at ${str(sched["time"], "09:00")}`;
+    } else if (kind === "weekly") {
+      summary = `Weekly at ${str(sched["time"], "09:00")}`;
+    } else if (kind === "once") {
+      summary = `Once at ${str(sched["runAt"])}`;
+    } else if (kind === "cron") {
+      summary = `Cron: ${str(sched["expression"])}`;
+    } else if (kind === "webhook") {
+      summary = "Webhook trigger";
+    }
+    out.push({
+      id,
+      title: str(t["title"], "Untitled task"),
+      prompt: str(t["prompt"]),
+      projectId: str(t["projectId"]),
+      scheduleKind: kind,
+      scheduleSummary: summary,
+      enabled: t["enabled"] !== false,
+      threadMode: str(t["threadMode"], "new_thread"),
+      nextRunAt: isoTime(t["nextRunAt"]),
+      lastRunError: str(t["lastRunError"]),
+      blockedByPolicy: str(t["blockedByPolicy"]),
+    });
+  }
+  return out;
+}
+
+export function projectArchivedThreads(raw: unknown): ArchivedThreadView[] {
+  const r = rec(raw);
+  const projectNames = new Map<string, string>();
+  for (const pRaw of arr(r["projects"])) {
+    const p = rec(pRaw);
+    const pid = str(p["id"]);
+    if (pid.length > 0) projectNames.set(pid, str(p["title"], pid));
+  }
+  const out: ArchivedThreadView[] = [];
+  const rawThreads = arr(r["threads"] ?? r["archivedThreads"]);
+  for (const tRaw of rawThreads) {
+    const t = rec(tRaw);
+    const id = str(t["id"]);
+    if (id.length === 0) continue;
+    const archivedAt = isoTime(t["archivedAt"]);
+    if (archivedAt.length === 0) continue;
+    const pid = str(t["projectId"]);
+    out.push({
+      id,
+      projectId: pid,
+      projectTitle: projectNames.get(pid) ?? "Workspace",
+      title: str(t["title"], "Untitled thread"),
+      branch: str(t["branch"]),
+      archivedAt,
+      updatedAt: isoTime(t["updatedAt"]),
+    });
+  }
+  return out;
+}

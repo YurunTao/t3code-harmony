@@ -5,16 +5,17 @@
  *  - Inline "Comment to Agent" composer at bottom so you can send targeted diff review feedback directly
  */
 
-import { themeStore } from "t3runtime";
+import { preferencesStore, themeStore } from "t3runtime";
 import type { DiffLine, FileDiff } from "./WorkspaceModels.ets";
 
 function lineColor(kind: string): string {
   const isDark = themeStore.appearance === "dark";
+  const blueOrange = preferencesStore.diffColorScheme === "blue-orange";
   if (kind === "added") {
-    return isDark ? "#5ee9b5" : "#116329";
+    return blueOrange ? (isDark ? "#79c0ff" : "#0969da") : (isDark ? "#5ee9b5" : "#116329");
   }
   if (kind === "deleted") {
-    return isDark ? "#ff7b72" : "#cf222e";
+    return blueOrange ? (isDark ? "#ffa657" : "#bc4c00") : (isDark ? "#ff7b72" : "#cf222e");
   }
   if (kind === "hunk") {
     return themeStore.p.working;
@@ -24,11 +25,12 @@ function lineColor(kind: string): string {
 
 function lineBackground(kind: string): string {
   const isDark = themeStore.appearance === "dark";
+  const blueOrange = preferencesStore.diffColorScheme === "blue-orange";
   if (kind === "added") {
-    return isDark ? "#122b1d" : "#dafbe1";
+    return blueOrange ? (isDark ? "#13233b" : "#ddf4ff") : (isDark ? "#122b1d" : "#dafbe1");
   }
   if (kind === "deleted") {
-    return isDark ? "#31181a" : "#ffebe9";
+    return blueOrange ? (isDark ? "#332110" : "#fff1e5") : (isDark ? "#31181a" : "#ffebe9");
   }
   if (kind === "hunk") {
     return isDark ? "#1a2538" : "#ddf4ff";
@@ -170,9 +172,10 @@ export struct DiffReviewView {
                     .width(12)
                     .textAlign(TextAlign.Center)
                   Text(line.text)
-                    .fontSize(12)
+                    .fontSize(themeStore.codeFontSize)
                     .fontFamily("monospace")
                     .fontColor(lineColor(line.kind))
+                    .maxLines(preferencesStore.codeWordBreak ? 10 : 1)
                     .copyOption(CopyOptions.LocalDevice)
                     .layoutWeight(1)
                 }

@@ -162,6 +162,25 @@ const FACADE_METHODS = [
   "listPullRequests",
   "listIssues",
   "watchWorkflows",
+  "loadClientPreferencesJson",
+  "saveClientPreferencesJson",
+  "getCacheSizeBytes",
+  "clearCacheFiles",
+  "getDiagnosticsReport",
+  "getServerSettings",
+  "updateServerSettings",
+  "refreshServerProviders",
+  "startProviderAuth",
+  "logoutProviderAuth",
+  "updateProject",
+  "deleteProject",
+  "createProject",
+  "watchScheduledTasks",
+  "setScheduledTaskEnabled",
+  "runScheduledTaskNow",
+  "deleteScheduledTask",
+  "createScheduledTask",
+  "listArchivedThreads",
   "dispose",
 ];
 
@@ -218,6 +237,16 @@ async function main() {
   check("listPullRequests(unknown) rejects gracefully", await rejectsGracefully(runtime.listPullRequests(fake)));
   check("listIssues(unknown) rejects gracefully", await rejectsGracefully(runtime.listIssues(fake)));
   check("getServerOverview(unknown) rejects gracefully", await rejectsGracefully(runtime.getServerOverview(fake)));
+  check("getServerSettings(unknown) rejects gracefully", await rejectsGracefully(runtime.getServerSettings(fake)));
+  check("listArchivedThreads(unknown) rejects gracefully", await rejectsGracefully(runtime.listArchivedThreads(fake)));
+
+  await runtime.saveClientPreferencesJson('{"theme":"dark","baseFontSize":16}');
+  const prefJson = await runtime.loadClientPreferencesJson();
+  check("client preferences persist round-trip", prefJson === '{"theme":"dark","baseFontSize":16}');
+  const diag = await runtime.getDiagnosticsReport();
+  check("getDiagnosticsReport returns structured text", typeof diag === "string" && diag.includes("T3 Code HarmonyOS Diagnostics"));
+  const cacheBytes = await runtime.getCacheSizeBytes();
+  check("getCacheSizeBytes returns number", typeof cacheBytes === "number" && cacheBytes >= 0);
 
   let disposedOk = true;
   try {

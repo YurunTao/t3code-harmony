@@ -23878,7 +23878,7 @@ var StandardSchemaV1FailureResult = /* @__PURE__ */ Struct({
 });
 var BooleanFromBit = /* @__PURE__ */ Literals([0, 1]).pipe(/* @__PURE__ */ decodeTo2(Boolean3, /* @__PURE__ */ transform3({
   decode: (bit) => bit === 1,
-  encode: (bool) => bool ? 1 : 0
+  encode: (bool2) => bool2 ? 1 : 0
 })));
 var Base64String = /* @__PURE__ */ String6.annotate({
   expected: "a base64 encoded string that will be decoded as Uint8Array",
@@ -102116,6 +102116,201 @@ function projectPreviews(raw2) {
   }
   return out;
 }
+function bool(value4, fallback = false) {
+  return typeof value4 === "boolean" ? value4 : fallback;
+}
+function projectServerSettings(configRaw, settingsOverride) {
+  const cfg = rec(configRaw);
+  const env = rec(cfg["environment"]);
+  const settings5 = rec(settingsOverride ?? cfg["settings"]);
+  const policy = rec(cfg["managedPolicy"]);
+  const lockedSettings = [];
+  for (const item of arr(policy["lockedSettings"])) {
+    if (typeof item === "string" && item.length > 0) lockedSettings.push(item);
+  }
+  const rawEnvMode = str(settings5["defaultThreadEnvMode"]);
+  const defaultThreadEnvMode = rawEnvMode === "local" || rawEnvMode === "worktree" ? rawEnvMode : "";
+  const rawRt = str(settings5["defaultRuntimeMode"], "full-access");
+  const defaultRuntimeMode = rawRt === "approval-required" || rawRt === "auto-accept-edits" || rawRt === "auto" || rawRt === "full-access" ? rawRt : "full-access";
+  const rawStream = str(settings5["responseStreamingMode"], "paragraph");
+  const responseStreamingMode = rawStream === "turn" ? "turn" : "paragraph";
+  const rawAfterDays = settings5["sidebarAutoSettleAfterDays"];
+  const sidebarAutoSettleAfterDays = typeof rawAfterDays === "number" && Number.isFinite(rawAfterDays) ? Math.round(rawAfterDays) : null;
+  const rawMerge = str(settings5["pullRequestMergeMethod"]);
+  const pullRequestMergeMethod = rawMerge === "merge" || rawMerge === "squash" || rawMerge === "rebase" ? rawMerge : "";
+  const writingStyle = rec(settings5["sourceControlWritingStyle"]);
+  const rawSub = str(settings5["worktreeSubmodules"]);
+  const worktreeSubmodules = rawSub === "recursive" || rawSub === "top-level" || rawSub === "none" ? rawSub : "";
+  const rawBranchMode = str(settings5["branchNamingMode"], "semantic");
+  const branchNamingMode = rawBranchMode === "static" || rawBranchMode === "custom" ? rawBranchMode : "semantic";
+  const feedback = rec(settings5["agentFeedback"]);
+  const rawFeedback = str(feedback["mode"], "off");
+  const agentFeedbackMode = rawFeedback === "on-request" || rawFeedback === "auto" ? rawFeedback : "off";
+  const disabledMcpSet = /* @__PURE__ */ new Set();
+  for (const name of arr(settings5["disabledAgentMcpServers"])) {
+    if (typeof name === "string" && name.length > 0) disabledMcpSet.add(name);
+  }
+  const mcpServers = [];
+  const rawMcpMap = rec(settings5["mcpServers"]);
+  for (const [name, rawCfg] of Object.entries(rawMcpMap)) {
+    const m2 = rec(rawCfg);
+    const transport = rec(m2["transport"]);
+    const tType = str(transport["type"] ?? m2["type"], "stdio");
+    const target = str(transport["url"] ?? m2["url"]) || [str(transport["command"] ?? m2["command"]), ...arr(transport["args"] ?? m2["args"]).map((a) => str(a))].filter((s) => s.length > 0).join(" ");
+    mcpServers.push({
+      name,
+      transport: tType,
+      target,
+      enabled: m2["enabled"] !== false,
+      disabledForAgents: disabledMcpSet.has(name),
+      source: "t3"
+    });
+  }
+  const disabledSkills = [];
+  for (const sk of arr(settings5["disabledSkills"])) {
+    if (typeof sk === "string" && sk.length > 0) disabledSkills.push(sk);
+  }
+  const providers = [];
+  for (const pRaw of arr(cfg["providers"])) {
+    const p = rec(pRaw);
+    const instanceId = str(p["instanceId"]);
+    if (instanceId.length === 0) continue;
+    const auth = rec(p["auth"]);
+    const setup = rec(p["setup"]);
+    const models = arr(p["models"]);
+    const driver = str(p["driver"]);
+    providers.push({
+      instanceId,
+      driver,
+      displayName: str(p["displayName"], driver || instanceId),
+      enabled: p["enabled"] !== false,
+      installed: p["installed"] !== false,
+      authStatus: str(auth["status"], "unknown"),
+      authEmail: str(auth["email"]),
+      canAuthenticate: setup["canAuthenticate"] === true,
+      canLogout: auth["canLogout"] === true || setup["canAuthenticate"] === true,
+      modelCount: models.length,
+      defaultModel: str(p["defaultModel"]),
+      documentationUrl: str(setup["documentationUrl"])
+    });
+  }
+  return {
+    serverVersion: str(env["serverVersion"] ?? cfg["serverVersion"]),
+    environmentName: str(settings5["environmentName"] ?? env["label"]),
+    managedOrganization: str(policy["organization"]),
+    lockedSettings,
+    defaultThreadEnvMode,
+    defaultRuntimeMode,
+    responseStreamingMode,
+    enableAgentBrowserAccess: bool(settings5["enableAgentBrowserAccess"], true),
+    autoResumeLimitedThreads: bool(settings5["autoResumeLimitedThreads"], false),
+    snoozeLimitedThreads: bool(settings5["snoozeLimitedThreads"], false),
+    sidebarAutoSettleOnMerge: bool(settings5["sidebarAutoSettleOnMerge"], false),
+    sidebarAutoSettleAfterDays,
+    sidebarAutoSettleKeepPullRequests: bool(settings5["sidebarAutoSettleKeepPullRequests"], true),
+    promptSuggestionsEnabled: bool(settings5["promptSuggestionsEnabled"], true),
+    removeAgentCreditsOnMerge: bool(settings5["removeAgentCreditsOnMerge"], false),
+    defaultAutoPull: bool(settings5["defaultAutoPull"], false),
+    ghqCloneLayout: bool(settings5["ghqCloneLayout"], false),
+    pullRequestMergeMethod,
+    reviewGuidesEnabled: bool(settings5["reviewGuidesEnabled"], false),
+    sourceControlWritingStyleMode: str(writingStyle["mode"], "default"),
+    sourceControlFollowTemplates: bool(writingStyle["followChangeRequestTemplates"], true),
+    newWorktreesStartFromOrigin: bool(settings5["newWorktreesStartFromOrigin"], true),
+    worktreeSubmodules,
+    branchNamingMode,
+    branchNamePrefix: str(settings5["branchNamePrefix"]),
+    branchNameInstructions: str(settings5["branchNameInstructions"]),
+    worktreesDirectory: str(settings5["worktreesDirectory"]),
+    enableProviderUpdateChecks: bool(settings5["enableProviderUpdateChecks"], true),
+    continueThreadsAfterServerUpdate: bool(settings5["continueThreadsAfterServerUpdate"], true),
+    keepAwakeWhileAgentsWork: bool(settings5["keepAwakeWhileAgentsWork"], false),
+    requireConnectDeviceApproval: bool(settings5["requireConnectDeviceApproval"], false),
+    enablePreviewTunnel: bool(settings5["enablePreviewTunnel"], false),
+    threadGroupsEnabled: bool(settings5["threadGroupsEnabled"], false),
+    fastWorktreeCheckout: bool(settings5["fastWorktreeCheckout"], false),
+    backgroundCompactionEnabled: bool(settings5["backgroundCompactionEnabled"], false),
+    workflowsEnabled: bool(settings5["workflowsEnabled"], false),
+    agentFeedbackMode,
+    idleCompaction: str(
+      settings5["idleCompaction"],
+      settings5["compactIdleThreads"] === true ? "beforeCacheExpires" : "onReturn"
+    ),
+    mcpGatewayEnabled: bool(settings5["mcpGatewayEnabled"], false),
+    mcpServers,
+    disabledSkills,
+    providers
+  };
+}
+function projectScheduledTasks(raw2) {
+  const r = rec(raw2);
+  const out = [];
+  for (const tRaw of arr(r["tasks"] ?? r["items"])) {
+    const t2 = rec(tRaw);
+    const id2 = str(t2["id"]);
+    if (id2.length === 0) continue;
+    const sched = rec(t2["schedule"]);
+    const kind = str(sched["type"] ?? sched["kind"], "interval");
+    let summary = kind;
+    if (kind === "interval") {
+      const mins = num2(sched["everyMinutes"] ?? sched["intervalMinutes"], 60);
+      summary = mins >= 60 ? `Every ${Math.round(mins / 60)}h` : `Every ${mins}m`;
+    } else if (kind === "daily") {
+      summary = `Daily at ${str(sched["time"], "09:00")}`;
+    } else if (kind === "weekly") {
+      summary = `Weekly at ${str(sched["time"], "09:00")}`;
+    } else if (kind === "once") {
+      summary = `Once at ${str(sched["runAt"])}`;
+    } else if (kind === "cron") {
+      summary = `Cron: ${str(sched["expression"])}`;
+    } else if (kind === "webhook") {
+      summary = "Webhook trigger";
+    }
+    out.push({
+      id: id2,
+      title: str(t2["title"], "Untitled task"),
+      prompt: str(t2["prompt"]),
+      projectId: str(t2["projectId"]),
+      scheduleKind: kind,
+      scheduleSummary: summary,
+      enabled: t2["enabled"] !== false,
+      threadMode: str(t2["threadMode"], "new_thread"),
+      nextRunAt: isoTime(t2["nextRunAt"]),
+      lastRunError: str(t2["lastRunError"]),
+      blockedByPolicy: str(t2["blockedByPolicy"])
+    });
+  }
+  return out;
+}
+function projectArchivedThreads(raw2) {
+  const r = rec(raw2);
+  const projectNames = /* @__PURE__ */ new Map();
+  for (const pRaw of arr(r["projects"])) {
+    const p = rec(pRaw);
+    const pid = str(p["id"]);
+    if (pid.length > 0) projectNames.set(pid, str(p["title"], pid));
+  }
+  const out = [];
+  const rawThreads = arr(r["threads"] ?? r["archivedThreads"]);
+  for (const tRaw of rawThreads) {
+    const t2 = rec(tRaw);
+    const id2 = str(t2["id"]);
+    if (id2.length === 0) continue;
+    const archivedAt = isoTime(t2["archivedAt"]);
+    if (archivedAt.length === 0) continue;
+    const pid = str(t2["projectId"]);
+    out.push({
+      id: id2,
+      projectId: pid,
+      projectTitle: projectNames.get(pid) ?? "Workspace",
+      title: str(t2["title"], "Untitled thread"),
+      branch: str(t2["branch"]),
+      archivedAt,
+      updatedAt: isoTime(t2["updatedAt"])
+    });
+  }
+  return out;
+}
 
 // runtime/src/runtime.ts
 function safeStringify(value4) {
@@ -102950,6 +103145,203 @@ var T3Runtime = class _T3Runtime {
       getInitialServerConfig()
     );
     return projectServerOverview(config);
+  }
+  // ---- Phase 5: Full Client Preferences, Cache Storage, Diagnostics & Server Settings ----
+  async loadClientPreferencesJson() {
+    const host2 = getNativeHost();
+    const raw2 = await host2.getSecureItem("t3code.client.preferences");
+    return raw2 !== void 0 && raw2.length > 0 ? raw2 : null;
+  }
+  async saveClientPreferencesJson(json3) {
+    const host2 = getNativeHost();
+    await host2.setSecureItem("t3code.client.preferences", json3);
+  }
+  async getCacheSizeBytes(relativeDir = "") {
+    const host2 = getNativeHost();
+    return host2.cacheFilesSize(relativeDir);
+  }
+  async clearCacheFiles(relativePath = "") {
+    const host2 = getNativeHost();
+    await host2.removeCacheFiles(relativePath);
+  }
+  async getDiagnosticsReport() {
+    const host2 = getNativeHost();
+    const info = host2.deviceInfo();
+    const net = host2.currentNetworkPath();
+    const envs = await this.listEnvironments().catch(() => []);
+    const cacheBytes = await host2.cacheFilesSize("").catch(() => 0);
+    const cloud = ohosClerk.getAccount();
+    const lines = [
+      `T3 Code HarmonyOS Diagnostics`,
+      `Timestamp: ${(/* @__PURE__ */ new Date()).toISOString()}`,
+      `App: ${info.appVersion} (${info.os} ${info.osVersion}, ${info.deviceType} / ${info.label})`,
+      `Network: ${net.status} (${net.kind})`,
+      `T3 Account: ${cloud !== null ? cloud.email || cloud.userId : "Signed out"}`,
+      `Cache size: ${cacheBytes} bytes`,
+      `Environments (${envs.length}):`
+    ];
+    for (const e of envs) {
+      lines.push(`  - ${e.label} [${e.environmentId}] phase=${e.phase} cloud=${e.isCloud}${e.errorDetail ? ` err=${e.errorDetail}` : ""}`);
+    }
+    return lines.join("\n");
+  }
+  async getServerSettings(environmentId) {
+    const config = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.serverGetConfig, {})
+    ).catch(
+      () => this.runInEnvironment(
+        environmentId,
+        getInitialServerConfig()
+      )
+    );
+    return projectServerSettings(config);
+  }
+  async updateServerSettings(environmentId, patch3) {
+    const updated = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.serverUpdateSettings, { patch: patch3 })
+    );
+    const config = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.serverGetConfig, {})
+    ).catch(() => ({}));
+    return projectServerSettings(config, updated);
+  }
+  async refreshServerProviders(environmentId) {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.serverRefreshProviders, {})
+    );
+    return this.getServerSettings(environmentId);
+  }
+  async startProviderAuth(environmentId, instanceId) {
+    const raw2 = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.providerAuthStart, { instanceId })
+    );
+    if (raw2 !== null && typeof raw2 === "object") {
+      const r = raw2;
+      const authUrl = typeof r["authorizationUrl"] === "string" ? r["authorizationUrl"] : "";
+      if (authUrl.length > 0) {
+        await this.openExternalUrl(authUrl);
+        return authUrl;
+      }
+      const interaction = r["interaction"];
+      if (interaction && typeof interaction["url"] === "string" && interaction["url"].length > 0) {
+        await this.openExternalUrl(interaction["url"]);
+        return interaction["url"];
+      }
+      if (typeof r["message"] === "string" && r["message"].length > 0) {
+        return r["message"];
+      }
+    }
+    return "Authentication flow started on server.";
+  }
+  async logoutProviderAuth(environmentId, instanceId) {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.providerAuthLogout, { instanceId })
+    );
+  }
+  async updateProject(environmentId, projectId, input) {
+    const payload = {
+      type: "project.update",
+      commandId: `cmd-${newUuid()}`,
+      projectId
+    };
+    if (input.title !== void 0) payload["title"] = input.title;
+    if (input.pinned !== void 0) payload["pinned"] = input.pinned;
+    if (input.archived !== void 0) payload["archived"] = input.archived;
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.projectsMutate, payload)
+    );
+  }
+  async deleteProject(environmentId, projectId) {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.projectsMutate, {
+        type: "project.delete",
+        commandId: `cmd-${newUuid()}`,
+        projectId,
+        force: true
+      })
+    );
+  }
+  async createProject(environmentId, title, workspaceRoot) {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.projectsMutate, {
+        type: "project.create",
+        commandId: `cmd-${newUuid()}`,
+        projectId: `proj-${newUuid()}`,
+        title,
+        workspaceRoot
+      })
+    );
+  }
+  watchScheduledTasks(environmentId, callback4) {
+    this.assertLive();
+    let disposed = false;
+    const fiber2 = this.managed.runFork(
+      gen2(function* () {
+        const registry = yield* registry_exports.EnvironmentRegistry;
+        const stream3 = subscribe2(WS_METHODS.scheduledTasksSubscribe, {});
+        yield* registry.run(
+          environmentId,
+          runForEach2(
+            stream3,
+            (update4) => sync3(() => {
+              if (!disposed) callback4(projectScheduledTasks(update4));
+            })
+          )
+        );
+      })
+    );
+    return () => {
+      disposed = true;
+      void this.managed.runPromise(interrupt5(fiber2)).catch(() => void 0);
+    };
+  }
+  async setScheduledTaskEnabled(environmentId, taskId, enabled) {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.scheduledTasksSetEnabled, { id: taskId, enabled })
+    );
+  }
+  async runScheduledTaskNow(environmentId, taskId) {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.scheduledTasksRunNow, { id: taskId })
+    );
+  }
+  async deleteScheduledTask(environmentId, taskId) {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.scheduledTasksDelete, { id: taskId })
+    );
+  }
+  async createScheduledTask(environmentId, input) {
+    const schedule2 = input.dailyTime && input.dailyTime.length > 0 ? { type: "daily", time: input.dailyTime } : { type: "interval", everyMinutes: Math.max(5, input.intervalMinutes ?? 60) };
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.scheduledTasksUpsert, {
+        title: input.title.trim(),
+        prompt: input.prompt.trim(),
+        projectId: input.projectId,
+        enabled: true,
+        threadMode: input.threadMode ?? "new_thread",
+        schedule: schedule2
+      })
+    );
+  }
+  async listArchivedThreads(environmentId) {
+    const raw2 = await this.runInEnvironment(
+      environmentId,
+      request(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, {})
+    );
+    return projectArchivedThreads(raw2);
   }
   async listPullRequests(environmentId, state2 = "open") {
     const raw2 = await this.runInEnvironment(

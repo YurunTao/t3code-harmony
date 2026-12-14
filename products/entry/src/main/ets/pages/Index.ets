@@ -11,6 +11,8 @@ import { WorkspaceShell, breakpointStore } from "uikit";
 import {
   CloudStore,
   EnvironmentStore,
+  preferencesStore,
+  ServerSettingsStore,
   ShellStore,
   ThreadStore,
   T3Runtime,
@@ -18,6 +20,7 @@ import {
   themeStore,
   type CreateThreadOptions,
   type ModelSelectionInput,
+  type NavTabId,
   type PairingInput,
   type ProjectRow,
   type ProviderInfoView,
@@ -31,10 +34,9 @@ import {
   ThreadTimeline,
 } from "chats";
 import {
-  EnvironmentList,
   PairingScreen,
+  SettingsHub,
   T3ConnectScreen,
-  ThemeSettings,
   WelcomeScreen,
 } from "settings";
 import { ForgeStore, IssueList, PullRequestList, UsageDashboard, WorkflowView } from "forge";
@@ -62,6 +64,7 @@ struct Index {
   private threadStore: ThreadStore = new ThreadStore();
   private workspaceStore: WorkspaceStore = new WorkspaceStore();
   private forgeStore: ForgeStore = new ForgeStore();
+  private serverSettingsStore: ServerSettingsStore = new ServerSettingsStore();
 
   @Local mainTab: MainTab = "chats";
   @Local usageSubTab: UsageSubTab = "limits";
@@ -86,6 +89,7 @@ struct Index {
         this.threadStore.unbind();
         this.workspaceStore.unbind();
         this.forgeStore.unbind();
+        this.serverSettingsStore.bind(rt, "");
         this.selectedThreadId = "";
       }
     });
@@ -96,6 +100,7 @@ struct Index {
     this.shellStore.unbind();
     this.workspaceStore.unbind();
     this.forgeStore.unbind();
+    this.serverSettingsStore.unbind();
     this.envStore.unbind();
     this.cloudStore.unbind();
   }
@@ -110,6 +115,7 @@ struct Index {
     }
     this.shellStore.bind(this.runtime(), environmentId);
     this.forgeStore.bind(this.runtime(), environmentId);
+    this.serverSettingsStore.bind(this.runtime(), environmentId);
     const cwd = this.shellStore.workspaceRootFor("");
     this.workspaceStore.bind(this.runtime(), environmentId, this.selectedThreadId, cwd);
   }
@@ -136,7 +142,13 @@ struct Index {
 
   private openNewChat(projectId?: string): void {
     this.shellStore.refreshOverview();
-    this.newChatProjectId = projectId ?? "";
+    if (projectId !== undefined && projectId.length > 0) {
+      this.newChatProjectId = projectId;
+    } else if (preferencesStore.useLastProjectForNewThreads && preferencesStore.lastProjectId.length > 0) {
+      this.newChatProjectId = preferencesStore.lastProjectId;
+    } else {
+      this.newChatProjectId = "";
+    }
     this.activeOverlay = "newChat";
   }
 
@@ -168,6 +180,10 @@ struct Index {
     }
     this.activeOverlay = "none";
     this.mainTab = "chats";
+    if (options.projectId.length > 0) {
+      preferencesStore.lastProjectId = options.projectId;
+      preferencesStore.persist();
+    }
     this.runtime()
       .createThread(envId, options)
       .then((threadId: string) => {
@@ -372,12 +388,14 @@ struct Index {
           .layoutWeight(1)
 
         if (!breakpointStore.isCompact) {
-          // Desktop / tablet top mode switcher
+          // Desktop / tablet top mode switcher (respects Navigation Tabs order & visibility)
           Row({ space: 6 }) {
-            this.desktopNavChip("chats", "Chats")
-            this.desktopNavChip("prs", "PRs")
-            this.desktopNavChip("issues", "Issues")
-            this.desktopNavChip("usage", "Usage")
+            ForEach(preferencesStore.visibleNavigationTabs(), (tab: NavTabId) => {
+              this.desktopNavChip(
+                tab,
+                tab === "chats" ? "Chats" : tab === "prs" ? "PRs" : tab === "issues" ? "Issues" : "Usage",
+              )
+            }, (tab: NavTabId) => `${tab}-${this.mainTab === tab ? 1 : 0}`)
             this.desktopNavChip("settings", "Settings")
           }
         }
@@ -477,10 +495,13 @@ struct Index {
   @Builder
   bottomTabBar() {
     Row() {
-      this.bottomTabItem("chats", "💬", "Chats")
-      this.bottomTabItem("prs", "⎇", "PRs")
-      this.bottomTabItem("issues", "◎", "Issues")
-      this.bottomTabItem("usage", "◔", "Usage")
+      ForEach(preferencesStore.visibleNavigationTabs(), (tab: NavTabId) => {
+        this.bottomTabItem(
+          tab,
+          tab === "chats" ? "💬" : tab === "prs" ? "⎇" : tab === "issues" ? "◎" : "◔",
+          tab === "chats" ? "Chats" : tab === "prs" ? "PRs" : tab === "issues" ? "Issues" : "Usage",
+        )
+      }, (tab: NavTabId) => `${tab}-${this.mainTab === tab ? 1 : 0}`)
       this.bottomTabItem("settings", "⚙", "Settings")
     }
     .width("100%")
@@ -885,42 +906,33 @@ struct Index {
 
   @Builder
   settingsBody() {
-    Scroll() {
-      Column({ space: 14 }) {
-        T3ConnectScreen({
-          cloudStore: this.cloudStore,
-          onConnected: () => {
-            this.mainTab = "chats";
-          },
-        })
-        EnvironmentList({
-          environments: this.envStore.environments,
-          selectedId: this.envStore.selectedId,
-          onSelect: (id: string) => {
-            this.selectEnvironment(id);
-            this.mainTab = "chats";
-          },
-          onRemove: (id: string) => {
-            this.envStore.remove(id);
-          },
-          onRetry: (id: string) => {
-            this.runtime().retryEnvironment(id).catch(() => undefined);
-          },
-        })
-        PairingScreen({
-          busy: this.isBusy,
-          externalStatus: this.statusMessage,
-          onPair: (input: PairingInput) => {
-            this.pair(input);
-          },
-        })
-        ThemeSettings()
-      }
-      .width("100%")
-      .constraintSize({ maxWidth: 680 })
-      .padding({ top: 8, bottom: 28 })
+    Column() {
+      SettingsHub({
+        cloudStore: this.cloudStore,
+        serverStore: this.serverSettingsStore,
+        environments: this.envStore.environments,
+        selectedEnvironmentId: this.envStore.selectedId,
+        projects: this.shellStore.projects,
+        pairingBusy: this.isBusy,
+        pairingStatus: this.statusMessage,
+        onSelectEnvironment: (id: string) => {
+          this.selectEnvironment(id);
+          this.mainTab = "chats";
+        },
+        onRemoveEnvironment: (id: string) => {
+          this.envStore.remove(id);
+        },
+        onRetryEnvironment: (id: string) => {
+          this.runtime().retryEnvironment(id).catch(() => undefined);
+        },
+        onPair: (input: PairingInput) => {
+          this.pair(input);
+        },
+        onConnectedCloud: () => {
+          this.mainTab = "chats";
+        },
+      })
     }
-    .align(Alignment.Top)
     .layoutWeight(1)
     .width("100%")
     .backgroundColor(themeStore.p.screen)

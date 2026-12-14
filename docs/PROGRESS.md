@@ -123,5 +123,15 @@ live T3 Code server `local-t3-server` (`http://192.168.x.x:3773`):
   - Fixed tablet/foldable cold-launch breakpoint race by attaching `.onAreaChange` (exact `vp` width) to the root container in `Index.ets` + post-`loadContent` sync in `EntryAbility.ets`, widening sidebars (`328vp` tablet / `288vp` foldable) so all 4 filter pills fit unclipped, and centering overlays at `maxWidth: 680vp`.
   - Verified live on `Mate 90 Pro` (`compact`, phone), `Mate X8` unfolded (`2340×2424`, `749vp`, `medium` 2-pane), and `13" Tablet` (`2880×1920`, `1440vp`, `expanded` 3-pane Light + `Iris` Dark).
 
+### Phase 5 — Full 21-Page Official Settings Hub & Live Client/Server Sync ✅
+- **Runtime Facade v5 (26/26 Node smoke checks PASS)**:
+  - Added client preferences persistence (`loadClientPreferencesJson` / `saveClientPreferencesJson`), sandbox cache metrics & clear (`getCacheSizeBytes` / `clearCacheFiles`), structured `getDiagnosticsReport()`, live `server.getConfig` + `server.updateSettings` (`getServerSettings` / `updateServerSettings`), `serverRefreshProviders`, `startProviderAuth` / `logoutProviderAuth`, `projectsMutate` (`createProject` / `updateProject` / `deleteProject`), live `scheduledTasksSubscribe` + `createScheduledTask` / `setScheduledTaskEnabled` / `runScheduledTaskNow` / `deleteScheduledTask`, and `orchestration.getArchivedShellSnapshot` (`listArchivedThreads`).
+- **Reactive Stores (`Preferences.ets`, `ServerSettingsStore.ets`, upgraded `Theme.ets`)**:
+  - `preferencesStore` persists every official client setting across restarts (verified via `aa force-stop` + relaunch on 13" Tablet) and supports independent Light & Dark theme IDs plus custom Text (`12–20pt`), Code (`10–18pt`), and Terminal (`8–20pt`) font sizes.
+- **21-Page Searchable Master-Detail Settings Hub (`SettingsHub.ets`, `ClientPreferencePages.ets`, `ServerSettingsPages.ets`, `ThemeSettings.ets`)**:
+  - Live Chinese + English keyword search across all 5 official groups (`Connections`, `Preferences`, `Agents`, `Code`, `System`) in a tablet 2-pane Master-Detail split and phone push-navigation layout.
+  - All preferences wired live across `ThreadTimeline` (`toolCallVisibility`, `chatWidth`), `Composer` (`effortDisplay`, `composerEnterBehavior`), `SessionList` (`threadRowCompact`, `threadRowUniformHeight`, row metadata badges), `DiffReviewView` (`diffColorScheme`, `codeFontSize`, `codeWordBreak`), `TerminalView` (`terminalFontSize`), `UsageDashboard` (`usageLimitsShowUsed`), and `Index` (`navigationTabOrder`, `hiddenNavigationTabs`, `useLastProjectForNewThreads`).
+  - Built signed HAP (`10.52 MB`, 0 errors) and live-verified on 13" MatePad Pro (`2880×1920`, 0 crashes).
+
 Next optional enhancements:
 - Native voice dictation (Core Speech Kit), HarmonyOS Push Kit remote notifications, and native GPU terminal renderer (libghostty N-API).

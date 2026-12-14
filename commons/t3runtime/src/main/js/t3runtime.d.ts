@@ -377,6 +377,121 @@ export interface WorkflowRunView {
   readonly durationMs: number;
 }
 
+export interface ServerProviderStatusView {
+  readonly instanceId: string;
+  readonly driver: string;
+  readonly displayName: string;
+  readonly enabled: boolean;
+  readonly installed: boolean;
+  readonly authStatus: string;
+  readonly authEmail: string;
+  readonly canAuthenticate: boolean;
+  readonly canLogout: boolean;
+  readonly modelCount: number;
+  readonly defaultModel: string;
+  readonly documentationUrl: string;
+}
+
+export interface McpServerView {
+  readonly name: string;
+  readonly transport: string;
+  readonly target: string;
+  readonly enabled: boolean;
+  readonly disabledForAgents: boolean;
+  readonly source: "t3" | "agent";
+}
+
+export interface ServerSettingsView {
+  readonly serverVersion: string;
+  readonly environmentName: string;
+  readonly managedOrganization: string;
+  readonly lockedSettings: readonly string[];
+
+  readonly defaultThreadEnvMode: "" | "local" | "worktree";
+  readonly defaultRuntimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
+  readonly responseStreamingMode: "turn" | "paragraph";
+  readonly enableAgentBrowserAccess: boolean;
+  readonly autoResumeLimitedThreads: boolean;
+  readonly snoozeLimitedThreads: boolean;
+  readonly sidebarAutoSettleOnMerge: boolean;
+  readonly sidebarAutoSettleAfterDays: number | null;
+  readonly sidebarAutoSettleKeepPullRequests: boolean;
+  readonly promptSuggestionsEnabled: boolean;
+
+  readonly removeAgentCreditsOnMerge: boolean;
+  readonly defaultAutoPull: boolean;
+  readonly ghqCloneLayout: boolean;
+  readonly pullRequestMergeMethod: "" | "merge" | "squash" | "rebase";
+  readonly reviewGuidesEnabled: boolean;
+  readonly sourceControlWritingStyleMode: string;
+  readonly sourceControlFollowTemplates: boolean;
+
+  readonly newWorktreesStartFromOrigin: boolean;
+  readonly worktreeSubmodules: "" | "recursive" | "top-level" | "none";
+  readonly branchNamingMode: "static" | "semantic" | "custom";
+  readonly branchNamePrefix: string;
+  readonly branchNameInstructions: string;
+  readonly worktreesDirectory: string;
+
+  readonly enableProviderUpdateChecks: boolean;
+  readonly continueThreadsAfterServerUpdate: boolean;
+  readonly keepAwakeWhileAgentsWork: boolean;
+  readonly requireConnectDeviceApproval: boolean;
+  readonly enablePreviewTunnel: boolean;
+
+  readonly threadGroupsEnabled: boolean;
+  readonly fastWorktreeCheckout: boolean;
+  readonly backgroundCompactionEnabled: boolean;
+  readonly workflowsEnabled: boolean;
+  readonly agentFeedbackMode: "off" | "on-request" | "auto";
+  readonly idleCompaction: string;
+
+  readonly mcpGatewayEnabled: boolean;
+  readonly mcpServers: readonly McpServerView[];
+  readonly disabledSkills: readonly string[];
+
+  readonly providers: readonly ServerProviderStatusView[];
+}
+
+export interface ScheduledTaskView {
+  readonly id: string;
+  readonly title: string;
+  readonly prompt: string;
+  readonly projectId: string;
+  readonly scheduleKind: string;
+  readonly scheduleSummary: string;
+  readonly enabled: boolean;
+  readonly threadMode: string;
+  readonly nextRunAt: string;
+  readonly lastRunError: string;
+  readonly blockedByPolicy: string;
+}
+
+export interface ArchivedThreadView {
+  readonly id: string;
+  readonly projectId: string;
+  readonly projectTitle: string;
+  readonly title: string;
+  readonly branch: string;
+  readonly archivedAt: string;
+  readonly updatedAt: string;
+}
+
+export interface CreateScheduledTaskInput {
+  readonly title: string;
+  readonly prompt: string;
+  readonly projectId: string;
+  readonly intervalMinutes?: number;
+  readonly dailyTime?: string;
+  readonly threadMode?: "new_thread" | "continue" | "fresh_session";
+}
+
+export interface ProjectUpdateInput {
+  readonly title?: string;
+  readonly pinned?: boolean;
+  readonly archived?: boolean;
+}
+
 export interface CreateThreadOptions {
   readonly projectId: string;
   readonly title?: string;
@@ -427,6 +542,7 @@ export type ThreadViewWatcher = (view: ThreadView) => void;
 export type TerminalOutputCallback = (chunk: string, reset: boolean) => void;
 export type TerminalExitCallback = (exitCode: number | null) => void;
 export type WorkflowsWatcher = (runs: readonly WorkflowRunView[]) => void;
+export type ScheduledTasksWatcher = (tasks: readonly ScheduledTaskView[]) => void;
 export type Disposer = () => void;
 
 export declare class T3Runtime {
@@ -534,6 +650,27 @@ export declare class T3Runtime {
   listPullRequests(environmentId: string, state?: "open" | "closed" | "all"): Promise<PullRequestView[]>;
   listIssues(environmentId: string, state?: "open" | "closed" | "all"): Promise<IssueView[]>;
   watchWorkflows(environmentId: string, callback: WorkflowsWatcher): Disposer;
+
+  // Client Preferences, Storage, Diagnostics & Full Server Settings (v5)
+  loadClientPreferencesJson(): Promise<string | null>;
+  saveClientPreferencesJson(json: string): Promise<void>;
+  getCacheSizeBytes(relativeDir?: string): Promise<number>;
+  clearCacheFiles(relativePath?: string): Promise<void>;
+  getDiagnosticsReport(): Promise<string>;
+  getServerSettings(environmentId: string): Promise<ServerSettingsView>;
+  updateServerSettings(environmentId: string, patch: Record<string, Object | null | boolean | number | string>): Promise<ServerSettingsView>;
+  refreshServerProviders(environmentId: string): Promise<ServerSettingsView>;
+  startProviderAuth(environmentId: string, instanceId: string): Promise<string>;
+  logoutProviderAuth(environmentId: string, instanceId: string): Promise<void>;
+  updateProject(environmentId: string, projectId: string, input: ProjectUpdateInput): Promise<void>;
+  deleteProject(environmentId: string, projectId: string): Promise<void>;
+  createProject(environmentId: string, title: string, workspaceRoot: string): Promise<void>;
+  watchScheduledTasks(environmentId: string, callback: ScheduledTasksWatcher): Disposer;
+  setScheduledTaskEnabled(environmentId: string, taskId: string, enabled: boolean): Promise<void>;
+  runScheduledTaskNow(environmentId: string, taskId: string): Promise<void>;
+  deleteScheduledTask(environmentId: string, taskId: string): Promise<void>;
+  createScheduledTask(environmentId: string, input: CreateScheduledTaskInput): Promise<void>;
+  listArchivedThreads(environmentId: string): Promise<ArchivedThreadView[]>;
 
   dispose(): Promise<void>;
 }

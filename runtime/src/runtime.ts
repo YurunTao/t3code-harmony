@@ -62,24 +62,32 @@ import { layerConnection } from "./ohosHostLayer.ts";
 import {
   buildLineDiff,
   parseUnifiedDiff,
+  projectArchivedThreads,
   projectCommits,
   projectFileEntries,
   projectGitStatus,
   projectIssues,
   projectPreviews,
   projectPullRequests,
+  projectScheduledTasks,
   projectServerOverview,
+  projectServerSettings,
   projectThreadView,
   projectWorkflows,
+  type ArchivedThreadView,
   type CommitView,
   type FileContentView,
   type FileDiffView,
   type FileEntryView,
   type GitStatusView,
   type IssueView,
+  type McpServerView,
   type PreviewSessionView,
   type PullRequestView,
+  type ScheduledTaskView,
   type ServerOverviewView,
+  type ServerProviderStatusView,
+  type ServerSettingsView,
   type ThreadDiffBundleView,
   type ThreadView,
   type WorkflowRunView,
@@ -92,6 +100,7 @@ export type {
 } from "./ohosClerk.ts";
 
 export type {
+  ArchivedThreadView,
   CommitView,
   DiffFileKind,
   DiffLineKind,
@@ -102,6 +111,7 @@ export type {
   GitChangedFileView,
   GitStatusView,
   IssueView,
+  McpServerView,
   PendingApprovalOptionView,
   PendingQuestionOptionView,
   PendingRuntimeRequestView,
@@ -110,7 +120,10 @@ export type {
   ProviderInfoView,
   ProviderModelView,
   PullRequestView,
+  ScheduledTaskView,
   ServerOverviewView,
+  ServerProviderStatusView,
+  ServerSettingsView,
   ThreadDiffBundleView,
   ThreadItemKind,
   ThreadTimelineItem,
@@ -206,7 +219,23 @@ export type ThreadViewWatcher = (view: ThreadView) => void;
 export type TerminalOutputCallback = (chunk: string, reset: boolean) => void;
 export type TerminalExitCallback = (exitCode: number | null) => void;
 export type WorkflowsWatcher = (runs: readonly WorkflowRunView[]) => void;
+export type ScheduledTasksWatcher = (tasks: readonly ScheduledTaskView[]) => void;
 export type Disposer = () => void;
+
+export interface CreateScheduledTaskInput {
+  readonly title: string;
+  readonly prompt: string;
+  readonly projectId: string;
+  readonly intervalMinutes?: number;
+  readonly dailyTime?: string;
+  readonly threadMode?: "new_thread" | "continue" | "fresh_session";
+}
+
+export interface ProjectUpdateInput {
+  readonly title?: string;
+  readonly pinned?: boolean;
+  readonly archived?: boolean;
+}
 
 function safeStringify(value: unknown): string | null {
   try {
@@ -1199,6 +1228,232 @@ export class T3Runtime {
       getInitialServerConfig() as Effect.Effect<unknown, unknown, never>,
     );
     return projectServerOverview(config);
+  }
+
+  // ---- Phase 5: Full Client Preferences, Cache Storage, Diagnostics & Server Settings ----
+
+  async loadClientPreferencesJson(): Promise<string | null> {
+    const host = getNativeHost();
+    const raw = await host.getSecureItem("t3code.client.preferences");
+    return raw !== undefined && raw.length > 0 ? raw : null;
+  }
+
+  async saveClientPreferencesJson(json: string): Promise<void> {
+    const host = getNativeHost();
+    await host.setSecureItem("t3code.client.preferences", json);
+  }
+
+  async getCacheSizeBytes(relativeDir = ""): Promise<number> {
+    const host = getNativeHost();
+    return host.cacheFilesSize(relativeDir);
+  }
+
+  async clearCacheFiles(relativePath = ""): Promise<void> {
+    const host = getNativeHost();
+    await host.removeCacheFiles(relativePath);
+  }
+
+  async getDiagnosticsReport(): Promise<string> {
+    const host = getNativeHost();
+    const info = host.deviceInfo();
+    const net = host.currentNetworkPath();
+    const envs = await this.listEnvironments().catch(() => [] as readonly EnvironmentSummary[]);
+    const cacheBytes = await host.cacheFilesSize("").catch(() => 0);
+    const cloud = ohosClerk.getAccount();
+    const lines: string[] = [
+      `T3 Code HarmonyOS Diagnostics`,
+      `Timestamp: ${new Date().toISOString()}`,
+      `App: ${info.appVersion} (${info.os} ${info.osVersion}, ${info.deviceType} / ${info.label})`,
+      `Network: ${net.status} (${net.kind})`,
+      `T3 Account: ${cloud !== null ? (cloud.email || cloud.userId) : "Signed out"}`,
+      `Cache size: ${cacheBytes} bytes`,
+      `Environments (${envs.length}):`,
+    ];
+    for (const e of envs) {
+      lines.push(`  - ${e.label} [${e.environmentId}] phase=${e.phase} cloud=${e.isCloud}${e.errorDetail ? ` err=${e.errorDetail}` : ""}`);
+    }
+    return lines.join("\n");
+  }
+
+  async getServerSettings(environmentId: string): Promise<ServerSettingsView> {
+    const config = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.serverGetConfig, {} as never) as Effect.Effect<unknown, unknown, never>,
+    ).catch(() =>
+      this.runInEnvironment(
+        environmentId,
+        getInitialServerConfig() as Effect.Effect<unknown, unknown, never>,
+      ),
+    );
+    return projectServerSettings(config);
+  }
+
+  async updateServerSettings(
+    environmentId: string,
+    patch: Record<string, unknown>,
+  ): Promise<ServerSettingsView> {
+    const updated = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.serverUpdateSettings, { patch } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+    const config = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.serverGetConfig, {} as never) as Effect.Effect<unknown, unknown, never>,
+    ).catch(() => ({}));
+    return projectServerSettings(config, updated);
+  }
+
+  async refreshServerProviders(environmentId: string): Promise<ServerSettingsView> {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.serverRefreshProviders, {} as never) as Effect.Effect<unknown, unknown, never>,
+    );
+    return this.getServerSettings(environmentId);
+  }
+
+  async startProviderAuth(environmentId: string, instanceId: string): Promise<string> {
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.providerAuthStart, { instanceId } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+    if (raw !== null && typeof raw === "object") {
+      const r = raw as Record<string, unknown>;
+      const authUrl = typeof r["authorizationUrl"] === "string" ? r["authorizationUrl"] : "";
+      if (authUrl.length > 0) {
+        await this.openExternalUrl(authUrl);
+        return authUrl;
+      }
+      const interaction = r["interaction"] as Record<string, unknown> | undefined;
+      if (interaction && typeof interaction["url"] === "string" && interaction["url"].length > 0) {
+        await this.openExternalUrl(interaction["url"]);
+        return interaction["url"];
+      }
+      if (typeof r["message"] === "string" && r["message"].length > 0) {
+        return r["message"];
+      }
+    }
+    return "Authentication flow started on server.";
+  }
+
+  async logoutProviderAuth(environmentId: string, instanceId: string): Promise<void> {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.providerAuthLogout, { instanceId } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+  }
+
+  async updateProject(
+    environmentId: string,
+    projectId: string,
+    input: ProjectUpdateInput,
+  ): Promise<void> {
+    const payload: Record<string, unknown> = {
+      type: "project.update",
+      commandId: `cmd-${newUuid()}`,
+      projectId,
+    };
+    if (input.title !== undefined) payload["title"] = input.title;
+    if (input.pinned !== undefined) payload["pinned"] = input.pinned;
+    if (input.archived !== undefined) payload["archived"] = input.archived;
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.projectsMutate, payload as never) as Effect.Effect<unknown, unknown, never>,
+    );
+  }
+
+  async deleteProject(environmentId: string, projectId: string): Promise<void> {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.projectsMutate, {
+        type: "project.delete",
+        commandId: `cmd-${newUuid()}`,
+        projectId,
+        force: true,
+      } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+  }
+
+  async createProject(environmentId: string, title: string, workspaceRoot: string): Promise<void> {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.projectsMutate, {
+        type: "project.create",
+        commandId: `cmd-${newUuid()}`,
+        projectId: `proj-${newUuid()}`,
+        title,
+        workspaceRoot,
+      } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+  }
+
+  watchScheduledTasks(environmentId: string, callback: ScheduledTasksWatcher): Disposer {
+    this.assertLive();
+    let disposed = false;
+    const fiber = this.managed.runFork(
+      Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const stream = subscribe(WS_METHODS.scheduledTasksSubscribe, {} as never);
+        yield* registry.run(
+          environmentId as never,
+          Stream.runForEach(stream, (update) =>
+            Effect.sync(() => {
+              if (!disposed) callback(projectScheduledTasks(update));
+            }),
+          ) as Effect.Effect<void, unknown, never>,
+        );
+      }) as Effect.Effect<void, unknown, never>,
+    );
+    return () => {
+      disposed = true;
+      void this.managed.runPromise(Fiber.interrupt(fiber) as Effect.Effect<void, unknown, never>).catch(() => undefined);
+    };
+  }
+
+  async setScheduledTaskEnabled(environmentId: string, taskId: string, enabled: boolean): Promise<void> {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.scheduledTasksSetEnabled, { id: taskId, enabled } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+  }
+
+  async runScheduledTaskNow(environmentId: string, taskId: string): Promise<void> {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.scheduledTasksRunNow, { id: taskId } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+  }
+
+  async deleteScheduledTask(environmentId: string, taskId: string): Promise<void> {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.scheduledTasksDelete, { id: taskId } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+  }
+
+  async createScheduledTask(environmentId: string, input: CreateScheduledTaskInput): Promise<void> {
+    const schedule =
+      input.dailyTime && input.dailyTime.length > 0
+        ? { type: "daily", time: input.dailyTime }
+        : { type: "interval", everyMinutes: Math.max(5, input.intervalMinutes ?? 60) };
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.scheduledTasksUpsert, {
+        title: input.title.trim(),
+        prompt: input.prompt.trim(),
+        projectId: input.projectId,
+        enabled: true,
+        threadMode: input.threadMode ?? "new_thread",
+        schedule,
+      } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+  }
+
+  async listArchivedThreads(environmentId: string): Promise<ArchivedThreadView[]> {
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, {} as never) as Effect.Effect<unknown, unknown, never>,
+    );
+    return projectArchivedThreads(raw);
   }
 
   async listPullRequests(environmentId: string, state: "open" | "closed" | "all" = "open"): Promise<PullRequestView[]> {

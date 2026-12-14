@@ -6,7 +6,7 @@
  *    Send (`↑`) / Stop (`■`) button (supports queueing/sending even while running if text is typed)
  */
 
-import { themeStore } from "t3runtime";
+import { preferencesStore, themeStore } from "t3runtime";
 
 function shortRuntimeLabel(mode: string): string {
   if (mode === "approval-required") {
@@ -48,9 +48,23 @@ export struct Composer {
     return this.draft.trim().length > 0;
   }
 
+  private effortSuffix(): string {
+    if (this.effortLabel.length === 0) {
+      return "";
+    }
+    if (preferencesStore.effortDisplay === "bars") {
+      const low = this.effortLabel.toLowerCase();
+      if (low === "low") return " · ▂";
+      if (low === "medium") return " · ▂▄";
+      if (low === "high") return " · ▂▄▆";
+      return " · ▂▄▆█";
+    }
+    return ` · ${this.effortLabel}`;
+  }
+
   private modelChipText(): string {
     const base = this.modelLabel.length > 0 ? this.modelLabel : "Model";
-    return this.effortLabel.length > 0 ? `${base} · ${this.effortLabel}` : base;
+    return `${base}${this.effortSuffix()}`;
   }
 
   build() {
@@ -64,9 +78,17 @@ export struct Composer {
           .backgroundColor("transparent")
           .fontColor(themeStore.p.foreground)
           .placeholderColor(themeStore.p.placeholder)
+          .enterKeyType(
+            preferencesStore.composerEnterBehavior === "send" ? EnterKeyType.Send : EnterKeyType.NEW_LINE,
+          )
           .padding({ left: 6, right: 6, top: 6, bottom: 2 })
           .onChange((value: string) => {
             this.draft = value;
+          })
+          .onSubmit(() => {
+            if (preferencesStore.composerEnterBehavior === "send") {
+              this.submit();
+            }
           })
 
         Row({ space: 6 }) {

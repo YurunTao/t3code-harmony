@@ -2,7 +2,7 @@
  * Usage dashboard: renders per-provider quota buckets with linear progress bars.
  */
 
-import { themeStore } from "t3runtime";
+import { preferencesStore, themeStore } from "t3runtime";
 import type { UsageBucket, UsageSummary } from "./ForgeModels.ets";
 
 @ComponentV2
@@ -15,6 +15,21 @@ export struct UsageDashboard {
       return this.usageList;
     }
     return this.usage !== null ? [this.usage] : [];
+  }
+
+  private displayValue(bucket: UsageBucket): number {
+    if (preferencesStore.usageLimitsShowUsed) {
+      return bucket.used;
+    }
+    return Math.max(0, bucket.limit - bucket.used);
+  }
+
+  private displayLabel(bucket: UsageBucket): string {
+    if (preferencesStore.usageLimitsShowUsed) {
+      return `${bucket.used}/${bucket.limit} ${bucket.unit} used`;
+    }
+    const remaining = Math.max(0, bucket.limit - bucket.used);
+    return `${remaining}/${bucket.limit} ${bucket.unit} left`;
   }
 
   build() {
@@ -37,19 +52,19 @@ export struct UsageDashboard {
                         .fontSize(13)
                         .fontColor(themeStore.text)
                         .layoutWeight(1)
-                      Text(`${bucket.used}/${bucket.limit} ${bucket.unit}`)
+                      Text(this.displayLabel(bucket))
                         .fontSize(12)
                         .fontColor(themeStore.textMuted)
                     }
                     .width("100%")
-                    Progress({ value: bucket.used, total: bucket.limit, type: ProgressType.Linear })
+                    Progress({ value: this.displayValue(bucket), total: bucket.limit, type: ProgressType.Linear })
                       .width("100%")
                       .color(
                         bucket.limit > 0 && bucket.used / bucket.limit > 0.9 ? themeStore.error : themeStore.accent,
                       )
                   }
                   .width("100%")
-                }, (bucket: UsageBucket) => bucket.label)
+                }, (bucket: UsageBucket) => `${bucket.label}-${preferencesStore.usageLimitsShowUsed ? 1 : 0}`)
               }
               .width("100%")
               .padding(12)

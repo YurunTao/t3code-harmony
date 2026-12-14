@@ -4,8 +4,8 @@
  * Supports:
  *  - Appearance mode: System / Light / Dark
  *  - All 6 official T3 Code themes (`t3-code`, `t3-chat`, `grove`, `ocean`, `ember`, `iris`) with
- *    exact OKLCH -> sRGB conversion from `@t3tools/shared/mobileTheme`
- *  - Text size scaling (Compact 14 / Default 15 / Large 17)
+ *    independent Light & Dark theme choices and exact OKLCH -> sRGB conversion
+ *  - Fine-grained typography sizes (Text 12–20pt, Code 10–18pt, Terminal 8–20pt)
  */
 
 import {
@@ -28,8 +28,13 @@ export class ThemeStore {
   @Trace colors: ThemeColors = resolveOhosTheme("t3-code", "dark").colors;
   @Trace appearance: ThemeAppearance = "dark";
   @Trace preference: ColorSchemePreference = "system";
+  @Trace lightThemeId: string = "t3-code";
+  @Trace darkThemeId: string = "t3-code";
   @Trace themeId: string = "t3-code";
   @Trace textSize: TextSizePreset = "default";
+  @Trace baseFontSizePt: number = 15;
+  @Trace customCodeFontSizePt: number = 0; // 0 = derive from baseFontSizePt - 2
+  @Trace customTerminalFontSizePt: number = 0; // 0 = default 12
 
   private systemDark: boolean = false;
 
@@ -47,8 +52,10 @@ export class ThemeStore {
 
   private apply(): void {
     const next = this.resolveAppearance();
-    const resolved = resolveOhosTheme(this.themeId, next);
+    const activeId = next === "dark" ? this.darkThemeId : this.lightThemeId;
+    const resolved = resolveOhosTheme(activeId, next);
     this.appearance = next;
+    this.themeId = activeId;
     this.palette = resolved;
     this.colors = resolved.colors;
   }
@@ -76,30 +83,64 @@ export class ThemeStore {
     this.apply();
   }
 
+  /** Sets both Light & Dark theme IDs together (tapping the card body). */
   setThemeId(id: string): void {
-    if (this.themeId === id) {
-      return;
-    }
-    this.themeId = id;
+    this.lightThemeId = id;
+    this.darkThemeId = id;
+    this.apply();
+  }
+
+  setLightThemeId(id: string): void {
+    this.lightThemeId = id;
+    this.apply();
+  }
+
+  setDarkThemeId(id: string): void {
+    this.darkThemeId = id;
     this.apply();
   }
 
   setTextSize(preset: TextSizePreset): void {
     this.textSize = preset;
+    if (preset === "compact") {
+      this.baseFontSizePt = 14;
+    } else if (preset === "large") {
+      this.baseFontSizePt = 17;
+    } else {
+      this.baseFontSizePt = 15;
+    }
+  }
+
+  setBaseFontSize(pt: number): void {
+    const clamped = Math.max(12, Math.min(20, Math.round(pt)));
+    this.baseFontSizePt = clamped;
+    this.textSize = clamped <= 14 ? "compact" : clamped >= 17 ? "large" : "default";
+  }
+
+  setCustomCodeFontSize(pt: number): void {
+    this.customCodeFontSizePt = pt <= 0 ? 0 : Math.max(10, Math.min(18, Math.round(pt)));
+  }
+
+  setCustomTerminalFontSize(pt: number): void {
+    this.customTerminalFontSizePt = pt <= 0 ? 0 : Math.max(8, Math.min(20, Math.round(pt)));
   }
 
   get bodyFontSize(): number {
-    if (this.textSize === "compact") {
-      return 14;
-    }
-    if (this.textSize === "large") {
-      return 17;
-    }
-    return 15;
+    return this.baseFontSizePt;
   }
 
   get codeFontSize(): number {
-    return this.bodyFontSize - 2;
+    if (this.customCodeFontSizePt > 0) {
+      return this.customCodeFontSizePt;
+    }
+    return Math.max(10, this.baseFontSizePt - 2);
+  }
+
+  get terminalFontSize(): number {
+    if (this.customTerminalFontSizePt > 0) {
+      return this.customTerminalFontSizePt;
+    }
+    return 12;
   }
 
   /** Shorthand for the official mobile theme token set. */

@@ -10,6 +10,7 @@
  */
 
 import {
+  preferencesStore,
   T3RuntimeClient,
   themeStore,
   type PendingRuntimeRequestView,
@@ -130,6 +131,47 @@ export struct ThreadTimeline {
     }, 1300);
   }
 
+  private visibleItems(): ThreadTimelineItem[] {
+    const mode = preferencesStore.toolCallVisibility;
+    if (mode === "showAll") {
+      return this.items;
+    }
+    const out: ThreadTimelineItem[] = [];
+    for (let i = 0; i < this.items.length; i++) {
+      const item = this.items[i];
+      if (mode === "zen") {
+        if (item.kind === "user" || item.kind === "assistant" || item.kind === "plan" || item.awaitingInput) {
+          out.push(item);
+        }
+      } else if (mode === "hideAll") {
+        if (item.kind !== "tool_group" && item.kind !== "tool") {
+          out.push(item);
+        } else if (item.awaitingInput || item.toolStatus === "failure") {
+          out.push(item);
+        }
+      } else if (mode === "hideSuccessful") {
+        if (item.kind === "tool_group" || item.kind === "tool") {
+          if (item.toolStatus === "running" || item.toolStatus === "failure" || item.awaitingInput) {
+            out.push(item);
+          }
+        } else {
+          out.push(item);
+        }
+      }
+    }
+    return out;
+  }
+
+  private chatMaxWidth(): number {
+    if (preferencesStore.chatWidth === "full") {
+      return 2400;
+    }
+    if (preferencesStore.chatWidth === "wide") {
+      return 980;
+    }
+    return 760;
+  }
+
   build() {
     Column() {
       Stack({ alignContent: Alignment.BottomEnd }) {
@@ -151,7 +193,7 @@ export struct ThreadTimeline {
           .alignItems(HorizontalAlign.Center)
         } else {
           List({ space: 10, scroller: this.scroller }) {
-            ForEach(this.items, (item: ThreadTimelineItem) => {
+            ForEach(this.visibleItems(), (item: ThreadTimelineItem) => {
               ListItem() {
                 if (item.kind === "user") {
                   // ---- Official right-aligned user bubble ----
@@ -498,6 +540,7 @@ export struct ThreadTimeline {
             }, (req: PendingRuntimeRequestView) => req.requestId)
           }
           .width("100%")
+          .constraintSize({ maxWidth: this.chatMaxWidth() })
           .height("100%")
           .padding({ left: 12, right: 12, top: 8, bottom: 16 })
           .scrollBar(BarState.Auto)

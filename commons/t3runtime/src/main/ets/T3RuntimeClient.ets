@@ -10,6 +10,7 @@ import { common } from "@kit.AbilityKit";
 import { T3Runtime } from "../js/t3runtime.js";
 import type { CloudAccountView, EnvironmentSummary, PairingInput } from "../js/t3runtime.js";
 import { HarmonyNativeHost } from "./HarmonyNativeHost.ets";
+import { preferencesStore } from "./store/Preferences.ets";
 
 export class T3RuntimeClient {
   private static instance: T3RuntimeClient | undefined = undefined;
@@ -33,6 +34,7 @@ export class T3RuntimeClient {
     }
     this.host = new HarmonyNativeHost(cacheDir, filesDir, abilityContext);
     this.runtime = T3Runtime.create(this.host);
+    preferencesStore.bind(this.runtime);
   }
 
   getRuntime(): T3Runtime {

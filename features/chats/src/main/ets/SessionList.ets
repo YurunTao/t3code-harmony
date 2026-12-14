@@ -9,6 +9,7 @@
  */
 
 import {
+  preferencesStore,
   themeStore,
   type EnvironmentSummary,
   type ProjectRow,
@@ -218,7 +219,7 @@ export struct SessionList {
     Column({ space: 0 }) {
       Row({ space: 10 }) {
         // Left indicator: project monogram (flat mode) or status dot (grouped mode)
-        if (showMonogram) {
+        if (showMonogram && preferencesStore.showRowMonogram) {
           Column() {
             Text(
               (this.projectMap().get(row.projectId)?.monogramInitial ?? "T"),
@@ -236,7 +237,7 @@ export struct SessionList {
           .margin({ top: 1 })
         }
 
-        Column({ space: 3 }) {
+        Column({ space: preferencesStore.threadRowCompact ? 2 : 3 }) {
           Row({ space: 6 }) {
             if (threadStatusDotColor(row).length > 0) {
               Column()
@@ -251,19 +252,19 @@ export struct SessionList {
                 .fontColor(themeStore.p.warningForeground)
             }
             Text(row.title)
-              .fontSize(15)
-              .lineHeight(20)
+              .fontSize(preferencesStore.threadRowCompact ? 13 : 15)
+              .lineHeight(preferencesStore.threadRowCompact ? 17 : 20)
               .fontWeight(row.id === this.selectedThreadId || row.unread ? FontWeight.Bold : FontWeight.Medium)
               .fontColor(
                 row.id === this.selectedThreadId
                   ? themeStore.p.threadSelectedForeground
                   : themeStore.p.drawerForeground,
               )
-              .maxLines(2)
+              .maxLines(preferencesStore.threadRowUniformHeight ? 1 : 2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
 
-            if (row.relativeTime.length > 0) {
+            if (preferencesStore.showRowTime && row.relativeTime.length > 0) {
               Text(row.relativeTime)
                 .fontSize(12)
                 .fontColor(
@@ -300,7 +301,7 @@ export struct SessionList {
                 .fontColor(themeStore.p.danger)
             }
 
-            if (row.branch.length > 0) {
+            if (preferencesStore.showRowBranch && row.branch.length > 0) {
               Text(`⎇ ${row.branch}`)
                 .fontSize(11)
                 .fontColor(
@@ -313,7 +314,7 @@ export struct SessionList {
                 .constraintSize({ maxWidth: 110 })
             }
 
-            if (row.modelName.length > 0) {
+            if (preferencesStore.showRowModel && row.modelName.length > 0) {
               Text(row.modelName)
                 .fontSize(11)
                 .fontColor(
@@ -328,7 +329,7 @@ export struct SessionList {
               Blank()
             }
 
-            if (row.prNumber > 0) {
+            if (preferencesStore.showRowPr && row.prNumber > 0) {
               Text(`#${row.prNumber}`)
                 .fontSize(11)
                 .fontWeight(FontWeight.Medium)
