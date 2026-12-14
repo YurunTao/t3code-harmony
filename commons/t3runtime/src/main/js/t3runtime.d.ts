@@ -58,6 +58,11 @@ export interface NativeDeviceInfo {
   readonly appVersion: string;
 }
 
+export interface NativeUrlProviders {
+  readonly URL: Object;
+  readonly URLSearchParams: Object;
+}
+
 export interface NativeHost {
   log(level: NativeLogLevel, message: string): void;
   request(request: NativeHttpRequest): Promise<NativeHttpResponse>;
@@ -76,10 +81,7 @@ export interface NativeHost {
   cacheFilesSize(relativeDirectory: string): Promise<number>;
   randomBytes(length: number): Uint8Array;
   digest(algorithm: string, data: Uint8Array): Uint8Array;
-  readonly url: {
-    readonly URL: unknown;
-    readonly URLSearchParams: unknown;
-  };
+  readonly url: NativeUrlProviders;
   deviceInfo(): NativeDeviceInfo;
 }
 

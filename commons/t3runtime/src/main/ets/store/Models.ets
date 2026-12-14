@@ -1,11 +1,7 @@
 /**
  * Typed view-models for the JSON the facade returns (`ShellSnapshot.snapshotJson`,
- * `ThreadSnapshot.snapshotJson`), plus defensive parsers.
- *
- * The upstream wire shapes (`OrchestrationV2ShellSnapshot`, thread snapshots) are large schemas; these
- * parsers pull out only what the UI needs and tolerate field-name variation. Exact field names are a
- * Gate 0 verification item — if a list renders empty on device, the parser keys below are the first
- * place to adjust.
+ * `ThreadSnapshot.snapshotJson`), plus ArkTS-strict parsers aligned with `@t3tools/contracts`
+ * (`OrchestrationV2ShellSnapshot` & `OrchestrationV2ThreadDetailSnapshot`).
  */
 
 export interface ProjectRow {
@@ -60,6 +56,8 @@ export interface ThreadItem {
   readonly awaitingInput: boolean;
 }
 
+type JsonRecord = Record<string, Object>;
+
 const BUSY_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
   "queued",
@@ -67,13 +65,23 @@ const BUSY_STATUSES: ReadonlySet<string> = new Set([
   "waiting",
 ]);
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+function asRecord(value: Object | null | undefined): JsonRecord {
+  if (value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value)) {
+    return value as JsonRecord;
+  }
+  return {};
 }
 
-function firstString(record: Record<string, unknown>, keys: string[]): string {
-  for (const key of keys) {
-    const value = record[key];
+function asArray(value: Object | null | undefined): Object[] {
+  if (Array.isArray(value)) {
+    return value as Object[];
+  }
+  return [];
+}
+
+function firstString(record: JsonRecord, keys: string[]): string {
+  for (let i = 0; i < keys.length; i++) {
+    const value = record[keys[i]];
     if (typeof value === "string" && value.length > 0) {
       return value;
     }
@@ -83,8 +91,11 @@ function firstString(record: Record<string, unknown>, keys: string[]): string {
 
 function normalizeThreadStatus(raw: string): ThreadStatus {
   const lowered = raw.toLowerCase();
-  if (lowered === "idle" || lowered === "settled") {
-    return lowered as ThreadStatus;
+  if (lowered === "idle") {
+    return "idle";
+  }
+  if (lowered === "settled") {
+    return "settled";
   }
   if (BUSY_STATUSES.has(lowered)) {
     return lowered as ThreadStatus;
@@ -92,33 +103,41 @@ function normalizeThreadStatus(raw: string): ThreadStatus {
   return "unknown";
 }
 
-function parseProject(value: unknown): ProjectRow | null {
+function parseProject(value: Object): ProjectRow | null {
   const record = asRecord(value);
-  const id = firstString(record, ["id", "projectId", "projectId "]);
+  const id = firstString(record, ["id", "projectId"]);
   if (id.length === 0) {
     return null;
   }
+  const title = firstString(record, ["title", "name", "label"]);
   return {
     id,
-    title: firstString(record, ["title", "name", "label"]) || id,
+    title: title.length > 0 ? title : id,
     workspaceRoot: firstString(record, ["workspaceRoot", "root", "path"]),
   };
 }
 
-function parseThread(value: unknown): ThreadRow | null {
+function parseThreadRow(value: Object): ThreadRow | null {
   const record = asRecord(value);
   const id = firstString(record, ["id", "threadId"]);
   if (id.length === 0) {
     return null;
   }
-  const rawStatus = firstString(record, ["status", "state", "phase"]);
+  const settledAt = record["settledAt"];
+  let rawStatus = firstString(record, ["latestRunStatus", "status", "state", "phase"]);
+  if (rawStatus.length === 0 && typeof settledAt === "string" && settledAt.length > 0) {
+    rawStatus = "settled";
+  }
+  const title = firstString(record, ["title", "name"]);
+  const pinnedAt = record["pinnedAt"];
+  const pinned = record["pinned"] === true || (typeof pinnedAt === "string" && pinnedAt.length > 0);
   return {
     id,
-    title: firstString(record, ["title", "name"]) || "Untitled",
+    title: title.length > 0 ? title : "Untitled",
     projectId: firstString(record, ["projectId", "project"]),
     status: normalizeThreadStatus(rawStatus),
     updatedAt: firstString(record, ["updatedAt", "updated"]),
-    pinned: record["pinned"] === true,
+    pinned,
     unread: record["unread"] === true,
   };
 }
@@ -129,19 +148,19 @@ export function parseShell(snapshotJson: string | null, status: string, generati
     return { status, generation, projects: [], threads: [], error: null };
   }
   try {
-    const root = asRecord(JSON.parse(snapshotJson));
-    const projectsRaw = Array.isArray(root["projects"]) ? (root["projects"] as unknown[]) : [];
-    const threadsRaw = Array.isArray(root["threads"]) ? (root["threads"] as unknown[]) : [];
+    const root = asRecord(JSON.parse(snapshotJson) as Object);
+    const projectsRaw = asArray(root["projects"]);
+    const threadsRaw = asArray(root["threads"]);
     const projects: ProjectRow[] = [];
-    for (const item of projectsRaw) {
-      const parsed = parseProject(item);
+    for (let i = 0; i < projectsRaw.length; i++) {
+      const parsed = parseProject(projectsRaw[i]);
       if (parsed !== null) {
         projects.push(parsed);
       }
     }
     const threads: ThreadRow[] = [];
-    for (const item of threadsRaw) {
-      const parsed = parseThread(item);
+    for (let i = 0; i < threadsRaw.length; i++) {
+      const parsed = parseThreadRow(threadsRaw[i]);
       if (parsed !== null) {
         threads.push(parsed);
       }
@@ -152,14 +171,16 @@ export function parseShell(snapshotJson: string | null, status: string, generati
   }
 }
 
-function parseThreadItem(value: unknown): ThreadItem | null {
-  const record = asRecord(value);
-  const id = firstString(record, ["id", "itemId", "messageId"]);
+function parseThreadItem(value: Object): ThreadItem | null {
+  const outer = asRecord(value);
+  // OrchestrationV2ProjectedTurnItem wraps the item under `outer.item`.
+  const record = outer["item"] !== undefined && outer["item"] !== null ? asRecord(outer["item"]) : outer;
+  const id = firstString(record, ["id", "itemId", "messageId"]) || firstString(outer, ["sourceItemId"]);
   const role = firstString(record, ["role", "kind", "type"]).toLowerCase();
   let kind: ThreadItemKind = "unknown";
-  if (role === "user") {
+  if (role === "user" || role === "user-message") {
     kind = "user";
-  } else if (role === "assistant") {
+  } else if (role === "assistant" || role === "assistant-message") {
     kind = "assistant";
   } else if (role.includes("tool")) {
     kind = "tool";
@@ -168,7 +189,7 @@ function parseThreadItem(value: unknown): ThreadItem | null {
   } else if (role.includes("system")) {
     kind = "system";
   }
-  const text = firstString(record, ["text", "body", "content", "title", "label"]);
+  const text = firstString(record, ["text", "markdown", "body", "content", "title", "label"]);
   if (id.length === 0 && text.length === 0) {
     return null;
   }
@@ -184,29 +205,34 @@ function parseThreadItem(value: unknown): ThreadItem | null {
 /** Parse a `ThreadSnapshot.snapshotJson` string into a timeline view-model. */
 export function parseThread(snapshotJson: string, threadId: string): ParsedThread {
   try {
-    const root = asRecord(JSON.parse(snapshotJson));
-    // Timeline items may live under `items`, `turnItems`, or nested in a projection.
-    let rawItems: unknown[] = [];
-    if (Array.isArray(root["items"])) {
-      rawItems = root["items"] as unknown[];
-    } else if (Array.isArray(root["turnItems"])) {
-      rawItems = root["turnItems"] as unknown[];
-    } else {
-      const projection = asRecord(root["projection"]);
-      if (Array.isArray(projection["items"])) {
-        rawItems = projection["items"] as unknown[];
-      } else if (Array.isArray(projection["turnItems"])) {
-        rawItems = projection["turnItems"] as unknown[];
-      }
+    const root = asRecord(JSON.parse(snapshotJson) as Object);
+    const projection = asRecord(root["projection"]);
+    let rawItems: Object[] = asArray(projection["timeline"]);
+    if (rawItems.length === 0) {
+      rawItems = asArray(projection["items"]);
+    }
+    if (rawItems.length === 0) {
+      rawItems = asArray(projection["turnItems"]);
+    }
+    if (rawItems.length === 0) {
+      rawItems = asArray(root["items"]);
+    }
+    if (rawItems.length === 0) {
+      rawItems = asArray(root["turnItems"]);
     }
     const items: ThreadItem[] = [];
-    for (const raw of rawItems) {
-      const parsed = parseThreadItem(raw);
+    for (let i = 0; i < rawItems.length; i++) {
+      const parsed = parseThreadItem(rawItems[i]);
       if (parsed !== null) {
         items.push(parsed);
       }
     }
-    const title = firstString(root, ["title"]) || firstString(asRecord(root["projection"]), ["title"]) || "Thread";
+    const threadRecord = asRecord(projection["thread"]);
+    const title =
+      firstString(threadRecord, ["title"]) ||
+      firstString(root, ["title"]) ||
+      firstString(projection, ["title"]) ||
+      "Thread";
     return { id: threadId, title, items };
   } catch {
     return { id: threadId, title: "Thread", items: [] };

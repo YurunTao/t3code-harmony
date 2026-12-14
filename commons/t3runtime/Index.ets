@@ -22,16 +22,19 @@ export type {
   ParsedThread,
   ProjectRow,
   ThreadItem,
+  ThreadItemKind,
   ThreadRow,
   ThreadStatus,
 } from "./src/main/ets/store/Models.ets";
 
 // Facade + native-host types.
+export { T3Runtime } from "./src/main/js/t3runtime.js";
 export type {
   Disposer,
   EnvironmentSummary,
   NativeDeviceInfo,
   NativeHost,
+  NativeUrlProviders,
   PairingInput,
   ShellSnapshot,
   ShellWatcher,

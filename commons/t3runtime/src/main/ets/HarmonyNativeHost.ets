@@ -1,20 +1,15 @@
 /**
  * HarmonyOS native host — the on-device implementation of the `NativeHost` contract the bundled runtime
- * consumes. Every method maps a runtime need onto a HarmonyOS kit.
- *
- * Contract fidelity is what matters for the skeleton; a few kit call shapes (rcp/assetStore/connection
- * event details) are marked `TODO(Gate 0)` because they must be confirmed against the target SDK on a
- * device or emulator. Phase 0 uses the stable `@ohos.net.http` for requests and a polling net watcher;
- * the planned `rcp` streaming/cancellation and event-driven network changes are noted inline.
+ * consumes. Every method maps a runtime need onto a HarmonyOS SDK API 26 kit.
  */
 
 import { hilog } from "@kit.PerformanceAnalysisKit";
 import { http, webSocket, connection } from "@kit.NetworkKit";
-import { assetStore } from "@kit.AssetStoreKit";
+import { asset } from "@kit.AssetStoreKit";
 import { fileIo as fs } from "@kit.CoreFileKit";
 import { cryptoFramework } from "@kit.CryptoArchitectureKit";
-import { url as urlKit, util } from "@kit.ArkTS";
-import { deviceInfo, systemDateTime } from "@kit.BasicServicesKit";
+import { util } from "@kit.ArkTS";
+import { BusinessError, deviceInfo, systemDateTime } from "@kit.BasicServicesKit";
 import {
   type NativeHost,
   type NativeSocketBridge,
@@ -22,19 +17,57 @@ import {
   type NativeHttpRequest,
   type NativeHttpResponse,
   type NativeNetworkPath,
+  type NativeNetworkKind,
   type NativeDeviceInfo,
   type NativeHeader,
+  type NativeUrlProviders,
 } from "../js/t3runtime.js";
+import { OHOS_URL_PROVIDERS } from "../js/ohosUrlShim.js";
 import { AppStateManager } from "./AppStateManager.ets";
 
 const LOG_DOMAIN = 0x5433; // "T3"
 const LOG_TAG = "T3Runtime";
 const NET_POLL_INTERVAL_MS = 3000;
+// HarmonyOS AssetStore enforces a 1024-byte ceiling on SECRET; larger values (such as multi-environment
+// catalogs) fall back to atomic el2 files under filesDir/t3-secure.
+const ASSET_STORE_MAX_BYTES = 1024;
+
+type NativeDeviceType = "mobile" | "tablet" | "desktop";
+
+const utf8Encoder = util.TextEncoder.create("utf-8");
+const utf8Decoder = util.TextDecoder.create("utf-8");
+const base64Helper = new util.Base64Helper();
+
+function encodeUtf8(value: string): Uint8Array {
+  return utf8Encoder.encodeInto(value);
+}
+
+function decodeUtf8(bytes: Uint8Array): string {
+  return utf8Decoder.decodeToString(bytes);
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  return base64Helper.encodeToStringSync(new Uint8Array(buffer));
+}
+
+function base64ToArrayBuffer(input: string): ArrayBuffer {
+  const bytes = base64Helper.decodeSync(input);
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
+
+function sanitizeKeyFilename(key: string): string {
+  return key.replace(/[^A-Za-z0-9._-]/g, "_") + ".dat";
+}
+
+function dirname(path: string): string {
+  const index = path.lastIndexOf("/");
+  return index > 0 ? path.slice(0, index) : path;
+}
 
 /** Maps a WebSocket onto the listener-based bridge the runtime's ported `Connection` drives. */
 class WebSocketBridge implements NativeSocketBridge {
   private readonly socket: webSocket.WebSocket;
-  private closed = false;
+  private closed: boolean = false;
 
   constructor(socket: webSocket.WebSocket) {
     this.socket = socket;
@@ -44,7 +77,7 @@ class WebSocketBridge implements NativeSocketBridge {
     if (this.closed) {
       return;
     }
-    this.socket.send(data);
+    await this.socket.send(data);
   }
 
   close(code?: number, reason?: string): void {
@@ -52,48 +85,80 @@ class WebSocketBridge implements NativeSocketBridge {
       return;
     }
     this.closed = true;
-    try {
-      this.socket.close(code ?? 1000, reason ?? "");
-    } catch {
+    const options: webSocket.WebSocketCloseOptions = {
+      code: code ?? 1000,
+      reason: reason ?? "",
+    };
+    this.socket.close(options).catch(() => {
       // already tearing down
-    }
+    });
   }
 
   addOnOpenedListener(listener: () => void): NativeSubscription {
-    const wrapped = (): void => listener();
-    this.socket.on("open", wrapped);
-    return this.subscriptionFor("open", wrapped);
-  }
-
-  addOnMessageReceivedListener(listener: (data: string | ArrayBuffer) => void): NativeSubscription {
-    const wrapped = (value: string | ArrayBuffer): void => listener(value);
-    this.socket.on("message", wrapped);
-    return this.subscriptionFor("message", wrapped);
-  }
-
-  addOnClosedListener(listener: (code: number, reason: string) => void): NativeSubscription {
-    const wrapped = (value: webSocket.CloseEvent | number): void => {
-      if (typeof value === "number") {
-        listener(value, "");
-      } else {
-        listener(value.code ?? 1005, value.reason ?? "");
+    const wrapped = (err: BusinessError, _value: Object): void => {
+      if (!err) {
+        listener();
       }
     };
-    this.socket.on("close", wrapped);
-    return this.subscriptionFor("close", wrapped);
-  }
-
-  addOnErrorListener(listener: (message: string) => void): NativeSubscription {
-    const wrapped = (value: Error): void => listener(value?.message ?? String(value));
-    this.socket.on("error", wrapped);
-    return this.subscriptionFor("error", wrapped);
-  }
-
-  private subscriptionFor(event: string, handler: Object): NativeSubscription {
+    this.socket.on("open", wrapped);
     return {
       remove: (): void => {
         try {
-          this.socket.off(event, handler as Object);
+          this.socket.off("open", wrapped);
+        } catch {
+          // socket already gone
+        }
+      },
+    };
+  }
+
+  addOnMessageReceivedListener(listener: (data: string | ArrayBuffer) => void): NativeSubscription {
+    const wrapped = (err: BusinessError, value: string | ArrayBuffer): void => {
+      if (!err) {
+        listener(value);
+      }
+    };
+    this.socket.on("message", wrapped);
+    return {
+      remove: (): void => {
+        try {
+          this.socket.off("message", wrapped);
+        } catch {
+          // socket already gone
+        }
+      },
+    };
+  }
+
+  addOnClosedListener(listener: (code: number, reason: string) => void): NativeSubscription {
+    const wrapped = (err: BusinessError, value: webSocket.CloseResult): void => {
+      if (!err && value !== undefined && value !== null) {
+        listener(value.code, value.reason);
+      } else {
+        listener(1006, "");
+      }
+    };
+    this.socket.on("close", wrapped);
+    return {
+      remove: (): void => {
+        try {
+          this.socket.off("close", wrapped);
+        } catch {
+          // socket already gone
+        }
+      },
+    };
+  }
+
+  addOnErrorListener(listener: (message: string) => void): NativeSubscription {
+    const wrapped = (err: BusinessError): void => {
+      listener(err?.message ?? String(err));
+    };
+    this.socket.on("error", wrapped);
+    return {
+      remove: (): void => {
+        try {
+          this.socket.off("error", wrapped);
         } catch {
           // socket already gone
         }
@@ -104,13 +169,18 @@ class WebSocketBridge implements NativeSocketBridge {
 
 export class HarmonyNativeHost implements NativeHost {
   private readonly cacheRoot: string;
-  private netPollTimer: number | undefined = -1;
+  private readonly secureRoot: string;
+  private netPollTimer: number = -1;
   private lastNetPath: NativeNetworkPath = { status: "unknown", kind: "other" };
   private netListeners: ((path: NativeNetworkPath) => void)[] = [];
   private appListeners: ((state: "active" | "background") => void)[] = [];
 
-  constructor(cacheRoot: string) {
+  readonly url: NativeUrlProviders = OHOS_URL_PROVIDERS;
+
+  constructor(cacheRoot: string, filesRoot?: string) {
     this.cacheRoot = cacheRoot;
+    const baseFiles = filesRoot !== undefined && filesRoot.length > 0 ? filesRoot : cacheRoot;
+    this.secureRoot = `${baseFiles}/t3-secure`;
   }
 
   // ---- logging ----
@@ -128,15 +198,16 @@ export class HarmonyNativeHost implements NativeHost {
     }
   }
 
-  // ---- HTTP (Phase 0: stable @ohos.net.http; rcp streaming/cancellation is a planned upgrade) ----
+  // ---- HTTP ----
 
   async request(request: NativeHttpRequest): Promise<NativeHttpResponse> {
     const httpRequest = http.createHttp();
     try {
       const method = this.toHttpMethod(request.method);
       const header: Record<string, string> = {};
-      for (const [name, value] of request.headers) {
-        header[name] = value;
+      for (let i = 0; i < request.headers.length; i++) {
+        const pair = request.headers[i];
+        header[pair[0]] = pair[1];
       }
       const options: http.HttpRequestOptions = {
         method,
@@ -151,17 +222,43 @@ export class HarmonyNativeHost implements NativeHost {
       }
       const response = await httpRequest.request(request.url, options);
       const headers: NativeHeader[] = [];
-      const rawHeaders = response.headers as Record<string, string | string[]>;
-      for (const key of Object.keys(rawHeaders)) {
-        const value = rawHeaders[key];
-        headers.push([key, Array.isArray(value) ? value.join(", ") : String(value)]);
+      if (response.header !== undefined && response.header !== null && typeof response.header === "object") {
+        const rawHeaders = response.header as Record<string, Object>;
+        const keys = Object.keys(rawHeaders);
+        for (let i = 0; i < keys.length; i++) {
+          const key = keys[i];
+          const value = rawHeaders[key];
+          if (Array.isArray(value)) {
+            const parts: string[] = [];
+            for (let j = 0; j < value.length; j++) {
+              parts.push(String(value[j]));
+            }
+            headers.push([key, parts.join(", ")]);
+          } else if (value !== undefined && value !== null) {
+            headers.push([key, String(value)]);
+          }
+        }
       }
       const body = response.result;
+      if (typeof body === "string") {
+        return {
+          status: response.responseCode,
+          headers,
+          bodyText: body,
+        };
+      }
+      if (body instanceof ArrayBuffer) {
+        return {
+          status: response.responseCode,
+          headers,
+          bodyText: "",
+          bodyBase64: arrayBufferToBase64(body),
+        };
+      }
       return {
         status: response.responseCode,
         headers,
-        bodyText: typeof body === "string" ? body : "",
-        bodyBase64: typeof body === "string" ? undefined : arrayBufferToBase64(body),
+        bodyText: body !== undefined && body !== null ? JSON.stringify(body) : "",
       };
     } finally {
       httpRequest.destroy();
@@ -176,33 +273,34 @@ export class HarmonyNativeHost implements NativeHost {
         return http.RequestMethod.PUT;
       case "DELETE":
         return http.RequestMethod.DELETE;
-      case "PATCH":
-        return http.RequestMethod.PATCH;
       case "HEAD":
         return http.RequestMethod.HEAD;
       case "OPTIONS":
         return http.RequestMethod.OPTIONS;
+      case "PATCH":
+        return "PATCH" as http.RequestMethod;
       default:
         return http.RequestMethod.GET;
     }
   }
 
-  // ---- WebSocket (handshake headers ride natively → directWebSocketHeaders: true) ----
+  // ---- WebSocket (handshake headers ride natively -> directWebSocketHeaders: true) ----
 
   openWebSocket(url: string, headers: readonly NativeHeader[]): NativeSocketBridge {
     const socket = webSocket.createWebSocket();
     const header: Record<string, string> = {};
-    for (const [name, value] of headers) {
-      header[name] = value;
+    for (let i = 0; i < headers.length; i++) {
+      const pair = headers[i];
+      header[pair[0]] = pair[1];
     }
-    // connect() resolves once the handshake completes; failures surface via the error event.
-    socket.connect(url, { header, protocols: [] }).catch((error: Error) => {
-      this.log("error", `WebSocket connect failed: ${error.message}`);
+    const options: webSocket.WebSocketRequestOptions = { header };
+    socket.connect(url, options).catch((error: BusinessError) => {
+      this.log("error", `WebSocket connect failed: ${error?.message ?? String(error)}`);
     });
     return new WebSocketBridge(socket);
   }
 
-  // ---- Network status (Phase 0: polling watcher; event-driven is a planned upgrade) ----
+  // ---- Network status ----
 
   currentNetworkPath(): NativeNetworkPath {
     return this.readNetPath();
@@ -233,8 +331,8 @@ export class HarmonyNativeHost implements NativeHost {
       const next = this.readNetPath();
       if (next.status !== this.lastNetPath.status || next.kind !== this.lastNetPath.kind) {
         this.lastNetPath = next;
-        for (const listener of this.netListeners) {
-          listener(next);
+        for (let i = 0; i < this.netListeners.length; i++) {
+          this.netListeners[i](next);
         }
       }
     }, NET_POLL_INTERVAL_MS);
@@ -248,16 +346,42 @@ export class HarmonyNativeHost implements NativeHost {
   }
 
   private readNetPath(): NativeNetworkPath {
-    // TODO(Gate 0): confirm the synchronous capabilities API and the bearer-type enum on the target
-    // SDK. Phase 0 reports online/offline only; Wi-Fi-vs-cellular kind detection lands with the Phase 1
-    // reconnect probe. Wrapped so an API mismatch degrades to "unknown" rather than throwing.
     try {
-      const caps = connection.getNetCapabilitiesSync();
+      const netHandle = connection.getDefaultNetSync();
+      if (netHandle === undefined || netHandle === null || netHandle.netId === 0) {
+        return { status: "offline", kind: "other" };
+      }
+      const caps = connection.getNetCapabilitiesSync(netHandle);
       if (caps === undefined || caps === null) {
         return { status: "offline", kind: "other" };
       }
-      const bands = [...(caps.linkUpBands ?? []), ...(caps.linkDownBands ?? [])];
-      return { status: bands.length > 0 ? "online" : "offline", kind: "other" };
+      let hasInternet = false;
+      const netCaps = caps.networkCap ?? [];
+      for (let i = 0; i < netCaps.length; i++) {
+        if (
+          netCaps[i] === connection.NetCap.NET_CAPABILITY_INTERNET ||
+          netCaps[i] === connection.NetCap.NET_CAPABILITY_VALIDATED
+        ) {
+          hasInternet = true;
+          break;
+        }
+      }
+      let kind: NativeNetworkKind = "other";
+      const bearers = caps.bearerTypes ?? [];
+      for (let i = 0; i < bearers.length; i++) {
+        if (bearers[i] === connection.NetBearType.BEARER_WIFI) {
+          kind = "wifi";
+          break;
+        }
+        if (bearers[i] === connection.NetBearType.BEARER_ETHERNET) {
+          kind = "ethernet";
+          break;
+        }
+        if (bearers[i] === connection.NetBearType.BEARER_CELLULAR) {
+          kind = "cellular";
+        }
+      }
+      return { status: hasInternet ? "online" : "offline", kind };
     } catch {
       return { status: "unknown", kind: "other" };
     }
@@ -285,70 +409,79 @@ export class HarmonyNativeHost implements NativeHost {
 
   monotonicNowMs(): number {
     try {
-      // getUptimeSync returns nanoseconds since boot; prefer it over the wall clock.
-      const nanos = systemDateTime.getUptimeSync(systemDateTime.TimeType.STARTUP);
-      return Math.floor(nanos / 1_000_000);
+      return systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, false);
     } catch {
       return Date.now();
     }
   }
 
-  // ---- Secure storage (AssetStore; AES-file-for-large-catalog is a planned hardening step) ----
+  // ---- Secure storage (AssetStore for <= 1024B secrets, el2 filesDir fallback for large catalogs) ----
 
   async getSecureItem(key: string): Promise<string | undefined> {
-    // TODO(Gate 0): confirm assetStore.get promise shape + accessibility options on target SDK.
     try {
-      const value = await assetStore.get(key);
-      return value ?? undefined;
+      const query: asset.AssetMap = new Map();
+      query.set(asset.Tag.ALIAS, encodeUtf8(key));
+      query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL);
+      const list = await asset.query(query);
+      if (list.length > 0) {
+        const secret = list[0].get(asset.Tag.SECRET);
+        if (secret instanceof Uint8Array) {
+          return decodeUtf8(secret);
+        }
+      }
     } catch {
-      return undefined;
+      // Fall through to el2 file storage when asset does not exist or exceeds AssetStore limits.
     }
+    return this.readTextFile(this.secureFilePath(key));
   }
 
   async setSecureItem(key: string, value: string): Promise<void> {
-    await assetStore.put(key, value);
+    const bytes = encodeUtf8(value);
+    if (bytes.byteLength <= ASSET_STORE_MAX_BYTES) {
+      try {
+        const attr: asset.AssetMap = new Map();
+        attr.set(asset.Tag.ALIAS, encodeUtf8(key));
+        attr.set(asset.Tag.SECRET, bytes);
+        attr.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_FIRST_UNLOCKED);
+        attr.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE);
+        await asset.add(attr);
+        this.unlinkIfExists(this.secureFilePath(key));
+        return;
+      } catch {
+        // Fall back to el2 sandbox file if AssetStore rejects the item on an emulator/device.
+      }
+    }
+    await this.removeAssetEntry(key);
+    this.writeTextFileAtomic(this.secureFilePath(key), value);
   }
 
   async removeSecureItem(key: string): Promise<void> {
+    await this.removeAssetEntry(key);
+    this.unlinkIfExists(this.secureFilePath(key));
+  }
+
+  private async removeAssetEntry(key: string): Promise<void> {
     try {
-      await assetStore.delete(key);
+      const query: asset.AssetMap = new Map();
+      query.set(asset.Tag.ALIAS, encodeUtf8(key));
+      await asset.remove(query);
     } catch {
-      // best effort
+      // missing is fine
     }
+  }
+
+  private secureFilePath(key: string): string {
+    return `${this.secureRoot}/${sanitizeKeyFilename(key)}`;
   }
 
   // ---- File cache (el2 sandbox; atomic write via tmp + rename) ----
 
   async readCacheFile(relativePath: string): Promise<string | undefined> {
-    const absolute = this.resolve(relativePath);
-    if (!fs.accessSync(absolute)) {
-      return undefined;
-    }
-    const file = fs.openSync(absolute, fs.OpenMode.READ_ONLY);
-    try {
-      const stat = fs.statSync(absolute);
-      const buffer = new ArrayBuffer(stat.size);
-      fs.readSync(file.fd, buffer);
-      const bytes = new Uint8Array(buffer);
-      // ArkTS has no guaranteed global TextDecoder; @kit.ArkTS util is the native equivalent.
-      return new util.TextDecoder("utf-8").decode(bytes);
-    } finally {
-      fs.closeSync(file);
-    }
+    return this.readTextFile(this.resolve(relativePath));
   }
 
   async writeCacheFile(relativePath: string, contents: string): Promise<void> {
-    const absolute = this.resolve(relativePath);
-    this.ensureDir(dirname(absolute));
-    const tmp = `${absolute}.tmp`;
-    const file = fs.openSync(tmp, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
-    try {
-      // fs.writeSync accepts a string and encodes it as UTF-8; avoids a TextEncoder dependency.
-      fs.writeSync(file.fd, contents);
-    } finally {
-      fs.closeSync(file);
-    }
-    fs.moveFileSync(tmp, absolute, 0);
+    this.writeTextFileAtomic(this.resolve(relativePath), contents);
   }
 
   async removeCacheFiles(relativePath: string): Promise<void> {
@@ -374,11 +507,52 @@ export class HarmonyNativeHost implements NativeHost {
     }
   }
 
+  private readTextFile(absolute: string): string | undefined {
+    try {
+      if (!fs.accessSync(absolute)) {
+        return undefined;
+      }
+      const file = fs.openSync(absolute, fs.OpenMode.READ_ONLY);
+      try {
+        const stat = fs.statSync(absolute);
+        const buffer = new ArrayBuffer(stat.size);
+        fs.readSync(file.fd, buffer);
+        return decodeUtf8(new Uint8Array(buffer));
+      } finally {
+        fs.closeSync(file);
+      }
+    } catch {
+      return undefined;
+    }
+  }
+
+  private writeTextFileAtomic(absolute: string, contents: string): void {
+    this.ensureDir(dirname(absolute));
+    const tmp = `${absolute}.tmp`;
+    const file = fs.openSync(tmp, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+    try {
+      fs.writeSync(file.fd, contents);
+    } finally {
+      fs.closeSync(file);
+    }
+    fs.moveFileSync(tmp, absolute, 0);
+  }
+
+  private unlinkIfExists(absolute: string): void {
+    try {
+      if (fs.accessSync(absolute)) {
+        fs.unlinkSync(absolute);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   private directorySize(absolute: string): number {
     let total = 0;
-    const entries = fs.listFileSync(absolute);
-    for (const entry of entries) {
-      const child = `${absolute}/${entry.name}`;
+    const entries: string[] = fs.listFileSync(absolute);
+    for (let i = 0; i < entries.length; i++) {
+      const child = `${absolute}/${entries[i]}`;
       const stat = fs.statSync(child);
       if (stat.isDirectory()) {
         total += this.directorySize(child);
@@ -395,7 +569,11 @@ export class HarmonyNativeHost implements NativeHost {
   }
 
   private ensureDir(path: string): void {
-    if (!fs.accessSync(path)) {
+    try {
+      if (!fs.accessSync(path)) {
+        fs.mkdirSync(path, true);
+      }
+    } catch {
       fs.mkdirSync(path, true);
     }
   }
@@ -409,25 +587,19 @@ export class HarmonyNativeHost implements NativeHost {
   }
 
   digest(algorithm: string, data: Uint8Array): Uint8Array {
-    // cryptoFramework names have no dash: "SHA-256" → "SHA256".
+    // cryptoFramework names have no dash: "SHA-256" -> "SHA256".
     const name = algorithm.toUpperCase().replace("-", "");
-    const digest = cryptoFramework.createMessageDigest(name);
-    digest.update({ data });
-    const blob = digest.digest();
+    const md = cryptoFramework.createMd(name);
+    md.updateSync({ data });
+    const blob = md.digestSync();
     return blob.data;
   }
 
-  // ---- Platform URL constructors + device identity ----
-
-  readonly url: { readonly URL: unknown; readonly URLSearchParams: unknown } = {
-    URL: urlKit.URL,
-    URLSearchParams: urlKit.URLSearchParams,
-  };
+  // ---- Device identity ----
 
   deviceInfo(): NativeDeviceInfo {
-    // TODO(Gate 0): map deviceInfo.deviceType onto the runtime's mobile/tablet/desktop vocabulary.
     const type = deviceInfo.deviceType;
-    let deviceType: NativeDeviceInfo["deviceType"] = "mobile";
+    let deviceType: NativeDeviceType = "mobile";
     if (type === "tablet") {
       deviceType = "tablet";
     } else if (type === "2in1") {
@@ -442,52 +614,4 @@ export class HarmonyNativeHost implements NativeHost {
       appVersion: "",
     };
   }
-}
-
-// ---- minimal base64 helpers for binary request/response bodies ----
-
-const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let out = "";
-  let index = 0;
-  for (; index + 2 < bytes.length; index += 3) {
-    const triple = (bytes[index] << 16) | (bytes[index + 1] << 8) | bytes[index + 2];
-    out += B64[(triple >> 18) & 63] + B64[(triple >> 12) & 63] + B64[(triple >> 6) & 63] + B64[triple & 63];
-  }
-  const remainder = bytes.length - index;
-  if (remainder === 1) {
-    const value = bytes[index] << 16;
-    out += B64[(value >> 18) & 63] + B64[(value >> 12) & 63] + "==";
-  } else if (remainder === 2) {
-    const value = (bytes[index] << 16) | (bytes[index + 1] << 8);
-    out += B64[(value >> 18) & 63] + B64[(value >> 12) & 63] + B64[(value >> 6) & 63] + "=";
-  }
-  return out;
-}
-
-function base64ToArrayBuffer(input: string): ArrayBuffer {
-  const clean = input.replace(/=+$/, "");
-  const bytes: number[] = [];
-  let buffer = 0;
-  let bits = 0;
-  for (const char of clean) {
-    const position = B64.indexOf(char);
-    if (position < 0) {
-      continue;
-    }
-    buffer = (buffer << 6) | position;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes.push((buffer >> bits) & 0xff);
-    }
-  }
-  return new Uint8Array(bytes).buffer;
-}
-
-function dirname(path: string): string {
-  const index = path.lastIndexOf("/");
-  return index > 0 ? path.slice(0, index) : path;
 }

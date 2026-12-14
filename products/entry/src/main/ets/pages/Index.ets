@@ -16,10 +16,12 @@ import {
   EnvironmentStore,
   ShellStore,
   ThreadStore,
+  T3Runtime,
   T3RuntimeClient,
   themeStore,
   type EnvironmentSummary,
   type ThreadItem,
+  type ThreadItemKind,
   type ThreadRow,
 } from "t3runtime";
 
@@ -39,9 +41,6 @@ struct Index {
   aboutToAppear(): void {
     const runtime = T3RuntimeClient.shared().getRuntime();
     this.envStore.bind(runtime);
-    // Gate 0: sync with the real system color mode + initial window width via the window-size listener.
-    themeStore.initSystem(false);
-    breakpointStore.update(1280);
   }
 
   aboutToDisappear(): void {
@@ -50,7 +49,7 @@ struct Index {
     this.envStore.unbind();
   }
 
-  private runtime(): ReturnType<T3RuntimeClient["getRuntime"]> {
+  private runtime(): T3Runtime {
     return T3RuntimeClient.shared().getRuntime();
   }
 
@@ -89,7 +88,7 @@ struct Index {
         this.pairingUrl = "";
         this.selectEnvironment(environmentId);
       })
-      .catch((error: unknown) => {
+      .catch((error: Error) => {
         this.statusMessage = `Pairing failed: ${error instanceof Error ? error.message : String(error)}`;
       })
       .finally(() => {
@@ -249,7 +248,7 @@ struct Index {
     return thread === null ? [] : thread.items;
   }
 
-  private itemLabel(kind: ThreadItem["kind"]): string {
+  private itemLabel(kind: ThreadItemKind): string {
     if (kind === "user") {
       return "You";
     }
@@ -270,16 +269,21 @@ struct Index {
   }
 
   build() {
-    WorkspaceShell({
-      sidebar: (): void => {
-        this.sidebar();
-      },
-      content: (): void => {
-        this.content();
-      },
-      inspector: (): void => {
-        this.inspector();
-      },
-    })
+    Column() {
+      WorkspaceShell({
+        sidebar: (): void => {
+          this.sidebar();
+        },
+        content: (): void => {
+          this.content();
+        },
+        inspector: (): void => {
+          this.inspector();
+        },
+      })
+    }
+    .width("100%")
+    .height("100%")
+    .backgroundColor(themeStore.colors.canvas)
   }
 }

@@ -14,18 +14,18 @@ because they could not be validated offline.
 | Native host contract + 6 adapters + relay | **Done** | ✅ smoke (graph builds, graceful rejects) |
 | `T3Runtime` facade v2 (shell / commands / thread snapshots) | **Done** | ✅ smoke (full API, connection graph) |
 | Theme tokens (hex `t3-code` light/dark from bundle) | **Done** | ✅ bundle export |
-| ArkTS native host (`HarmonyNativeHost.ets`) | **Scaffold** | ⚠️ Gate 0 (no ArkTS compiler/device here) |
-| ArkTS store layer (theme / models / stores) | **Scaffold** | ⚠️ Gate 0 |
-| `uikit` HAR (breakpoints + WorkspaceShell) | **Scaffold** | ⚠️ Gate 0 |
-| entry root page (Phase 1 workspace shell) | **Scaffold** | ⚠️ Gate 0 |
+| ArkTS native host (`HarmonyNativeHost.ets`) | **SDK API 26 verified** | ✅ `hvigorw assembleHap` (runtime pending emulator/device) |
+| ArkTS store layer (theme / models / stores) | **SDK API 26 verified** | ✅ `hvigorw assembleHap` |
+| `uikit` HAR (breakpoints + WorkspaceShell) | **SDK API 26 verified** | ✅ `hvigorw assembleHap` |
+| entry root page + `EntryAbility` window/theme wiring | **SDK API 26 verified** | ✅ `hvigorw assembleHap` (`entry-default-unsigned.hap`, 7.8 MB) |
 | Feature HARs (chats/workspace/forge) extracted as modules | Not started (UI currently lives in the entry root page) | — |
 | Phase 2–4 (diff/git/terminal/preview, PR/issues/usage, system kits) | Not started | — |
 
-**The honest boundary:** everything under `runtime/`, `tools/`, and the bundle is verified by the Node smoke
-test. Everything under `commons/*/src/main/ets` and `products/entry/src/main/ets` is a **structural scaffold**
-written without an ArkTS compiler or device — it captures the architecture, the facade wiring, and the plan's
-contracts, but its ArkUI specifics (V2 reactivity, `@BuilderParam` passing, window-size wiring, and the exact
-field names the snapshot parsers in `Models.ets` assume) need the on-device pass described in Gate 0 below.
+**The honest boundary:** everything under `runtime/`, `tools/`, the ES2021 `t3runtime.js` bundle, and all ArkTS
+modules (`t3runtime`, `uikit`, `entry`) now compile cleanly through DevEco Studio 26.0.1 (`hvigorw 6.26.22` +
+HarmonyOS SDK API 26 + `es2abc`) into `entry-default-unsigned.hap` (0 errors) AND pass the Node smoke test.
+What remains for Gate 0 is **runtime execution** on an emulator (`Mate 90 Pro` / `Mate X8` / `MatePad Pro 13` /
+`MateBook Pro`) or signed device against a live `t3` server.
 
 ---
 
@@ -76,44 +76,29 @@ field names the snapshot parsers in `Models.ets` assume) need the on-device pass
 
 ---
 
-## Gate 0 — assumptions to confirm on a device
+## Gate 0 — compile pass ✅ done; runtime verification pending on emulator/device
 
-These were written from HarmonyOS kit knowledge but **could not be compiled or run offline**. Each is
-isolated to one method, so a fix is local. Verify in this order:
+Compile-time SDK API 26 checks (all fixed and verified via `hvigorw assembleHap --no-daemon`):
+- [x] **JS↔ArkTS interop + `es2abc`**: `t3runtime.js` lowered to `target: "es2021"` so `es2abc` does not misparse
+      ES2022 bare `get;`/`set;` class field declarations; `ohosUrlShim.js` wraps `@ohos.url` cleanly for ArkTS.
+- [x] **Module schema**: added `module.json5` (`type: "har"`) for `t3runtime` & `uikit`, removed invalid module-level
+      `strictMode` / HAP `byteCodeHar`, set `targetSdkVersion: "26.0.1"`.
+- [x] **SDK API 26 signatures in `HarmonyNativeHost.ets`**: fixed `webSocket` 2-arg `AsyncCallback` listeners &
+      `WebSocketCloseOptions` & `{ header }` connect, `http` `response.header`, `connection.getDefaultNetSync()` +
+      `NetBearType` (Wi-Fi/cellular/ethernet), `systemDateTime.getUptime(STARTUP, false)`, `@kit.AssetStoreKit`
+      `asset` (<=1024B) + `el2/files/t3-secure` fallback for large catalogs, `cryptoFramework.createMd` +
+      `updateSync`/`digestSync`, `util.Base64Helper`, `util.TextDecoder.create("utf-8").decodeToString`, and
+      `fs.listFileSync` `string[]`.
+- [x] **ArkTS strict rules + real EntryAbility wiring**: fixed duplicate `parseThread` and removed all `unknown`
+      in `Models.ets`/`Stores.ets`/`Index.ets`, wrapped `@Entry build()` in a container root, and wired real
+      `windowSizeChange` (`breakpointStore`) + `colorMode` (`themeStore`) + `t3code://pair` deeplink in `EntryAbility`.
 
-1. **JS↔ArkTS interop for the bundle.** Whether `src/main/js/t3runtime.js` (a 2.9 MB self-contained ESM
-   bundle) imports cleanly from `.ets` via the adjacent `.d.ts`, and whether the stray
-   `src/main/js/package.json` (`{"type":"module"}`, present only so the Node smoke test treats the bundle
-   as ESM) is inert to hvigor/ohpm. *If ohpm objects, delete that package.json — the HarmonyOS build does
-   not need it; only `tools/smoke` does.*
-2. **`HarmonyNativeHost.request`** — `@ohos.net.http` response shape (`responseCode`, `result`, `headers`).
-   Phase 0 uses the stable http API; the plan's `rcp` (streaming/cancellation) is a later upgrade.
-3. **`openWebSocket`** — `webSocket.connect(url, { header })` carrying auth/DPoP headers, and the
-   `on('open'|'message'|'close'|'error')` event shapes.
-4. **AssetStore** — `assetStore.get/put/delete` promise shapes, and whether the catalog exceeds the
-   per-item size limit (if so, move to the planned AssetStore-master-key + AES-GCM-file scheme).
-5. **`connection.getNetCapabilities()`** — bearer-type mapping (Wi-Fi vs cellular) for the reconnect probe.
-   Phase 0 polls every 3s; event-driven watching is a later optimization.
-6. **`cryptoFramework`** — `generateRandomSync` and `createMessageDigest('SHA256')` output shapes.
-7. **`systemDateTime.getUptimeSync(STARTUP)`** — units (assumed nanoseconds).
-8. **Pairing end-to-end** — `registerPairing({ pairingUrl })` against a real `t3` server: descriptor fetch,
-   token exchange, catalog persistence, and a live session list.
-
-### UI / data-model Gate 0 (the ArkTS scaffold)
-
-9. **Snapshot parser field names** — `Models.ets` guesses the keys of `OrchestrationV2ShellSnapshot`
-   (`projects[].id/title`, `threads[].id/title/projectId/status/updatedAt`) and thread items
-   (`items[]/turnItems[]`, `role`, `text`). If a list renders empty on device, these keys are the first
-   thing to correct against the real wire shape.
-10. **ArkUI V2 reactivity** — whether reading `breakpointStore.*` / `@Trace` store fields inside a
-    `@ComponentV2.build()` re-renders on change, and whether `@ObservedV2` stores held as plain private
-    fields (not `@Local`) are tracked. Adjust to `@Local`/`@Provider`+`@Consumer` if not.
-11. **`@BuilderParam` passing** — the root page passes builders as `sidebar: (): void => { this.sidebar(); }`.
-    Confirm ArkUI accepts this (vs. `sidebar: this.sidebar`) and that `WorkspaceShell`'s slots render.
-12. **Window size + color mode wiring** — the root page stubs `breakpointStore.update(1280)` and
-    `themeStore.initSystem(false)`. Wire the real values from `EntryAbility`'s window (`windowSizeChange` /
-    breakpoint listener) and the system color-mode setting; also convert the five oklch built-in themes
-    before offering them (ArkUI may not parse `oklch()`).
+Remaining runtime checks on emulator / device:
+1. **Runtime pairing end-to-end** — sign & install HAP on an emulator or device, run `registerPairing({ pairingUrl })`
+   against a live `t3` server, verify `webSocket.connect(url, { header })` auth upgrade, catalog persistence, and
+   live `ShellSnapshot` rendering.
+2. **UI reactivity & wire field check** — confirm `@ObservedV2`/`@Trace` re-renders, `@BuilderParam` slots in
+   `WorkspaceShell`, and `Models.ets` parsed projects/threads/timeline items against real server JSON.
 
 ---
 

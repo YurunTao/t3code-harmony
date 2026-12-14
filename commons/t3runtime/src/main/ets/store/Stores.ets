@@ -55,7 +55,7 @@ export class EnvironmentStore {
     if (runtime === null) {
       return;
     }
-    runtime.removeEnvironment(environmentId).catch((error: unknown) => {
+    runtime.removeEnvironment(environmentId).catch((error: Error) => {
       this.error = error instanceof Error ? error.message : String(error);
     });
   }
@@ -148,7 +148,7 @@ export class ThreadStore {
     if (runtime === null || text.trim().length === 0) {
       return;
     }
-    runtime.sendMessage(this.environmentId, this.threadId, text).catch((error: unknown) => {
+    runtime.sendMessage(this.environmentId, this.threadId, text).catch((error: Error) => {
       this.error = error instanceof Error ? error.message : String(error);
     });
   }

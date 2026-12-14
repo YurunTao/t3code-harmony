@@ -4,6 +4,10 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __typeError = (msg2) => {
+  throw TypeError(msg2);
+};
+var __defNormalProp = (obj, key5, value4) => key5 in obj ? __defProp(obj, key5, { enumerable: true, configurable: true, writable: true, value: value4 }) : obj[key5] = value4;
 var __esm = (fn4, res, err) => function __init() {
   if (err) throw err[0];
   try {
@@ -39,6 +43,12 @@ var __toESM = (mod2, isNodeMode, target) => (target = mod2 != null ? __create(__
   isNodeMode || !mod2 || !mod2.__esModule ? __defProp(target, "default", { value: mod2, enumerable: true }) : target,
   mod2
 ));
+var __publicField = (obj, key5, value4) => __defNormalProp(obj, typeof key5 !== "symbol" ? key5 + "" : key5, value4);
+var __accessCheck = (obj, member, msg2) => member.has(obj) || __typeError("Cannot " + msg2);
+var __privateGet = (obj, member, getter) => (__accessCheck(obj, member, "read from private field"), getter ? getter.call(obj) : member.get(obj));
+var __privateAdd = (obj, member, value4) => member.has(obj) ? __typeError("Cannot add the same private member more than once") : member instanceof WeakSet ? member.add(obj) : member.set(obj, value4);
+var __privateSet = (obj, member, value4, setter) => (__accessCheck(obj, member, "write to private field"), setter ? setter.call(obj, value4) : member.set(obj, value4), value4);
+var __privateMethod = (obj, member, method) => (__accessCheck(obj, member, "access private method"), method);
 
 // tools/node_modules/generaltranslation/dist/diagnostics-C-9s8SY9.mjs
 function ensureSentence(text7) {
@@ -1214,19 +1224,19 @@ var init_md = __esm({
     init_u64();
     init_utils();
     HashMD = class {
-      blockLen;
-      outputLen;
-      canXOF = false;
-      padOffset;
-      isLE;
-      // For partial updates less than block size
-      buffer;
-      view;
-      finished = false;
-      length = 0;
-      pos = 0;
-      destroyed = false;
       constructor(blockLen, outputLen, padOffset, isLE2) {
+        __publicField(this, "blockLen");
+        __publicField(this, "outputLen");
+        __publicField(this, "canXOF", false);
+        __publicField(this, "padOffset");
+        __publicField(this, "isLE");
+        // For partial updates less than block size
+        __publicField(this, "buffer");
+        __publicField(this, "view");
+        __publicField(this, "finished", false);
+        __publicField(this, "length", 0);
+        __publicField(this, "pos", 0);
+        __publicField(this, "destroyed", false);
         anumber2(blockLen, "blockLen");
         anumber2(outputLen, "outputLen");
         anumber2(padOffset, "padOffset");
@@ -1460,10 +1470,10 @@ var init_sha2 = __esm({
     sha256OneShotBusy = false;
     SHA256_S = /* @__PURE__ */ new Int32Array(8);
     SHA2_32B = class extends HashMD {
-      // Chaining value in one Int32Array(8), updated in place by the shared sha256Compress().
-      S;
       constructor(outputLen, IV) {
         super(64, outputLen, 8, false);
+        // Chaining value in one Int32Array(8), updated in place by the shared sha256Compress().
+        __publicField(this, "S");
         const S = new Int32Array(8);
         S.set(IV);
         this.S = S;
@@ -2946,19 +2956,23 @@ var Error2 = /* @__PURE__ */ (function() {
 })();
 var TaggedError = (tag2) => {
   class Base extends Error2 {
-    _tag = tag2;
+    constructor() {
+      super(...arguments);
+      __publicField(this, "_tag", tag2);
+    }
   }
   ;
   Base.prototype.name = tag2;
   return Base;
 };
 var NoSuchElementErrorTypeId = "~effect/Cause/NoSuchElementError";
-var NoSuchElementError = class extends (/* @__PURE__ */ TaggedError("NoSuchElementError")) {
-  [NoSuchElementErrorTypeId] = NoSuchElementErrorTypeId;
+var _a, _b;
+var NoSuchElementError = class extends (_b = /* @__PURE__ */ TaggedError("NoSuchElementError"), _a = NoSuchElementErrorTypeId, _b) {
   constructor(message) {
     super({
       message
     });
+    __publicField(this, _a, NoSuchElementErrorTypeId);
   }
 };
 var DoneTypeId = "~effect/Cause/Done";
@@ -4245,9 +4259,9 @@ var setImmediate = (f) => {
   }
 };
 var MixedScheduler = class {
-  executionMode;
-  setImmediate;
   constructor(executionMode = "async", setImmediateFn) {
+    __publicField(this, "executionMode");
+    __publicField(this, "setImmediate");
     this.executionMode = executionMode;
     this.setImmediate = setImmediateFn ?? (executionMode === "sync" ? setMicrotask : setImmediate);
   }
@@ -4279,11 +4293,18 @@ var MixedScheduler = class {
   }
 };
 var MixedSchedulerDispatcher = class {
-  // Sorted by priority, each bucket holding its tasks in FIFO order
-  buckets = [];
-  running = void 0;
-  setImmediate;
   constructor(setImmediateFn) {
+    // Sorted by priority, each bucket holding its tasks in FIFO order
+    __publicField(this, "buckets", []);
+    __publicField(this, "running");
+    __publicField(this, "setImmediate");
+    /**
+     * @since 2.0.0
+     */
+    __publicField(this, "afterScheduled", () => {
+      this.running = void 0;
+      this.runTasks();
+    });
     this.setImmediate = setImmediateFn;
   }
   /**
@@ -4302,13 +4323,6 @@ var MixedSchedulerDispatcher = class {
     }
     this.running ??= this.setImmediate(this.afterScheduled);
   }
-  /**
-   * @since 2.0.0
-   */
-  afterScheduled = () => {
-    this.running = void 0;
-    this.runTasks();
-  };
   /**
    * @since 2.0.0
    */
@@ -4344,24 +4358,31 @@ var Class3 = class extends Class {
   }
 };
 var TaggedClass = (tag2) => class extends Class3 {
-  _tag = tag2;
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", tag2);
+  }
 };
 var Error3 = Error2;
 var TaggedError2 = TaggedError;
 
 // tools/node_modules/effect/dist/encoding/EncodingError.js
 var EncodingErrorTypeId = "~effect/encoding/EncodingError";
-var EncodingError = class extends (/* @__PURE__ */ TaggedError2("EncodingError")) {
-  /**
-   * Marks this value as an encoding or decoding error for runtime guards.
-   *
-   * **When to use**
-   *
-   * Use to identify `EncodingError` instances through `isEncodingError`.
-   *
-   * @since 4.0.0
-   */
-  [EncodingErrorTypeId] = EncodingErrorTypeId;
+var _a2, _b2;
+var EncodingError = class extends (_b2 = /* @__PURE__ */ TaggedError2("EncodingError"), _a2 = EncodingErrorTypeId, _b2) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as an encoding or decoding error for runtime guards.
+     *
+     * **When to use**
+     *
+     * Use to identify `EncodingError` instances through `isEncodingError`.
+     *
+     * @since 4.0.0
+     */
+    __publicField(this, _a2, EncodingErrorTypeId);
+  }
 };
 
 // tools/node_modules/effect/dist/encoding/Hex.js
@@ -4489,20 +4510,20 @@ var nativeTracer = /* @__PURE__ */ make5({
   span: (options2) => new NativeSpan(options2)
 });
 var NativeSpan = class {
-  _tag = "Span";
-  sampled;
-  name;
-  parent;
-  annotations;
-  links;
-  startTime;
-  kind;
-  status;
-  _traceId = void 0;
-  _spanId = void 0;
-  _attributes = void 0;
-  _events = void 0;
   constructor(options2) {
+    __publicField(this, "_tag", "Span");
+    __publicField(this, "sampled");
+    __publicField(this, "name");
+    __publicField(this, "parent");
+    __publicField(this, "annotations");
+    __publicField(this, "links");
+    __publicField(this, "startTime");
+    __publicField(this, "kind");
+    __publicField(this, "status");
+    __publicField(this, "_traceId");
+    __publicField(this, "_spanId");
+    __publicField(this, "_attributes");
+    __publicField(this, "_events");
     this.name = options2.name;
     this.parent = options2.parent;
     this.annotations = options2.annotations;
@@ -6634,12 +6655,47 @@ var runSync = /* @__PURE__ */ runSyncWith(/* @__PURE__ */ empty());
 var succeedTrue = /* @__PURE__ */ succeed3(true);
 var succeedFalse = /* @__PURE__ */ succeed3(false);
 var LatchTypeId = "~effect/Latch";
+var _a3;
+_a3 = LatchTypeId;
 var Latch = class {
-  [LatchTypeId] = LatchTypeId;
-  waiters = [];
-  scheduled = void 0;
-  _isOpen;
   constructor(isOpen2) {
+    __publicField(this, _a3, LatchTypeId);
+    __publicField(this, "waiters", []);
+    __publicField(this, "scheduled");
+    __publicField(this, "_isOpen");
+    __publicField(this, "flushScheduled", () => {
+      if (this.scheduled === void 0) return;
+      const waiters = this.scheduled;
+      this.scheduled = void 0;
+      for (let i = 0; i < waiters.length; i++) {
+        waiters[i](exitVoid);
+      }
+    });
+    __publicField(this, "open", /* @__PURE__ */ withFiber((fiber2) => {
+      if (this._isOpen) return succeedFalse;
+      this._isOpen = true;
+      return this.scheduleUnsafe(fiber2);
+    }));
+    __publicField(this, "release", /* @__PURE__ */ withFiber((fiber2) => this._isOpen ? succeedFalse : this.scheduleUnsafe(fiber2)));
+    __publicField(this, "await", /* @__PURE__ */ callbackNoSignal((resume) => {
+      if (this._isOpen) {
+        return resume(void_);
+      }
+      this.waiters.push(resume);
+      return sync(() => {
+        let index3 = this.waiters.indexOf(resume);
+        if (index3 !== -1) {
+          this.waiters.splice(index3, 1);
+        } else if (this.scheduled !== void 0) {
+          index3 = this.scheduled.indexOf(resume);
+          if (index3 !== -1) {
+            this.scheduled.splice(index3, 1);
+          }
+        }
+      });
+    }, this));
+    __publicField(this, "close", /* @__PURE__ */ sync(() => this.closeUnsafe()));
+    __publicField(this, "whenOpen", (self) => flatMap3(this.await, () => self));
     this._isOpen = isOpen2;
   }
   scheduleUnsafe(fiber2) {
@@ -6657,14 +6713,6 @@ var Latch = class {
     this.waiters = [];
     return succeedTrue;
   }
-  flushScheduled = () => {
-    if (this.scheduled === void 0) return;
-    const waiters = this.scheduled;
-    this.scheduled = void 0;
-    for (let i = 0; i < waiters.length; i++) {
-      waiters[i](exitVoid);
-    }
-  };
   flushWaiters() {
     const waiters = this.waiters;
     this.waiters = [];
@@ -6673,42 +6721,17 @@ var Latch = class {
       waiters[i](exitVoid);
     }
   }
-  open = /* @__PURE__ */ withFiber((fiber2) => {
-    if (this._isOpen) return succeedFalse;
-    this._isOpen = true;
-    return this.scheduleUnsafe(fiber2);
-  });
-  release = /* @__PURE__ */ withFiber((fiber2) => this._isOpen ? succeedFalse : this.scheduleUnsafe(fiber2));
   openUnsafe() {
     if (this._isOpen) return false;
     this._isOpen = true;
     this.flushWaiters();
     return true;
   }
-  await = /* @__PURE__ */ callbackNoSignal((resume) => {
-    if (this._isOpen) {
-      return resume(void_);
-    }
-    this.waiters.push(resume);
-    return sync(() => {
-      let index3 = this.waiters.indexOf(resume);
-      if (index3 !== -1) {
-        this.waiters.splice(index3, 1);
-      } else if (this.scheduled !== void 0) {
-        index3 = this.scheduled.indexOf(resume);
-        if (index3 !== -1) {
-          this.scheduled.splice(index3, 1);
-        }
-      }
-    });
-  }, this);
   closeUnsafe() {
     if (!this._isOpen) return false;
     this._isOpen = false;
     return true;
   }
-  close = /* @__PURE__ */ sync(() => this.closeUnsafe());
-  whenOpen = (self) => flatMap3(this.await, () => self);
   isOpen() {
     return this._isOpen;
   }
@@ -6892,18 +6915,20 @@ var ClockRef = /* @__PURE__ */ Reference("effect/Clock", {
 });
 var MAX_TIMER_MILLIS = 2 ** 31 - 1;
 var ClockImpl = class {
+  constructor() {
+    __publicField(this, "currentTimeMillis", /* @__PURE__ */ sync(() => this.currentTimeMillisUnsafe()));
+    __publicField(this, "currentTimeNanos", /* @__PURE__ */ sync(() => this.currentTimeNanosUnsafe()));
+    __publicField(this, "monotonicTimeNanos", /* @__PURE__ */ sync(() => this.monotonicTimeNanosUnsafe()));
+  }
   currentTimeMillisUnsafe() {
     return Date.now();
   }
-  currentTimeMillis = /* @__PURE__ */ sync(() => this.currentTimeMillisUnsafe());
   currentTimeNanosUnsafe() {
     return wallTimeNanos();
   }
-  currentTimeNanos = /* @__PURE__ */ sync(() => this.currentTimeNanosUnsafe());
   monotonicTimeNanosUnsafe() {
     return monotonicNowNanos();
   }
-  monotonicTimeNanos = /* @__PURE__ */ sync(() => this.monotonicTimeNanosUnsafe());
   sleep(duration) {
     return this.sleepMillis(toMillis(duration));
   }
@@ -6959,50 +6984,55 @@ var currentTimeMillis = /* @__PURE__ */ clockWith((clock) => clock.currentTimeMi
 var monotonicTimeNanos = /* @__PURE__ */ clockWith((clock) => clock.monotonicTimeNanos);
 var TimeoutErrorTypeId = "~effect/Cause/TimeoutError";
 var isTimeoutError = (u) => hasProperty(u, TimeoutErrorTypeId);
-var TimeoutError = class extends (/* @__PURE__ */ TaggedError("TimeoutError")) {
-  [TimeoutErrorTypeId] = TimeoutErrorTypeId;
+var _a4, _b3;
+var TimeoutError = class extends (_b3 = /* @__PURE__ */ TaggedError("TimeoutError"), _a4 = TimeoutErrorTypeId, _b3) {
   constructor(message) {
     super({
       message
     });
+    __publicField(this, _a4, TimeoutErrorTypeId);
   }
 };
 var IllegalArgumentErrorTypeId = "~effect/Cause/IllegalArgumentError";
-var IllegalArgumentError = class extends (/* @__PURE__ */ TaggedError("IllegalArgumentError")) {
-  [IllegalArgumentErrorTypeId] = IllegalArgumentErrorTypeId;
+var _a5, _b4;
+var IllegalArgumentError = class extends (_b4 = /* @__PURE__ */ TaggedError("IllegalArgumentError"), _a5 = IllegalArgumentErrorTypeId, _b4) {
   constructor(message) {
     super({
       message
     });
+    __publicField(this, _a5, IllegalArgumentErrorTypeId);
   }
 };
 var ExceededCapacityErrorTypeId = "~effect/Cause/ExceededCapacityError";
-var ExceededCapacityError = class extends (/* @__PURE__ */ TaggedError("ExceededCapacityError")) {
-  [ExceededCapacityErrorTypeId] = ExceededCapacityErrorTypeId;
+var _a6, _b5;
+var ExceededCapacityError = class extends (_b5 = /* @__PURE__ */ TaggedError("ExceededCapacityError"), _a6 = ExceededCapacityErrorTypeId, _b5) {
   constructor(message) {
     super({
       message
     });
+    __publicField(this, _a6, ExceededCapacityErrorTypeId);
   }
 };
 var AsyncFiberErrorTypeId = "~effect/Cause/AsyncFiberError";
-var AsyncFiberError = class extends (/* @__PURE__ */ TaggedError("AsyncFiberError")) {
-  [AsyncFiberErrorTypeId] = AsyncFiberErrorTypeId;
+var _a7, _b6;
+var AsyncFiberError = class extends (_b6 = /* @__PURE__ */ TaggedError("AsyncFiberError"), _a7 = AsyncFiberErrorTypeId, _b6) {
   constructor(fiber2) {
     super({
       message: "An asynchronous Effect was executed with Effect.runSync",
       fiber: fiber2
     });
+    __publicField(this, _a7, AsyncFiberErrorTypeId);
   }
 };
 var UnknownErrorTypeId = "~effect/Cause/UnknownError";
-var UnknownError = class extends (/* @__PURE__ */ TaggedError("UnknownError")) {
-  [UnknownErrorTypeId] = UnknownErrorTypeId;
+var _a8, _b7;
+var UnknownError = class extends (_b7 = /* @__PURE__ */ TaggedError("UnknownError"), _a8 = UnknownErrorTypeId, _b7) {
   constructor(cause2, message) {
     super({
       message,
       cause: cause2
     });
+    __publicField(this, _a8, UnknownErrorTypeId);
   }
 };
 var ConsoleRef = /* @__PURE__ */ Reference("effect/Console", {
@@ -7298,16 +7328,16 @@ var fromBuildMemo = (build3) => {
   return self;
 };
 var MemoMapImpl = class {
-  get [MemoMapTypeId]() {
-    return MemoMapTypeId;
-  }
-  parent;
-  fresh;
   constructor(parent, fresh) {
+    __publicField(this, "parent");
+    __publicField(this, "fresh");
+    __publicField(this, "map", /* @__PURE__ */ new Map());
     this.parent = parent;
     this.fresh = fresh;
   }
-  map = /* @__PURE__ */ new Map();
+  get [MemoMapTypeId]() {
+    return MemoMapTypeId;
+  }
   get(layer18, scope3) {
     const local = this.map.get(layer18);
     if (local) {
@@ -9328,74 +9358,98 @@ __export(Aead_exports, {
 // tools/node_modules/effect/dist/crypto/CryptoError.js
 var TypeId12 = "~effect/crypto/CryptoError";
 var ReasonTypeId = "~effect/crypto/CryptoError/Reason";
-var InvalidArgument = class extends (/* @__PURE__ */ TaggedError2("InvalidArgument")) {
-  /**
-   * Marks this value as a `CryptoError` reason for runtime guards.
-   *
-   * @since 4.0.0
-   */
-  [ReasonTypeId] = ReasonTypeId;
+var _a9, _b8;
+var InvalidArgument = class extends (_b8 = /* @__PURE__ */ TaggedError2("InvalidArgument"), _a9 = ReasonTypeId, _b8) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `CryptoError` reason for runtime guards.
+     *
+     * @since 4.0.0
+     */
+    __publicField(this, _a9, ReasonTypeId);
+  }
   get message() {
     return this.description;
   }
 };
-var InvalidKey = class extends (/* @__PURE__ */ TaggedError2("InvalidKey")) {
-  /**
-   * Marks this value as a `CryptoError` reason for runtime guards.
-   *
-   * @since 4.0.0
-   */
-  [ReasonTypeId] = ReasonTypeId;
+var _a10, _b9;
+var InvalidKey = class extends (_b9 = /* @__PURE__ */ TaggedError2("InvalidKey"), _a10 = ReasonTypeId, _b9) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `CryptoError` reason for runtime guards.
+     *
+     * @since 4.0.0
+     */
+    __publicField(this, _a10, ReasonTypeId);
+  }
   get message() {
     return this.description;
   }
 };
-var DecryptionFailed = class extends (/* @__PURE__ */ TaggedError2("DecryptionFailed")) {
-  /**
-   * Marks this value as a `CryptoError` reason for runtime guards.
-   *
-   * @since 4.0.0
-   */
-  [ReasonTypeId] = ReasonTypeId;
+var _a11, _b10;
+var DecryptionFailed = class extends (_b10 = /* @__PURE__ */ TaggedError2("DecryptionFailed"), _a11 = ReasonTypeId, _b10) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `CryptoError` reason for runtime guards.
+     *
+     * @since 4.0.0
+     */
+    __publicField(this, _a11, ReasonTypeId);
+  }
   get message() {
     return "Could not decrypt the data";
   }
 };
-var Unsupported = class extends (/* @__PURE__ */ TaggedError2("Unsupported")) {
-  /**
-   * Marks this value as a `CryptoError` reason for runtime guards.
-   *
-   * @since 4.0.0
-   */
-  [ReasonTypeId] = ReasonTypeId;
+var _a12, _b11;
+var Unsupported = class extends (_b11 = /* @__PURE__ */ TaggedError2("Unsupported"), _a12 = ReasonTypeId, _b11) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `CryptoError` reason for runtime guards.
+     *
+     * @since 4.0.0
+     */
+    __publicField(this, _a12, ReasonTypeId);
+  }
   get message() {
     return this.description;
   }
 };
-var NotExtractable = class extends (/* @__PURE__ */ TaggedError2("NotExtractable")) {
-  /**
-   * Marks this value as a `CryptoError` reason for runtime guards.
-   *
-   * @since 4.0.0
-   */
-  [ReasonTypeId] = ReasonTypeId;
+var _a13, _b12;
+var NotExtractable = class extends (_b12 = /* @__PURE__ */ TaggedError2("NotExtractable"), _a13 = ReasonTypeId, _b12) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `CryptoError` reason for runtime guards.
+     *
+     * @since 4.0.0
+     */
+    __publicField(this, _a13, ReasonTypeId);
+  }
   get message() {
     return this.description;
   }
 };
-var CryptoError = class extends (/* @__PURE__ */ TaggedError2("CryptoError")) {
-  /**
-   * Marks this value as a `CryptoError` for runtime guards.
-   *
-   * @since 4.0.0
-   */
-  [TypeId12] = TypeId12;
-  /**
-   * The reason's cause, when it has one.
-   *
-   * @since 4.0.0
-   */
-  cause = "cause" in this.reason ? this.reason.cause : void 0;
+var _a14, _b13;
+var CryptoError = class extends (_b13 = /* @__PURE__ */ TaggedError2("CryptoError"), _a14 = TypeId12, _b13) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `CryptoError` for runtime guards.
+     *
+     * @since 4.0.0
+     */
+    __publicField(this, _a14, TypeId12);
+    /**
+     * The reason's cause, when it has one.
+     *
+     * @since 4.0.0
+     */
+    __publicField(this, "cause", "cause" in this.reason ? this.reason.cause : void 0);
+  }
   get message() {
     return `${this.module}.${this.method}: ${this.reason.message}`;
   }
@@ -9652,18 +9706,18 @@ function u8to16(a, i) {
   return a[i++] & 255 | (a[i++] & 255) << 8;
 }
 var Poly1305 = class {
-  blockLen = 16;
-  outputLen = 16;
-  buffer = /* @__PURE__ */ new Uint8Array(16);
-  r = /* @__PURE__ */ new Uint16Array(10);
-  // Allocating 1 array with .subarray() here is slower than 3
-  h = /* @__PURE__ */ new Uint16Array(10);
-  pad = /* @__PURE__ */ new Uint16Array(8);
-  pos = 0;
-  finished = false;
-  destroyed = false;
   // Can be speed-up using BigUint64Array, at the cost of complexity
   constructor(key5) {
+    __publicField(this, "blockLen", 16);
+    __publicField(this, "outputLen", 16);
+    __publicField(this, "buffer", /* @__PURE__ */ new Uint8Array(16));
+    __publicField(this, "r", /* @__PURE__ */ new Uint16Array(10));
+    // Allocating 1 array with .subarray() here is slower than 3
+    __publicField(this, "h", /* @__PURE__ */ new Uint16Array(10));
+    __publicField(this, "pad", /* @__PURE__ */ new Uint16Array(8));
+    __publicField(this, "pos", 0);
+    __publicField(this, "finished", false);
+    __publicField(this, "destroyed", false);
     key5 = copyBytes(abytes(key5, 32, "key"));
     const t0 = u8to16(key5, 0);
     const t1 = u8to16(key5, 2);
@@ -10097,8 +10151,8 @@ var notExtractable = (module, method) => fail8(module, method, new NotExtractabl
 }));
 var rehome = (module, method) => (error2) => fail8(module, method, error2.reason);
 var Failure = class {
-  reason;
   constructor(reason) {
+    __publicField(this, "reason");
     this.reason = reason;
   }
 };
@@ -11827,8 +11881,11 @@ var Node = class {
   }
 };
 var EmptyNode = class extends Node {
-  _tag = "EmptyNode";
-  edit = 0;
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "EmptyNode");
+    __publicField(this, "edit", 0);
+  }
   get size() {
     return 0;
   }
@@ -11853,13 +11910,13 @@ var EmptyNode = class extends Node {
   }
 };
 var LeafNode = class _LeafNode extends Node {
-  _tag = "LeafNode";
-  edit;
-  hash;
-  key;
-  value;
   constructor(edit, hash2, key5, value4) {
     super();
+    __publicField(this, "_tag", "LeafNode");
+    __publicField(this, "edit");
+    __publicField(this, "hash");
+    __publicField(this, "key");
+    __publicField(this, "value");
     this.edit = edit;
     this.hash = hash2;
     this.key = key5;
@@ -11914,12 +11971,12 @@ var LeafNode = class _LeafNode extends Node {
   }
 };
 var CollisionNode = class _CollisionNode extends Node {
-  _tag = "CollisionNode";
-  edit;
-  hash;
-  entries;
   constructor(edit, hash2, entries3) {
     super();
+    __publicField(this, "_tag", "CollisionNode");
+    __publicField(this, "edit");
+    __publicField(this, "hash");
+    __publicField(this, "entries");
     this.edit = edit;
     this.hash = hash2;
     this.entries = entries3;
@@ -12009,13 +12066,13 @@ var CollisionNode = class _CollisionNode extends Node {
   }
 };
 var IndexedNode = class _IndexedNode extends Node {
-  _tag = "IndexedNode";
-  edit;
-  _size;
-  bitmap;
-  children;
   constructor(edit, bitmap, children2) {
     super();
+    __publicField(this, "_tag", "IndexedNode");
+    __publicField(this, "edit");
+    __publicField(this, "_size");
+    __publicField(this, "bitmap");
+    __publicField(this, "children");
     this.edit = edit;
     this.bitmap = bitmap;
     this.children = children2;
@@ -12136,13 +12193,13 @@ var IndexedNode = class _IndexedNode extends Node {
   }
 };
 var ArrayNode = class _ArrayNode extends Node {
-  _tag = "ArrayNode";
-  edit;
-  _size;
-  count;
-  children;
   constructor(edit, count, children2) {
     super();
+    __publicField(this, "_tag", "ArrayNode");
+    __publicField(this, "edit");
+    __publicField(this, "_size");
+    __publicField(this, "count");
+    __publicField(this, "children");
     this.edit = edit;
     this.count = count;
     this.children = children2;
@@ -12242,11 +12299,11 @@ var ArrayNode = class _ArrayNode extends Node {
   }
 };
 var HashMapIterator = class {
-  stack;
-  project;
-  entries = [];
-  index = 0;
   constructor(root2, project) {
+    __publicField(this, "stack");
+    __publicField(this, "project");
+    __publicField(this, "entries", []);
+    __publicField(this, "index", 0);
     this.stack = [root2];
     this.project = project;
   }
@@ -12295,13 +12352,14 @@ var HashMapIterator = class {
   }
 };
 var toEntry = (key5, value4) => [key5, value4];
+var _a15;
 var HashMapImpl = class {
-  [HashMapTypeId] = HashMapTypeId;
-  _editable;
-  _edit;
-  _root;
-  _size;
   constructor(editable, edit, root2, size7) {
+    __publicField(this, _a15, HashMapTypeId);
+    __publicField(this, "_editable");
+    __publicField(this, "_edit");
+    __publicField(this, "_root");
+    __publicField(this, "_size");
     this._editable = editable;
     this._edit = edit;
     this._root = root2;
@@ -12310,7 +12368,7 @@ var HashMapImpl = class {
   get size() {
     return this._size;
   }
-  [Symbol.iterator]() {
+  [(_a15 = HashMapTypeId, Symbol.iterator)]() {
     return new HashMapIterator(this._root, toEntry);
   }
   [symbol2](that) {
@@ -12476,7 +12534,18 @@ var isCookie = (u) => hasProperty2(u, CookieTypeId);
 var CookieErrorTypeId = "~effect/http/Cookies/CookieError";
 var CookiesErrorReason = class extends Error3 {
 };
-var CookiesError = class _CookiesError extends (/* @__PURE__ */ TaggedError2("CookiesError")) {
+var _a16, _b14;
+var CookiesError = class _CookiesError extends (_b14 = /* @__PURE__ */ TaggedError2("CookiesError"), _a16 = CookieErrorTypeId, _b14) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a cookie validation error for runtime guards.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, _a16, CookieErrorTypeId);
+  }
   /**
    * Creates a cookie error from a reason tag and optional cause.
    *
@@ -12491,13 +12560,6 @@ var CookiesError = class _CookiesError extends (/* @__PURE__ */ TaggedError2("Co
       })
     });
   }
-  /**
-   * Marks this value as a cookie validation error for runtime guards.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [CookieErrorTypeId] = CookieErrorTypeId;
   /**
    * Uses the concrete cookie error reason as the public message.
    *
@@ -13090,7 +13152,18 @@ var CurrentRedactedNames = /* @__PURE__ */ Reference("effect/Headers/CurrentReda
 var HeaderParseErrorTypeId = "~effect/http/Headers/HeaderParseError";
 var HeaderParseErrorReason = class extends Error3 {
 };
-var HeaderParseError = class _HeaderParseError extends (/* @__PURE__ */ TaggedError2("HeaderParseError")) {
+var _a17, _b15;
+var HeaderParseError = class _HeaderParseError extends (_b15 = /* @__PURE__ */ TaggedError2("HeaderParseError"), _a17 = HeaderParseErrorTypeId, _b15) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a header parse error for runtime guards.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, _a17, HeaderParseErrorTypeId);
+  }
   /**
    * Creates a header parse error from a reason tag and the rejected input.
    *
@@ -13105,13 +13178,6 @@ var HeaderParseError = class _HeaderParseError extends (/* @__PURE__ */ TaggedEr
       })
     });
   }
-  /**
-   * Marks this value as a header parse error for runtime guards.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [HeaderParseErrorTypeId] = HeaderParseErrorTypeId;
   /**
    * Names the failed header and the rejected input.
    *
@@ -13617,119 +13683,121 @@ function isIssue(u) {
 function hasInput(issue) {
   return Object.hasOwn(issue, "input");
 }
+var _a18;
+_a18 = TypeId21;
 var IssueNodeImpl = class {
-  [TypeId21] = TypeId21;
   constructor(input, options2) {
+    __publicField(this, _a18, TypeId21);
     if (options2?.reportInput === true && input !== missing) {
       this.input = input;
     }
   }
 };
 var Filter = class extends IssueNodeImpl {
-  _tag = "Filter";
-  /**
-   * The filter that failed.
-   */
-  filter;
-  /**
-   * The issue that occurred.
-   */
-  issue;
   constructor(filter10, issue, input, options2) {
     super(input, options2);
+    __publicField(this, "_tag", "Filter");
+    /**
+     * The filter that failed.
+     */
+    __publicField(this, "filter");
+    /**
+     * The issue that occurred.
+     */
+    __publicField(this, "issue");
     this.filter = filter10;
     this.issue = issue;
   }
 };
 var Encoding = class extends IssueNodeImpl {
-  _tag = "Encoding";
-  /**
-   * The schema that caused the issue.
-   */
-  ast;
-  /**
-   * The issue that occurred.
-   */
-  issue;
   constructor(ast, issue, input, options2) {
     super(input, options2);
+    __publicField(this, "_tag", "Encoding");
+    /**
+     * The schema that caused the issue.
+     */
+    __publicField(this, "ast");
+    /**
+     * The issue that occurred.
+     */
+    __publicField(this, "issue");
     this.ast = ast;
     this.issue = issue;
   }
 };
 var Pointer = class extends IssueNodeImpl {
-  _tag = "Pointer";
-  /**
-   * The path to the location in the input that caused the issue.
-   */
-  path;
-  /**
-   * The issue that occurred.
-   */
-  issue;
   constructor(path2, issue) {
     super();
+    __publicField(this, "_tag", "Pointer");
+    /**
+     * The path to the location in the input that caused the issue.
+     */
+    __publicField(this, "path");
+    /**
+     * The issue that occurred.
+     */
+    __publicField(this, "issue");
     this.path = path2;
     this.issue = issue;
   }
 };
 var MissingKey = class extends IssueNodeImpl {
-  _tag = "MissingKey";
-  /**
-   * The metadata for the issue.
-   */
-  annotations;
   constructor(annotations) {
     super();
+    __publicField(this, "_tag", "MissingKey");
+    /**
+     * The metadata for the issue.
+     */
+    __publicField(this, "annotations");
     this.annotations = annotations;
   }
 };
 var UnexpectedKey = class extends IssueNodeImpl {
-  _tag = "UnexpectedKey";
-  /**
-   * The schema that caused the issue.
-   */
-  ast;
   constructor(ast, input, options2) {
     super(input, options2);
+    __publicField(this, "_tag", "UnexpectedKey");
+    /**
+     * The schema that caused the issue.
+     */
+    __publicField(this, "ast");
     this.ast = ast;
   }
 };
 var Composite = class extends IssueNodeImpl {
-  _tag = "Composite";
-  /**
-   * The schema that caused the issue.
-   */
-  ast;
-  /**
-   * The issues that occurred.
-   */
-  issues;
   constructor(ast, issues, input, options2) {
     super(input, options2);
+    __publicField(this, "_tag", "Composite");
+    /**
+     * The schema that caused the issue.
+     */
+    __publicField(this, "ast");
+    /**
+     * The issues that occurred.
+     */
+    __publicField(this, "issues");
     this.ast = ast;
     this.issues = issues;
   }
 };
 var InvalidType = class extends IssueNodeImpl {
-  _tag = "InvalidType";
-  /**
-   * The schema that caused the issue.
-   */
-  ast;
   constructor(ast, input, options2) {
     super(input, options2);
+    __publicField(this, "_tag", "InvalidType");
+    /**
+     * The schema that caused the issue.
+     */
+    __publicField(this, "ast");
     this.ast = ast;
   }
 };
 var InvalidValue = class extends IssueNodeImpl {
-  _tag = "InvalidValue";
-  /**
-   * The metadata for the issue.
-   */
-  annotations;
   constructor(annotations, input, options2) {
     super(input, options2);
+    __publicField(this, "_tag", "InvalidValue");
+    /**
+     * The metadata for the issue.
+     */
+    __publicField(this, "annotations");
     this.annotations = annotations;
   }
 };
@@ -13737,44 +13805,44 @@ function makeCompositeAtKey(compositeAst, pointerKey, pointerIssue, compositeInp
   return new Composite(compositeAst, [new Pointer([pointerKey], pointerIssue)], compositeInput, parseOptions);
 }
 var Forbidden = class extends IssueNodeImpl {
-  _tag = "Forbidden";
-  /**
-   * The metadata for the issue.
-   */
-  annotations;
   constructor(annotations, input, options2) {
     super(input, options2);
+    __publicField(this, "_tag", "Forbidden");
+    /**
+     * The metadata for the issue.
+     */
+    __publicField(this, "annotations");
     this.annotations = annotations;
   }
 };
 var AnyOf = class extends IssueNodeImpl {
-  _tag = "AnyOf";
-  /**
-   * The schema that caused the issue.
-   */
-  ast;
-  /**
-   * The issues that occurred.
-   */
-  issues;
   constructor(ast, issues, input, options2) {
     super(input, options2);
+    __publicField(this, "_tag", "AnyOf");
+    /**
+     * The schema that caused the issue.
+     */
+    __publicField(this, "ast");
+    /**
+     * The issues that occurred.
+     */
+    __publicField(this, "issues");
     this.ast = ast;
     this.issues = issues;
   }
 };
 var OneOf = class extends IssueNodeImpl {
-  _tag = "OneOf";
-  /**
-   * The schema that caused the issue.
-   */
-  ast;
-  /**
-   * The schemas that were successful.
-   */
-  successes;
   constructor(ast, successes, input, options2) {
     super(input, options2);
+    __publicField(this, "_tag", "OneOf");
+    /**
+     * The schema that caused the issue.
+     */
+    __publicField(this, "ast");
+    /**
+     * The schemas that were successful.
+     */
+    __publicField(this, "successes");
     this.ast = ast;
     this.successes = successes;
   }
@@ -14272,11 +14340,11 @@ function getContent(operation) {
 
 // tools/node_modules/effect/dist/SchemaTransformation.js
 var Middleware = class extends Class {
-  _tag = "Middleware";
-  decode;
-  encode;
   constructor(decode10, encode11) {
     super();
+    __publicField(this, "_tag", "Middleware");
+    __publicField(this, "decode");
+    __publicField(this, "encode");
     this.decode = decode10;
     this.encode = encode11;
   }
@@ -14285,13 +14353,14 @@ var Middleware = class extends Class {
   }
 };
 var TypeId22 = "~effect/SchemaTransformation/Transformation";
-var Transformation = class extends Class {
-  [TypeId22] = TypeId22;
-  _tag = "Transformation";
-  decode;
-  encode;
+var _a19, _b16;
+var Transformation = class extends (_b16 = Class, _a19 = TypeId22, _b16) {
   constructor(decode10, encode11) {
     super();
+    __publicField(this, _a19, TypeId22);
+    __publicField(this, "_tag", "Transformation");
+    __publicField(this, "decode");
+    __publicField(this, "encode");
     this.decode = decode10;
     this.encode = encode11;
   }
@@ -14484,21 +14553,21 @@ var isObjects = /* @__PURE__ */ makeGuard("Objects");
 var isUnion = /* @__PURE__ */ makeGuard("Union");
 var isSuspend = /* @__PURE__ */ makeGuard("Suspend");
 var Link = class {
-  to;
-  transformation;
   constructor(to, transformation) {
+    __publicField(this, "to");
+    __publicField(this, "transformation");
     this.to = to;
     this.transformation = transformation;
   }
 };
 var defaultParseOptions = {};
 var Context = class {
-  isOptional;
-  isMutable;
-  /** Used for constructor default values (e.g. `withConstructorDefault` API) */
-  constructorDefault;
-  annotations;
   constructor(isOptional2, isMutable2, constructorDefault = void 0, annotations = void 0) {
+    __publicField(this, "isOptional");
+    __publicField(this, "isMutable");
+    /** Used for constructor default values (e.g. `withConstructorDefault` API) */
+    __publicField(this, "constructorDefault");
+    __publicField(this, "annotations");
     this.isOptional = isOptional2;
     this.isMutable = isMutable2;
     this.constructorDefault = constructorDefault;
@@ -14506,13 +14575,15 @@ var Context = class {
   }
 };
 var TypeId23 = "~effect/Schema";
+var _a20;
+_a20 = TypeId23;
 var ASTNodeImpl = class {
-  [TypeId23] = TypeId23;
-  annotations;
-  checks;
-  encoding;
-  context;
   constructor(annotations = void 0, checks = void 0, encoding = void 0, context4 = void 0) {
+    __publicField(this, _a20, TypeId23);
+    __publicField(this, "annotations");
+    __publicField(this, "checks");
+    __publicField(this, "encoding");
+    __publicField(this, "context");
     this.annotations = annotations;
     this.checks = checks;
     this.encoding = encoding;
@@ -14530,17 +14601,17 @@ function flipChecks(ast) {
   });
 }
 var Declaration = class extends ASTNodeImpl {
-  _tag = "Declaration";
-  typeParameters;
-  run;
-  encodingChecks;
-  /**
-   * Parser factory {@link flip} swaps in, so a declaration can behave
-   * differently when encoding. `undefined` reuses `run`.
-   */
-  encodingRun;
   constructor(typeParameters, run4, annotations, checks, encoding, context4, encodingChecks, encodingRun) {
     super(annotations, checks, encoding, context4);
+    __publicField(this, "_tag", "Declaration");
+    __publicField(this, "typeParameters");
+    __publicField(this, "run");
+    __publicField(this, "encodingChecks");
+    /**
+     * Parser factory {@link flip} swaps in, so a declaration can behave
+     * differently when encoding. `undefined` reuses `run`.
+     */
+    __publicField(this, "encodingRun");
     this.typeParameters = typeParameters;
     this.run = run4;
     this.encodingChecks = encodingChecks;
@@ -14584,7 +14655,10 @@ var Declaration = class extends ASTNodeImpl {
   }
 };
 var Null = class extends ASTNodeImpl {
-  _tag = "Null";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "Null");
+  }
   /** @internal */
   getParser() {
     return fromConst(this, null);
@@ -14596,7 +14670,10 @@ var Null = class extends ASTNodeImpl {
 };
 var null_ = /* @__PURE__ */ new Null();
 var Undefined = class extends ASTNodeImpl {
-  _tag = "Undefined";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "Undefined");
+  }
   /** @internal */
   getParser() {
     return fromConst(this, void 0);
@@ -14613,7 +14690,10 @@ var Undefined = class extends ASTNodeImpl {
 var undefinedToNull = /* @__PURE__ */ new Link(null_, /* @__PURE__ */ new Transformation(/* @__PURE__ */ transform2(() => void 0), /* @__PURE__ */ transform2(() => null)));
 var undefined_3 = /* @__PURE__ */ new Undefined();
 var Void = class extends ASTNodeImpl {
-  _tag = "Void";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "Void");
+  }
   /** @internal */
   getParser() {
     const succeed12 = succeed8(void 0);
@@ -14630,7 +14710,10 @@ var Void = class extends ASTNodeImpl {
 };
 var void_4 = /* @__PURE__ */ new Void();
 var Never = class extends ASTNodeImpl {
-  _tag = "Never";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "Never");
+  }
   /** @internal */
   getParser() {
     return fromRefinement(this, isNever);
@@ -14642,7 +14725,10 @@ var Never = class extends ASTNodeImpl {
 };
 var never3 = /* @__PURE__ */ new Never();
 var Any = class extends ASTNodeImpl {
-  _tag = "Any";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "Any");
+  }
   /** @internal */
   getParser() {
     return fromRefinement(this, isUnknown);
@@ -14654,7 +14740,10 @@ var Any = class extends ASTNodeImpl {
 };
 var any = /* @__PURE__ */ new Any();
 var Unknown = class extends ASTNodeImpl {
-  _tag = "Unknown";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "Unknown");
+  }
   /** @internal */
   getParser() {
     return fromRefinement(this, isUnknown);
@@ -14666,7 +14755,10 @@ var Unknown = class extends ASTNodeImpl {
 };
 var unknown = /* @__PURE__ */ new Unknown();
 var ObjectKeyword = class extends ASTNodeImpl {
-  _tag = "ObjectKeyword";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "ObjectKeyword");
+  }
   /** @internal */
   getParser() {
     return fromRefinement(this, isObjectKeyword);
@@ -14678,10 +14770,10 @@ var ObjectKeyword = class extends ASTNodeImpl {
 };
 var objectKeyword = /* @__PURE__ */ new ObjectKeyword();
 var Enum = class extends ASTNodeImpl {
-  _tag = "Enum";
-  enums;
   constructor(enums, annotations, checks, encoding, context4) {
     super(annotations, checks, encoding, context4);
+    __publicField(this, "_tag", "Enum");
+    __publicField(this, "enums");
     for (const [, value4] of enums) {
       if (typeof value4 === "number" && !globalThis.Number.isFinite(value4)) {
         throw new Error(`A numeric enum value must be finite, got ${format(value4)}`);
@@ -14747,16 +14839,16 @@ function isTemplateLiteralPart(ast, path2, validated) {
   return valid;
 }
 var TemplateLiteral = class extends ASTNodeImpl {
-  _tag = "TemplateLiteral";
-  parts;
-  /** @internal */
-  encodedParts;
-  /** @internal */
-  literals;
-  /** @internal */
-  suffixLengths;
   constructor(parts2, annotations, checks, encoding, context4) {
     super(annotations, checks, encoding, context4);
+    __publicField(this, "_tag", "TemplateLiteral");
+    __publicField(this, "parts");
+    /** @internal */
+    __publicField(this, "encodedParts");
+    /** @internal */
+    __publicField(this, "literals");
+    /** @internal */
+    __publicField(this, "suffixLengths");
     const encodedParts = [];
     const literals = [];
     const validated = /* @__PURE__ */ new Set();
@@ -14826,10 +14918,10 @@ function templateLiteralTransformation(template) {
   }), transform2((parts2) => parts2.join("")));
 }
 var UniqueSymbol = class extends ASTNodeImpl {
-  _tag = "UniqueSymbol";
-  symbol;
   constructor(symbol6, annotations, checks, encoding, context4) {
     super(annotations, checks, encoding, context4);
+    __publicField(this, "_tag", "UniqueSymbol");
+    __publicField(this, "symbol");
     this.symbol = symbol6;
   }
   /** @internal */
@@ -14847,10 +14939,10 @@ var UniqueSymbol = class extends ASTNodeImpl {
   }
 };
 var Literal = class extends ASTNodeImpl {
-  _tag = "Literal";
-  literal;
   constructor(literal, annotations, checks, encoding, context4) {
     super(annotations, checks, encoding, context4);
+    __publicField(this, "_tag", "Literal");
+    __publicField(this, "literal");
     if (typeof literal === "number" && !globalThis.Number.isFinite(literal)) {
       throw new Error(`A numeric literal must be finite, got ${format(literal)}`);
     }
@@ -14882,7 +14974,10 @@ function literalToString(ast) {
   return replaceEncoding(ast, [new Link(new Literal(literalAsString), new Transformation(transform2(() => ast.literal), transform2(() => literalAsString)))]);
 }
 var String5 = class extends ASTNodeImpl {
-  _tag = "String";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "String");
+  }
   /** @internal */
   getParser() {
     return fromRefinement(this, isString);
@@ -14899,7 +14994,10 @@ var String5 = class extends ASTNodeImpl {
 };
 var string2 = /* @__PURE__ */ new String5();
 var Number5 = class extends ASTNodeImpl {
-  _tag = "Number";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "Number");
+  }
   /** @internal */
   getParser() {
     return fromRefinement(this, isNumber);
@@ -14942,7 +15040,10 @@ function hasCheck(checks, id2) {
 }
 var number2 = /* @__PURE__ */ new Number5();
 var Boolean2 = class extends ASTNodeImpl {
-  _tag = "Boolean";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "Boolean");
+  }
   /** @internal */
   getParser() {
     return fromRefinement(this, isBoolean);
@@ -14954,7 +15055,10 @@ var Boolean2 = class extends ASTNodeImpl {
 };
 var boolean = /* @__PURE__ */ new Boolean2();
 var Symbol2 = class extends ASTNodeImpl {
-  _tag = "Symbol";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "Symbol");
+  }
   /** @internal */
   getParser() {
     return fromRefinement(this, isSymbol);
@@ -14975,7 +15079,10 @@ var Symbol2 = class extends ASTNodeImpl {
 };
 var symbol3 = /* @__PURE__ */ new Symbol2();
 var BigInt5 = class extends ASTNodeImpl {
-  _tag = "BigInt";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "BigInt");
+  }
   /** @internal */
   getParser() {
     return fromRefinement(this, isBigInt);
@@ -14998,13 +15105,13 @@ var BigInt5 = class extends ASTNodeImpl {
 };
 var bigInt = /* @__PURE__ */ new BigInt5();
 var Arrays = class extends ASTNodeImpl {
-  _tag = "Arrays";
-  isMutable;
-  elements;
-  rest;
-  encodingChecks;
   constructor(isMutable2, elements, rest, annotations, checks, encoding, context4, encodingChecks) {
     super(annotations, checks, encoding, context4);
+    __publicField(this, "_tag", "Arrays");
+    __publicField(this, "isMutable");
+    __publicField(this, "elements");
+    __publicField(this, "rest");
+    __publicField(this, "encodingChecks");
     this.isMutable = isMutable2;
     this.elements = elements;
     this.rest = rest;
@@ -15199,9 +15306,9 @@ function getIndexSignatureKeys(input, parameter, options2 = defaultParseOptions)
   return go(parameterFromPropertyKey(toEncoded(parameter)));
 }
 var PropertySignature = class {
-  name;
-  type;
   constructor(name, type) {
+    __publicField(this, "name");
+    __publicField(this, "type");
     this.name = name;
     this.type = type;
   }
@@ -15237,9 +15344,9 @@ function isIndexSignatureParameter(ast) {
   return isIndexSignatureParameterSide(ast) && isIndexSignatureParameterEncodedSide(ast);
 }
 var IndexSignature = class {
-  parameter;
-  type;
   constructor(parameter, type) {
+    __publicField(this, "parameter");
+    __publicField(this, "type");
     if (!isIndexSignatureParameter(parameter)) {
       throw new Error(`Invalid index signature parameter ${parameter._tag}`);
     }
@@ -15251,12 +15358,12 @@ var IndexSignature = class {
   }
 };
 var Objects = class extends ASTNodeImpl {
-  _tag = "Objects";
-  propertySignatures;
-  indexSignatures;
-  encodingChecks;
   constructor(propertySignatures, indexSignatures, annotations, checks, encoding, context4, encodingChecks) {
     super(annotations, checks, encoding, context4);
+    __publicField(this, "_tag", "Objects");
+    __publicField(this, "propertySignatures");
+    __publicField(this, "indexSignatures");
+    __publicField(this, "encodingChecks");
     this.propertySignatures = propertySignatures;
     this.indexSignatures = indexSignatures;
     this.encodingChecks = encodingChecks;
@@ -15792,12 +15899,12 @@ function getCandidateIndex(types2) {
   return index3;
 }
 var Union = class extends ASTNodeImpl {
-  _tag = "Union";
-  types;
-  options;
-  encodingChecks;
   constructor(types2, options2, annotations, checks, encoding, context4, encodingChecks) {
     super(annotations, checks, encoding, context4);
+    __publicField(this, "_tag", "Union");
+    __publicField(this, "types");
+    __publicField(this, "options");
+    __publicField(this, "encodingChecks");
     this.types = types2;
     this.options = options2;
     this.encodingChecks = encodingChecks;
@@ -15944,13 +16051,13 @@ function formatIsOptional(isOptional2) {
   return isOptional2 ? "?" : "";
 }
 var Suspend = class extends ASTNodeImpl {
-  _tag = "Suspend";
-  thunk;
   constructor(thunk, annotations, checks, encoding, context4) {
     if (checks) {
       throw new Error("Cannot add checks to Suspend");
     }
     super(annotations, void 0, encoding, context4);
+    __publicField(this, "_tag", "Suspend");
+    __publicField(this, "thunk");
     this.thunk = memoizeThunk(thunk);
   }
   /** @internal */
@@ -15972,15 +16079,15 @@ function memoizeThunk(thunk) {
   return () => ast ??= thunk();
 }
 var Filter2 = class extends Class {
-  _tag = "Filter";
-  run;
-  annotations;
-  /**
-   * Whether the parsing process should be aborted after this check has failed.
-   */
-  aborted;
   constructor(run4, annotations = void 0, aborted = false) {
     super();
+    __publicField(this, "_tag", "Filter");
+    __publicField(this, "run");
+    __publicField(this, "annotations");
+    /**
+     * Whether the parsing process should be aborted after this check has failed.
+     */
+    __publicField(this, "aborted");
     this.run = run4;
     this.annotations = annotations;
     this.aborted = aborted;
@@ -15999,11 +16106,11 @@ var Filter2 = class extends Class {
   }
 };
 var FilterGroup = class extends Class {
-  _tag = "FilterGroup";
-  checks;
-  annotations;
   constructor(checks, annotations = void 0) {
     super();
+    __publicField(this, "_tag", "FilterGroup");
+    __publicField(this, "checks");
+    __publicField(this, "annotations");
     this.checks = checks;
     this.annotations = annotations;
   }
@@ -16885,8 +16992,8 @@ var decodeChild = (ast) => compilerAdaptersEnabled ? lazyParser(resolve2, ast, "
 var makeChild = (ast) => compilerAdaptersEnabled ? lazyParser(resolve2, ast, "makeEffect") : resolve2(ast).makeEffect;
 var makeField = (ast) => compileField(ast, makeChild);
 var InterpretedEntry = class {
-  ast;
   constructor(ast) {
+    __publicField(this, "ast");
     this.ast = ast;
   }
   get decodeEffect() {
@@ -16900,10 +17007,10 @@ var InterpretedEntry = class {
   }
 };
 var CompilerEntry = class extends InterpretedEntry {
-  compiled;
-  resolve;
   constructor(ast, compiled, resolve3) {
     super(ast);
+    __publicField(this, "compiled");
+    __publicField(this, "resolve");
     this.compiled = compiled;
     this.resolve = resolve3;
   }
@@ -19885,12 +19992,12 @@ var identityOperation = {
   set: identity
 };
 var PathNode = class {
-  _tag = "PathNode";
-  kind = "Lens";
-  path;
-  get;
-  set;
   constructor(path2) {
+    __publicField(this, "_tag", "PathNode");
+    __publicField(this, "kind", "Lens");
+    __publicField(this, "path");
+    __publicField(this, "get");
+    __publicField(this, "set");
     this.path = path2;
     this.get = (s) => {
       let out = s;
@@ -19914,12 +20021,12 @@ var PathNode = class {
   }
 };
 var CheckNode = class {
-  _tag = "CheckNode";
-  kind = "Prism";
-  checks;
-  get;
-  set = identity;
   constructor(checks) {
+    __publicField(this, "_tag", "CheckNode");
+    __publicField(this, "kind", "Prism");
+    __publicField(this, "checks");
+    __publicField(this, "get");
+    __publicField(this, "set", identity);
     this.checks = checks;
     this.get = (s) => runChecks(checks, s);
   }
@@ -19945,11 +20052,11 @@ function makeOptional(getResult3, set11) {
   return make24(primitiveNode("Optional", getResult3, set11));
 }
 var OptionalImpl = class {
-  /** @internal */
-  node;
-  getResult;
-  replaceResult;
   constructor(node2, getResult3, replaceResult) {
+    /** @internal */
+    __publicField(this, "node");
+    __publicField(this, "getResult");
+    __publicField(this, "replaceResult");
     this.node = node2;
     this.getResult = getResult3;
     this.replaceResult = replaceResult;
@@ -20063,10 +20170,10 @@ var OptionalImpl = class {
   }
 };
 var IsoImpl = class extends OptionalImpl {
-  get;
-  set;
   constructor(node2, get16, set11) {
     super(node2, (s) => succeed2(get16(s)), (a) => succeed2(set11(a)));
+    __publicField(this, "get");
+    __publicField(this, "set");
     this.get = get16;
     this.set = set11;
   }
@@ -20078,9 +20185,9 @@ var IsoImpl = class extends OptionalImpl {
   }
 };
 var LensImpl = class extends OptionalImpl {
-  get;
   constructor(node2, get16, replace2) {
     super(node2, (s) => succeed2(get16(s)), (a, s) => succeed2(replace2(a, s)));
+    __publicField(this, "get");
     this.get = get16;
     this.replace = replace2;
   }
@@ -20089,9 +20196,9 @@ var LensImpl = class extends OptionalImpl {
   }
 };
 var PrismImpl = class extends OptionalImpl {
-  set;
   constructor(node2, getResult3, set11) {
     super(node2, getResult3, (a, _) => succeed2(set11(a)));
+    __publicField(this, "set");
     this.set = set11;
   }
   replace(a, _) {
@@ -21148,8 +21255,12 @@ var format7 = (n2) => `${n2.numerator}/${n2.denominator}`;
 // tools/node_modules/effect/dist/SemVer.js
 var TypeId30 = "~effect/SemVer";
 var SemVerErrorTypeId = "~effect/SemVer/SemVerError";
-var SemVerError = class extends (/* @__PURE__ */ TaggedError2("SemVerError")) {
-  [SemVerErrorTypeId] = SemVerErrorTypeId;
+var _a21, _b17;
+var SemVerError = class extends (_b17 = /* @__PURE__ */ TaggedError2("SemVerError"), _a21 = SemVerErrorTypeId, _b17) {
+  constructor() {
+    super(...arguments);
+    __publicField(this, _a21, SemVerErrorTypeId);
+  }
 };
 var isSemVerError = (u) => hasProperty2(u, SemVerErrorTypeId);
 var invalid4 = (message) => {
@@ -21394,13 +21505,18 @@ function annotateKey2(annotations) {
 function revealCodec(codec) {
   return codec;
 }
+var _a22;
 var SchemaError = class extends (/* @__PURE__ */ TaggedError2("SchemaError")) {
-  [SchemaErrorTypeId] = SchemaErrorTypeId;
   constructor(issue) {
+    var __super = (...args) => {
+      super(...args);
+      __publicField(this, _a22, SchemaErrorTypeId);
+      return this;
+    };
     const stackTraceLimit = getStackTraceLimit();
     setStackTraceLimit(0);
     try {
-      super({
+      __super({
         issue
       });
     } finally {
@@ -21416,7 +21532,7 @@ var SchemaError = class extends (/* @__PURE__ */ TaggedError2("SchemaError")) {
       message: this.message
     };
   }
-  [NodeInspectSymbol]() {
+  [(_a22 = SchemaErrorTypeId, NodeInspectSymbol)]() {
     return this.toJSON();
   }
   toString() {
@@ -24885,9 +25001,10 @@ var SemVerRangeFromString = /* @__PURE__ */ SemVerRangeString.pipe(/* @__PURE__ 
 var immerable = /* @__PURE__ */ globalThis.Symbol.for("immer-draftable");
 var payloadToken = {};
 function makeClass(Inherited, identifier2, struct2, annotations, proto) {
+  var _a54, _b42, _c2, _d;
   const getClassSchema = getClassSchemaFactory(struct2, identifier2, annotations);
   const ClassTypeId = getClassTypeId(identifier2);
-  const out = class extends Inherited {
+  const out = (_d = class extends Inherited {
     constructor(...[input, options2]) {
       const internalOptions = options2;
       const payload = internalOptions?.["~payload"];
@@ -24901,13 +25018,9 @@ function makeClass(Inherited, identifier2, struct2, annotations, proto) {
         }
       });
     }
-    static [TypeId32] = TypeId32;
-    get [ClassTypeId]() {
+    get [(_c2 = TypeId32, _b42 = ClassTypeId, _a54 = immerable, _b42)]() {
       return ClassTypeId;
     }
-    static [immerable] = true;
-    static identifier = identifier2;
-    static fields = struct2.fields;
     static get ast() {
       return getClassSchema(this).ast;
     }
@@ -24951,7 +25064,7 @@ function makeClass(Inherited, identifier2, struct2, annotations, proto) {
     static mapFields(f, options2) {
       return struct2.mapFields(f, options2);
     }
-  };
+  }, __publicField(_d, _c2, TypeId32), __publicField(_d, _a54, true), __publicField(_d, "identifier", identifier2), __publicField(_d, "fields", struct2.fields), _d);
   if (proto !== void 0) {
     Object.assign(out.prototype, proto(identifier2));
   }
@@ -25265,9 +25378,9 @@ var ForwardCompatibleArray = (element) => (
   )
 );
 var UnknownUnionMember = class {
-  tag;
-  value;
   constructor(tag2, value4) {
+    __publicField(this, "tag");
+    __publicField(this, "value");
     this.tag = tag2;
     this.value = value4;
   }
@@ -26888,15 +27001,15 @@ var removeSubscribers = (subscribers, subscription, pollers) => {
 };
 var makeSubscriptionUnsafe = (pubsub, subscribers, strategy, ended) => new SubscriptionImpl(pubsub, subscribers, pubsub.subscribe(), make32(), makeUnsafe8(false), make31(false), strategy, pubsub.replayWindow(), ended);
 var BoundedPubSubArb = class {
-  array;
-  replayIndices;
-  publisherIndex = 0;
-  subscribers;
-  subscriberCount = 0;
-  subscribersIndex = 0;
-  capacity;
-  replayBuffer;
   constructor(capacity, replayBuffer) {
+    __publicField(this, "array");
+    __publicField(this, "replayIndices");
+    __publicField(this, "publisherIndex", 0);
+    __publicField(this, "subscribers");
+    __publicField(this, "subscriberCount", 0);
+    __publicField(this, "subscribersIndex", 0);
+    __publicField(this, "capacity");
+    __publicField(this, "replayBuffer");
     this.capacity = capacity;
     this.replayBuffer = replayBuffer;
     this.array = Array.from({
@@ -26983,10 +27096,10 @@ var BoundedPubSubArb = class {
   }
 };
 var BoundedPubSubArbSubscription = class {
-  self;
-  subscriberIndex;
-  unsubscribed;
   constructor(self, subscriberIndex, unsubscribed) {
+    __publicField(this, "self");
+    __publicField(this, "subscriberIndex");
+    __publicField(this, "unsubscribed");
     this.self = self;
     this.subscriberIndex = subscriberIndex;
     this.unsubscribed = unsubscribed;
@@ -27062,16 +27175,16 @@ var BoundedPubSubArbSubscription = class {
   }
 };
 var BoundedPubSubPow2 = class {
-  array;
-  replayIndices;
-  mask;
-  publisherIndex = 0;
-  subscribers;
-  subscriberCount = 0;
-  subscribersIndex = 0;
-  capacity;
-  replayBuffer;
   constructor(capacity, replayBuffer) {
+    __publicField(this, "array");
+    __publicField(this, "replayIndices");
+    __publicField(this, "mask");
+    __publicField(this, "publisherIndex", 0);
+    __publicField(this, "subscribers");
+    __publicField(this, "subscriberCount", 0);
+    __publicField(this, "subscribersIndex", 0);
+    __publicField(this, "capacity");
+    __publicField(this, "replayBuffer");
     this.capacity = capacity;
     this.replayBuffer = replayBuffer;
     this.array = Array.from({
@@ -27159,10 +27272,10 @@ var BoundedPubSubPow2 = class {
   }
 };
 var BoundedPubSubPow2Subscription = class {
-  self;
-  subscriberIndex;
-  unsubscribed;
   constructor(self, subscriberIndex, unsubscribed) {
+    __publicField(this, "self");
+    __publicField(this, "subscriberIndex");
+    __publicField(this, "unsubscribed");
     this.self = self;
     this.subscriberIndex = subscriberIndex;
     this.unsubscribed = unsubscribed;
@@ -27238,14 +27351,14 @@ var BoundedPubSubPow2Subscription = class {
   }
 };
 var BoundedPubSubSingle = class {
-  publisherIndex = 0;
-  subscriberCount = 0;
-  subscribers = 0;
-  value = AbsentValue;
-  replayIndex = 0;
-  capacity = 1;
-  replayBuffer;
   constructor(replayBuffer) {
+    __publicField(this, "publisherIndex", 0);
+    __publicField(this, "subscriberCount", 0);
+    __publicField(this, "subscribers", 0);
+    __publicField(this, "value", AbsentValue);
+    __publicField(this, "replayIndex", 0);
+    __publicField(this, "capacity", 1);
+    __publicField(this, "replayBuffer");
     this.replayBuffer = replayBuffer;
   }
   replayWindow() {
@@ -27309,10 +27422,10 @@ var BoundedPubSubSingle = class {
   }
 };
 var BoundedPubSubSingleSubscription = class {
-  self;
-  subscriberIndex;
-  unsubscribed;
   constructor(self, subscriberIndex, unsubscribed) {
+    __publicField(this, "self");
+    __publicField(this, "subscriberIndex");
+    __publicField(this, "unsubscribed");
     this.self = self;
     this.subscriberIndex = subscriberIndex;
     this.unsubscribed = unsubscribed;
@@ -27355,18 +27468,18 @@ var BoundedPubSubSingleSubscription = class {
   }
 };
 var UnboundedPubSub = class {
-  publisherHead = {
-    value: AbsentValue,
-    replayIndex: void 0,
-    subscribers: 0,
-    next: null
-  };
-  publisherTail = this.publisherHead;
-  publisherIndex = 0;
-  subscribersIndex = 0;
-  capacity = Number.MAX_SAFE_INTEGER;
-  replayBuffer;
   constructor(replayBuffer) {
+    __publicField(this, "publisherHead", {
+      value: AbsentValue,
+      replayIndex: void 0,
+      subscribers: 0,
+      next: null
+    });
+    __publicField(this, "publisherTail", this.publisherHead);
+    __publicField(this, "publisherIndex", 0);
+    __publicField(this, "subscribersIndex", 0);
+    __publicField(this, "capacity", Number.MAX_SAFE_INTEGER);
+    __publicField(this, "replayBuffer");
     this.replayBuffer = replayBuffer;
   }
   replayWindow() {
@@ -27423,11 +27536,11 @@ var UnboundedPubSub = class {
   }
 };
 var UnboundedPubSubSubscription = class {
-  self;
-  subscriberHead;
-  subscriberIndex;
-  unsubscribed;
   constructor(self, subscriberHead, subscriberIndex, unsubscribed) {
+    __publicField(this, "self");
+    __publicField(this, "subscriberHead");
+    __publicField(this, "subscriberIndex");
+    __publicField(this, "unsubscribed");
     this.self = self;
     this.subscriberHead = subscriberHead;
     this.subscriberIndex = subscriberIndex;
@@ -27520,20 +27633,22 @@ var UnboundedPubSubSubscription = class {
     }
   }
 };
+var _a23;
+_a23 = SubscriptionTypeId;
 var SubscriptionImpl = class {
-  [SubscriptionTypeId] = {
-    _A: identity
-  };
-  pubsub;
-  subscribers;
-  subscription;
-  pollers;
-  shutdownHook;
-  shutdownFlag;
-  strategy;
-  replayWindow;
-  ended;
   constructor(pubsub, subscribers, subscription, pollers, shutdownHook, shutdownFlag, strategy, replayWindow, ended) {
+    __publicField(this, _a23, {
+      _A: identity
+    });
+    __publicField(this, "pubsub");
+    __publicField(this, "subscribers");
+    __publicField(this, "subscription");
+    __publicField(this, "pollers");
+    __publicField(this, "shutdownHook");
+    __publicField(this, "shutdownFlag");
+    __publicField(this, "strategy");
+    __publicField(this, "replayWindow");
+    __publicField(this, "ended");
     this.pubsub = pubsub;
     this.subscribers = subscribers;
     this.subscription = subscription;
@@ -27548,18 +27663,20 @@ var SubscriptionImpl = class {
     return pipeArguments(this, arguments);
   }
 };
+var _a24;
+_a24 = TypeId34;
 var PubSubImpl = class {
-  [TypeId34] = {
-    _A: identity
-  };
-  pubsub;
-  subscribers;
-  scope;
-  shutdownHook;
-  shutdownFlag;
-  strategy;
-  ended;
   constructor(pubsub, subscribers, scope3, shutdownHook, shutdownFlag, strategy, ended) {
+    __publicField(this, _a24, {
+      _A: identity
+    });
+    __publicField(this, "pubsub");
+    __publicField(this, "subscribers");
+    __publicField(this, "scope");
+    __publicField(this, "shutdownHook");
+    __publicField(this, "shutdownFlag");
+    __publicField(this, "strategy");
+    __publicField(this, "ended");
     this.pubsub = pubsub;
     this.subscribers = subscribers;
     this.scope = scope3;
@@ -27662,18 +27779,18 @@ var strategyCompleteSubscribersUnsafe = (strategy, pubsub, subscribers) => {
   }
 };
 var ReplayBuffer = class {
-  capacity;
-  head = {
-    value: AbsentValue,
-    index: 0,
-    next: null
-  };
-  tail = this.head;
-  slideValues = [];
-  size = 0;
-  index = 0;
-  publisherIndex = 0;
   constructor(capacity) {
+    __publicField(this, "capacity");
+    __publicField(this, "head", {
+      value: AbsentValue,
+      index: 0,
+      next: null
+    });
+    __publicField(this, "tail", this.head);
+    __publicField(this, "slideValues", []);
+    __publicField(this, "size", 0);
+    __publicField(this, "index", 0);
+    __publicField(this, "publisherIndex", 0);
     this.capacity = capacity;
   }
   slide(value4, publisherIndex) {
@@ -27710,13 +27827,13 @@ var ReplayBuffer = class {
   }
 };
 var ReplayWindowImpl = class {
-  buffer;
-  values;
-  index = 0;
-  remaining;
-  slideIndex;
-  newestIndex = -1;
   constructor(buffer4) {
+    __publicField(this, "buffer");
+    __publicField(this, "values");
+    __publicField(this, "index", 0);
+    __publicField(this, "remaining");
+    __publicField(this, "slideIndex");
+    __publicField(this, "newestIndex", -1);
     this.buffer = buffer4;
     this.remaining = buffer4.size;
     this.slideIndex = buffer4.index;
@@ -28185,15 +28302,18 @@ var withPermitsImpl = (self, n2, spanName2, options2) => (effect3) => uninterrup
   });
   return restore(effect3);
 }, restore, spanName2, options2));
+var _a25;
+_a25 = TypeId36;
 var SemaphoreImpl = class {
-  [TypeId36] = TypeId36;
-  waiters = /* @__PURE__ */ new Set();
-  // A lower bound on the permits of queued requests. Removals leave it stale
-  // until the queue empties, which only costs extra scanning.
-  waiterPermitsLowerBound = Infinity;
-  taken = 0;
-  permits;
   constructor(permits) {
+    __publicField(this, _a25, TypeId36);
+    __publicField(this, "waiters", /* @__PURE__ */ new Set());
+    // A lower bound on the permits of queued requests. Removals leave it stale
+    // until the queue empties, which only costs extra scanning.
+    __publicField(this, "waiterPermitsLowerBound", Infinity);
+    __publicField(this, "taken", 0);
+    __publicField(this, "permits");
+    __publicField(this, "withPermit", /* @__PURE__ */ this.withPermits(1));
     this.permits = permits;
   }
   get free() {
@@ -28251,7 +28371,6 @@ var SemaphoreImpl = class {
   withPermits(n2) {
     return withPermitsImpl(this, n2);
   }
-  withPermit = /* @__PURE__ */ this.withPermits(1);
   withPermitsIfAvailable(n2) {
     return (self) => uninterruptibleMask((restore) => {
       if (this.free < n2) return succeedNone;
@@ -28819,14 +28938,18 @@ var EventTooLarge = class extends (/* @__PURE__ */ TaggedError2("EventTooLarge")
     return `Pending SSE event exceeded the maximum size of ${this.maxEventSize}`;
   }
 };
-var SseError = class extends (/* @__PURE__ */ TaggedError2("SseError")) {
-  /**
-   * Marks this value as an SSE decoding error.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [SseErrorTypeId] = SseErrorTypeId;
+var _a26, _b18;
+var SseError = class extends (_b18 = /* @__PURE__ */ TaggedError2("SseError"), _a26 = SseErrorTypeId, _b18) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as an SSE decoding error.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, _a26, SseErrorTypeId);
+  }
   /**
    * Delegates the public message to the underlying SSE error reason.
    *
@@ -29015,14 +29138,18 @@ var transformEvent = /* @__PURE__ */ transform3({
   })
 });
 var RetryTypeId = "~effect/encoding/Sse/Retry";
-var Retry = class _Retry extends (/* @__PURE__ */ TaggedClass("Retry")) {
-  /**
-   * Marks this value as an SSE retry directive for runtime guards.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [RetryTypeId] = RetryTypeId;
+var _a27, _b19;
+var Retry = class _Retry extends (_b19 = /* @__PURE__ */ TaggedClass("Retry"), _a27 = RetryTypeId, _b19) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as an SSE retry directive for runtime guards.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, _a27, RetryTypeId);
+  }
   /**
    * Returns `true` when the value is an SSE retry directive.
    *
@@ -29398,21 +29525,26 @@ var toReadableStreamEffect = /* @__PURE__ */ dual((args2) => isStream(args2[0]),
 var TypeId40 = "~effect/http/HttpBody";
 var isHttpBody = (u) => hasProperty2(u, TypeId40);
 var HttpBodyErrorTypeId = "~effect/http/HttpBody/HttpBodyError";
-var HttpBodyError = class extends (/* @__PURE__ */ TaggedError2("HttpBodyError")) {
-  /**
-   * Marks this value as an HTTP body error for runtime guards.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [HttpBodyErrorTypeId] = HttpBodyErrorTypeId;
-};
-var Proto7 = class {
-  [TypeId40];
+var _a28, _b20;
+var HttpBodyError = class extends (_b20 = /* @__PURE__ */ TaggedError2("HttpBodyError"), _a28 = HttpBodyErrorTypeId, _b20) {
   constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as an HTTP body error for runtime guards.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, _a28, HttpBodyErrorTypeId);
+  }
+};
+var _a29;
+var Proto7 = class {
+  constructor() {
+    __publicField(this, _a29);
     this[TypeId40] = TypeId40;
   }
-  [NodeInspectSymbol]() {
+  [(_a29 = TypeId40, NodeInspectSymbol)]() {
     return this.toJSON();
   }
   toString() {
@@ -29422,7 +29554,10 @@ var Proto7 = class {
   }
 };
 var Empty2 = class extends Proto7 {
-  _tag = "Empty";
+  constructor() {
+    super(...arguments);
+    __publicField(this, "_tag", "Empty");
+  }
   toJSON() {
     return {
       _id: "effect/HttpBody",
@@ -29432,14 +29567,14 @@ var Empty2 = class extends Proto7 {
 };
 var empty13 = /* @__PURE__ */ new Empty2();
 var Uint8Array3 = class extends Proto7 {
-  _tag = "Uint8Array";
-  contentType;
-  contentLength;
-  /** Original text retained for adapters that can skip encoding. */
-  text;
-  _body;
   constructor(body, contentType, contentLength, text7) {
     super();
+    __publicField(this, "_tag", "Uint8Array");
+    __publicField(this, "contentType");
+    __publicField(this, "contentLength");
+    /** Original text retained for adapters that can skip encoding. */
+    __publicField(this, "text");
+    __publicField(this, "_body");
     this._body = body;
     this.text = text7;
     this.contentType = contentType;
@@ -29494,12 +29629,12 @@ var jsonSchema = (schema2, options2) => {
 };
 var urlParams = (urlParams2, contentType) => text(toString(fromInput4(urlParams2)), contentType ?? "application/x-www-form-urlencoded");
 var FormData3 = class extends Proto7 {
-  _tag = "FormData";
-  contentType = void 0;
-  contentLength = void 0;
-  formData;
   constructor(formData2) {
     super();
+    __publicField(this, "_tag", "FormData");
+    __publicField(this, "contentType");
+    __publicField(this, "contentLength");
+    __publicField(this, "formData");
     this.formData = formData2;
   }
   toJSON() {
@@ -29512,12 +29647,12 @@ var FormData3 = class extends Proto7 {
 };
 var formData = (body) => new FormData3(body);
 var Stream2 = class extends Proto7 {
-  _tag = "Stream";
-  stream;
-  contentType;
-  contentLength;
   constructor(stream3, contentType, contentLength) {
     super();
+    __publicField(this, "_tag", "Stream");
+    __publicField(this, "stream");
+    __publicField(this, "contentType");
+    __publicField(this, "contentLength");
     this.stream = stream3;
     this.contentType = contentType;
     this.contentLength = contentLength;
@@ -29572,24 +29707,29 @@ var withoutTemplate = (path2) => path2?.template === void 0 ? path2 : {
 // tools/node_modules/effect/dist/http/HttpClientError.js
 var TypeId41 = "~effect/http/HttpClientError";
 var isHttpClientError = (u) => hasProperty2(u, TypeId41);
-var HttpClientError = class extends (/* @__PURE__ */ TaggedError2("HttpClientError")) {
+var _a30, _b21;
+var HttpClientError = class extends (_b21 = /* @__PURE__ */ TaggedError2("HttpClientError"), _a30 = TypeId41, _b21) {
   constructor(props) {
+    var __super = (...args) => {
+      super(...args);
+      /**
+       * Marks this value as an HTTP client error for runtime guards.
+       *
+       * @stability unstable
+       * @since 4.0.0
+       */
+      __publicField(this, _a30, TypeId41);
+      return this;
+    };
     if ("cause" in props.reason) {
-      super({
+      __super({
         ...props,
         cause: props.reason.cause
       });
     } else {
-      super(props);
+      __super(props);
     }
   }
-  /**
-   * Marks this value as an HTTP client error for runtime guards.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [TypeId41] = TypeId41;
   /**
    * HTTP request associated with the client failure.
    *
@@ -30033,13 +30173,19 @@ var filterStatusOk = (self) => self.status >= 200 && self.status < 300 ? succeed
     description: "non 2xx status code"
   })
 }));
+var _a31, _b22;
 var WebHttpClientResponse = class extends Class2 {
-  [TypeId43];
-  [TypeId44];
-  request;
-  source;
   constructor(request2, source) {
     super();
+    __publicField(this, _b22);
+    __publicField(this, _a31);
+    __publicField(this, "request");
+    __publicField(this, "source");
+    __publicField(this, "cachedHeaders");
+    __publicField(this, "cachedCookies");
+    __publicField(this, "textBody");
+    __publicField(this, "formDataBody");
+    __publicField(this, "arrayBufferBody");
     this.request = request2;
     this.source = source;
     this[TypeId43] = TypeId43;
@@ -30062,11 +30208,9 @@ var WebHttpClientResponse = class extends Class2 {
     url.value.hash = "";
     return url.value.href;
   }
-  cachedHeaders;
   get headers() {
     return this.cachedHeaders ??= fromInput3(this.source.headers);
   }
-  cachedCookies;
   get cookies() {
     if (this.cachedCookies) {
       return this.cachedCookies;
@@ -30076,7 +30220,7 @@ var WebHttpClientResponse = class extends Class2 {
   get remoteAddress() {
     return none2();
   }
-  [WebSourceSymbol]() {
+  [(_b22 = TypeId43, _a31 = TypeId44, WebSourceSymbol)]() {
     return this.source;
   }
   get stream() {
@@ -30109,7 +30253,6 @@ var WebHttpClientResponse = class extends Class2 {
       })
     }));
   }
-  textBody;
   get text() {
     return this.textBody ??= map7(this.arrayBuffer, (_) => new TextDecoder().decode(_));
   }
@@ -30125,7 +30268,6 @@ var WebHttpClientResponse = class extends Class2 {
       })
     }));
   }
-  formDataBody;
   get formData() {
     return this.formDataBody ??= tryPromise2({
       try: () => this.source.formData(),
@@ -30138,7 +30280,6 @@ var WebHttpClientResponse = class extends Class2 {
       })
     }).pipe(cached2, runSync2);
   }
-  arrayBufferBody;
   get arrayBuffer() {
     if (this.arrayBufferBody) {
       return this.arrayBufferBody;
@@ -30195,13 +30336,16 @@ var schemaJson = (schema2, options2) => {
     }));
   };
 };
-var ServerHttpClientResponse = class extends Class2 {
-  [TypeId43];
-  [TypeId44];
-  request;
-  response;
+var _a32, _b23, _c;
+var ServerHttpClientResponse = class extends (_c = Class2, _b23 = TypeId43, _a32 = TypeId44, _c) {
   constructor(request2, response) {
     super();
+    __publicField(this, _b23);
+    __publicField(this, _a32);
+    __publicField(this, "request");
+    __publicField(this, "response");
+    __publicField(this, "cachedHeaders");
+    __publicField(this, "formDataResponse");
     this.request = request2;
     this.response = response;
     this[TypeId43] = TypeId43;
@@ -30224,7 +30368,6 @@ var ServerHttpClientResponse = class extends Class2 {
     url.value.hash = "";
     return url.value.href;
   }
-  cachedHeaders;
   get headers() {
     return this.cachedHeaders ??= this.response.body._tag === "FormData" ? merge3(this.response.headers, fromInput3(this.getFormDataResponse().headers)) : this.response.headers;
   }
@@ -30368,7 +30511,6 @@ var ServerHttpClientResponse = class extends Class2 {
       })
     });
   }
-  formDataResponse;
   getFormDataResponse() {
     return this.formDataResponse ??= new Response(this.response.body.formData);
   }
@@ -30437,17 +30579,19 @@ var make38 = (options2) => Socket.of({
 });
 var encoder6 = /* @__PURE__ */ new TextEncoder();
 var CloseEventTypeId = "~effect/socket/Socket/CloseEvent";
+var _a33;
+_a33 = CloseEventTypeId;
 var CloseEvent = class {
-  /**
-   * Marks this value as a socket close event for runtime guards.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [CloseEventTypeId];
-  code;
-  reason;
   constructor(code3 = 1e3, reason) {
+    /**
+     * Marks this value as a socket close event for runtime guards.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, _a33);
+    __publicField(this, "code");
+    __publicField(this, "reason");
     this[CloseEventTypeId] = CloseEventTypeId;
     this.code = code3;
     this.reason = reason;
@@ -30469,25 +30613,31 @@ var SocketReadError = class extends (/* @__PURE__ */ Error4("effect/socket/Socke
   _tag: /* @__PURE__ */ tag("SocketReadError"),
   cause: /* @__PURE__ */ Defect()
 })) {
-  /**
-   * Default message used for socket read failures.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  message = `An error occurred during Read`;
+  constructor() {
+    super(...arguments);
+    /**
+     * Default message used for socket read failures.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, "message", `An error occurred during Read`);
+  }
 };
 var SocketWriteError = class extends (/* @__PURE__ */ Error4("effect/socket/Socket/SocketWriteError")({
   _tag: /* @__PURE__ */ tag("SocketWriteError"),
   cause: /* @__PURE__ */ Defect()
 })) {
-  /**
-   * Default message used for socket write failures.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  message = `An error occurred during Write`;
+  constructor() {
+    super(...arguments);
+    /**
+     * Default message used for socket write failures.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, "message", `An error occurred during Write`);
+  }
 };
 var SocketOpenError = class extends (/* @__PURE__ */ Error4("effect/socket/Socket/SocketOpenError")({
   _tag: /* @__PURE__ */ tag("SocketOpenError"),
@@ -30504,24 +30654,25 @@ var SocketOpenError = class extends (/* @__PURE__ */ Error4("effect/socket/Socke
     return this.kind === "Timeout" ? `timeout waiting for "open"` : `An error occurred during Open`;
   }
 };
-var SocketUpgradeError = class _SocketUpgradeError extends (/* @__PURE__ */ Error4("effect/socket/Socket/SocketUpgradeError")({
+var _SocketUpgradeError = class _SocketUpgradeError extends (/* @__PURE__ */ Error4("effect/socket/Socket/SocketUpgradeError")({
   _tag: /* @__PURE__ */ tag("SocketUpgradeError"),
   cause: /* @__PURE__ */ optional2(/* @__PURE__ */ Defect())
 })) {
-  /**
-   * An upgrade implementation for transports that cannot wrap the connection
-   * with TLS.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  static unsupported = () => fail7(new SocketError({
-    reason: new _SocketUpgradeError({})
-  }));
   get message() {
     return this.cause === void 0 ? `Socket does not support TLS upgrade` : `An error occurred during TLS upgrade`;
   }
 };
+/**
+ * An upgrade implementation for transports that cannot wrap the connection
+ * with TLS.
+ *
+ * @stability unstable
+ * @since 4.0.0
+ */
+__publicField(_SocketUpgradeError, "unsupported", () => fail7(new SocketError({
+  reason: new _SocketUpgradeError({})
+})));
+var SocketUpgradeError = _SocketUpgradeError;
 var SocketCloseError = class extends (/* @__PURE__ */ Error4("effect/socket/Socket/SocketCloseError")({
   _tag: /* @__PURE__ */ tag("SocketCloseError"),
   code: Int,
@@ -30535,28 +30686,34 @@ var SocketCloseError = class extends (/* @__PURE__ */ Error4("effect/socket/Sock
   }
 };
 var SocketErrorReason = /* @__PURE__ */ Union2([SocketReadError, SocketWriteError, SocketOpenError, SocketUpgradeError, SocketCloseError]);
-var SocketError = class extends (/* @__PURE__ */ TaggedError3(SocketErrorTypeId)("SocketError", {
+var _a34, _b24;
+var SocketError = class extends (_b24 = /* @__PURE__ */ TaggedError3(SocketErrorTypeId)("SocketError", {
   _tag: /* @__PURE__ */ tag("SocketError"),
   reason: SocketErrorReason
-})) {
+}), _a34 = SocketErrorTypeId, _b24) {
   // @effect-diagnostics-next-line overriddenSchemaConstructor:off
   constructor(props) {
+    var __super = (...args) => {
+      super(...args);
+      /**
+       * Marks this value as a socket error wrapper for runtime guards.
+       *
+       * @stability unstable
+       * @since 4.0.0
+       */
+      __publicField(this, _a34, SocketErrorTypeId);
+      __publicField(this, "message", this.reason.message);
+      return this;
+    };
     if ("cause" in props.reason) {
-      super({
+      __super({
         ...props,
         cause: props.reason.cause
       });
     } else {
-      super(props);
+      __super(props);
     }
   }
-  /**
-   * Marks this value as a socket error wrapper for runtime guards.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [SocketErrorTypeId] = SocketErrorTypeId;
   /**
    * Returns `true` when the value is a `SocketError`.
    *
@@ -30566,7 +30723,6 @@ var SocketError = class extends (/* @__PURE__ */ TaggedError3(SocketErrorTypeId)
   static is(u) {
     return isSocketError(u);
   }
-  message = this.reason.message;
 };
 var closeError = (code3, closeReason) => new SocketError({
   reason: new SocketCloseError({
@@ -33503,15 +33659,16 @@ var trackResponse = (response, controller, scoped4, urlParamsRedactedNames, reda
   responseControllers.set(response, controller);
   return response;
 };
+var _a35, _b25;
 var InterruptibleResponse = class {
-  original;
-  controller;
   constructor(original, controller) {
+    __publicField(this, "original");
+    __publicField(this, "controller");
+    __publicField(this, _b25, TypeId44);
+    __publicField(this, _a35, TypeId43);
     this.original = original;
     this.controller = controller;
   }
-  [TypeId44] = TypeId44;
-  [TypeId43] = TypeId43;
   applyInterrupt(effect3) {
     return suspend2(() => {
       responseRegistry.unregister(this.original);
@@ -33556,7 +33713,7 @@ var InterruptibleResponse = class {
   get upgrade() {
     return this.applyInterrupt(this.original.upgrade);
   }
-  [WebSourceSymbol]() {
+  [(_b25 = TypeId44, _a35 = TypeId43, WebSourceSymbol)]() {
     const source = getWebSource(this.original);
     if (source !== void 0) responseRegistry.unregister(this.original);
     return source;
@@ -33629,11 +33786,14 @@ var makeMiddleware = (middleware2, options2) => options2?.global ? effectDiscard
 })) : new MiddlewareImpl(isEffect2(middleware2) ? effectContext(map7(middleware2, (fn4) => makeUnsafe(/* @__PURE__ */ new Map([[fnContextKey, fn4]])))) : succeedContext(makeUnsafe(/* @__PURE__ */ new Map([[fnContextKey, middleware2]]))));
 var middlewareId = 0;
 var fnContextKey = "effect/http/HttpRouter/MiddlewareFn";
-var MiddlewareImpl = class _MiddlewareImpl {
-  [MiddlewareTypeId] = {};
-  layerFn;
-  dependencies;
+var _a36;
+_a36 = MiddlewareTypeId;
+var _MiddlewareImpl = class _MiddlewareImpl {
   constructor(layerFn, dependencies) {
+    __publicField(this, _a36, {});
+    __publicField(this, "layerFn");
+    __publicField(this, "dependencies");
+    __publicField(this, "layer");
     this.layerFn = layerFn;
     this.dependencies = dependencies;
     const contextKey = `effect/http/HttpRouter/Middleware-${++middlewareId}`;
@@ -33651,11 +33811,11 @@ var MiddlewareImpl = class _MiddlewareImpl {
       return makeUnsafe(/* @__PURE__ */ new Map([[contextKey, stack]]));
     })).pipe(provide2(this.layerFn));
   }
-  layer;
   combine(other) {
     return new _MiddlewareImpl(this.layerFn, this.dependencies ? provideMerge(this.dependencies, other.layer) : other.layer);
   }
 };
+var MiddlewareImpl = _MiddlewareImpl;
 var middlewareCache = /* @__PURE__ */ new WeakMap();
 var getMiddleware = (context4) => {
   let arr = middlewareCache.get(context4);
@@ -45506,11 +45666,11 @@ var get11 = /* @__PURE__ */ dual(2, (self, key5) => withFiber((fiber2) => {
   return entry2.await(fiber2);
 }));
 var EntryImpl = class {
-  expiresAt;
-  awaiters;
-  fiber;
-  onInterrupt;
   constructor(parent, valueEffect) {
+    __publicField(this, "expiresAt");
+    __publicField(this, "awaiters");
+    __publicField(this, "fiber");
+    __publicField(this, "onInterrupt");
     this.fiber = forkUnsafe(parent, valueEffect, true, true);
     this.awaiters = 0;
     this.expiresAt = void 0;
@@ -46355,14 +46515,18 @@ var match8 = /* @__PURE__ */ dual(2, (self, {
 
 // tools/node_modules/effect/dist/persistence/KeyValueStore.js
 var ErrorTypeId = "~effect/persistence/KeyValueStore/KeyValueStoreError";
-var KeyValueStoreError = class extends (/* @__PURE__ */ TaggedError2("KeyValueStoreError")) {
-  /**
-   * Marks this value as a key-value store error for runtime guards.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [ErrorTypeId] = ErrorTypeId;
+var _a37, _b26;
+var KeyValueStoreError = class extends (_b26 = /* @__PURE__ */ TaggedError2("KeyValueStoreError"), _a37 = ErrorTypeId, _b26) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a key-value store error for runtime guards.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, _a37, ErrorTypeId);
+  }
 };
 var KeyValueStore = /* @__PURE__ */ Service("effect/persistence/KeyValueStore");
 var SchemaStoreTypeId = "~effect/persistence/KeyValueStore/SchemaStore";
@@ -56169,13 +56333,14 @@ function Stream3(success2, error2) {
     error: error2
   });
 }
-var ClientAbort = class extends (/* @__PURE__ */ Service()("effect/rpc/RpcSchema/ClientAbort")) {
-  static annotation = /* @__PURE__ */ this.context(true).pipe(/* @__PURE__ */ add(StackTrace, {
-    name: "ClientAbort",
-    stack: constUndefined,
-    parent: void 0
-  }));
+var _ClientAbort = class _ClientAbort extends (/* @__PURE__ */ Service()("effect/rpc/RpcSchema/ClientAbort")) {
 };
+__publicField(_ClientAbort, "annotation", /* @__PURE__ */ _ClientAbort.context(true).pipe(/* @__PURE__ */ add(StackTrace, {
+  name: "ClientAbort",
+  stack: constUndefined,
+  parent: void 0
+})));
+var ClientAbort = _ClientAbort;
 
 // tools/node_modules/effect/dist/rpc/Rpc.js
 var TypeId61 = "~effect/rpc/Rpc";
@@ -60984,14 +61149,18 @@ var utf8Decoder = /* @__PURE__ */ new TextDecoder("utf-8", {
   fatal: true,
   ignoreBOM: true
 });
-var NdjsonError = class extends (/* @__PURE__ */ TaggedError2("NdjsonError")) {
-  /**
-   * Marks this value as an NDJSON encoding or decoding error for runtime guards.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [NdjsonErrorTypeId] = NdjsonErrorTypeId;
+var _a38, _b27;
+var NdjsonError = class extends (_b27 = /* @__PURE__ */ TaggedError2("NdjsonError"), _a38 = NdjsonErrorTypeId, _b27) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as an NDJSON encoding or decoding error for runtime guards.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, _a38, NdjsonErrorTypeId);
+  }
   /**
    * Uses the failed NDJSON operation as the public message.
    *
@@ -62638,140 +62807,188 @@ __export(managedRelay_exports, {
 // tools/node_modules/effect/dist/jose/JoseError.js
 var TypeId63 = "~effect/jose/JoseError";
 var ReasonTypeId2 = "~effect/jose/JoseError/Reason";
-var InvalidToken = class extends (/* @__PURE__ */ TaggedError2("InvalidToken")) {
-  /**
-   * Marks this value as a `JoseError` reason for runtime guards.
-   *
-   * @since 4.1.1
-   */
-  [ReasonTypeId2] = ReasonTypeId2;
+var _a39, _b28;
+var InvalidToken = class extends (_b28 = /* @__PURE__ */ TaggedError2("InvalidToken"), _a39 = ReasonTypeId2, _b28) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` reason for runtime guards.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, _a39, ReasonTypeId2);
+  }
   get message() {
     return this.description;
   }
 };
-var InvalidKey2 = class extends (/* @__PURE__ */ TaggedError2("InvalidKey")) {
-  /**
-   * Marks this value as a `JoseError` reason for runtime guards.
-   *
-   * @since 4.1.1
-   */
-  [ReasonTypeId2] = ReasonTypeId2;
+var _a40, _b29;
+var InvalidKey2 = class extends (_b29 = /* @__PURE__ */ TaggedError2("InvalidKey"), _a40 = ReasonTypeId2, _b29) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` reason for runtime guards.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, _a40, ReasonTypeId2);
+  }
   get message() {
     return this.description;
   }
 };
-var CryptoFailed = class extends (/* @__PURE__ */ TaggedError2("CryptoFailed")) {
-  /**
-   * Marks this value as a `JoseError` reason for runtime guards.
-   *
-   * @since 4.1.6
-   */
-  [ReasonTypeId2] = ReasonTypeId2;
+var _a41, _b30;
+var CryptoFailed = class extends (_b30 = /* @__PURE__ */ TaggedError2("CryptoFailed"), _a41 = ReasonTypeId2, _b30) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` reason for runtime guards.
+     *
+     * @since 4.1.6
+     */
+    __publicField(this, _a41, ReasonTypeId2);
+  }
   get message() {
     return `${this.description} (${this.module}.${this.method}: ${this.reason})`;
   }
 };
-var InvalidArgument2 = class extends (/* @__PURE__ */ TaggedError2("InvalidArgument")) {
-  /**
-   * Marks this value as a `JoseError` reason for runtime guards.
-   *
-   * @since 4.1.1
-   */
-  [ReasonTypeId2] = ReasonTypeId2;
+var _a42, _b31;
+var InvalidArgument2 = class extends (_b31 = /* @__PURE__ */ TaggedError2("InvalidArgument"), _a42 = ReasonTypeId2, _b31) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` reason for runtime guards.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, _a42, ReasonTypeId2);
+  }
   get message() {
     return this.description;
   }
 };
-var AlgorithmNotAllowed = class extends (/* @__PURE__ */ TaggedError2("AlgorithmNotAllowed")) {
-  /**
-   * Marks this value as a `JoseError` reason for runtime guards.
-   *
-   * @since 4.1.1
-   */
-  [ReasonTypeId2] = ReasonTypeId2;
+var _a43, _b32;
+var AlgorithmNotAllowed = class extends (_b32 = /* @__PURE__ */ TaggedError2("AlgorithmNotAllowed"), _a43 = ReasonTypeId2, _b32) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` reason for runtime guards.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, _a43, ReasonTypeId2);
+  }
   get message() {
     return "The token algorithm is not allowed";
   }
 };
-var SignatureVerificationFailed = class extends (/* @__PURE__ */ TaggedError2("SignatureVerificationFailed")) {
-  /**
-   * Marks this value as a `JoseError` reason for runtime guards.
-   *
-   * @since 4.1.1
-   */
-  [ReasonTypeId2] = ReasonTypeId2;
+var _a44, _b33;
+var SignatureVerificationFailed = class extends (_b33 = /* @__PURE__ */ TaggedError2("SignatureVerificationFailed"), _a44 = ReasonTypeId2, _b33) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` reason for runtime guards.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, _a44, ReasonTypeId2);
+  }
   get message() {
     return "Could not verify the signature";
   }
 };
-var DecryptionFailed2 = class extends (/* @__PURE__ */ TaggedError2("DecryptionFailed")) {
-  /**
-   * Marks this value as a `JoseError` reason for runtime guards.
-   *
-   * @since 4.1.1
-   */
-  [ReasonTypeId2] = ReasonTypeId2;
+var _a45, _b34;
+var DecryptionFailed2 = class extends (_b34 = /* @__PURE__ */ TaggedError2("DecryptionFailed"), _a45 = ReasonTypeId2, _b34) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` reason for runtime guards.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, _a45, ReasonTypeId2);
+  }
   get message() {
     return "Could not decrypt the token";
   }
 };
-var KeyNotFound = class extends (/* @__PURE__ */ TaggedError2("KeyNotFound")) {
-  /**
-   * Marks this value as a `JoseError` reason for runtime guards.
-   *
-   * @since 4.1.1
-   */
-  [ReasonTypeId2] = ReasonTypeId2;
+var _a46, _b35;
+var KeyNotFound = class extends (_b35 = /* @__PURE__ */ TaggedError2("KeyNotFound"), _a46 = ReasonTypeId2, _b35) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` reason for runtime guards.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, _a46, ReasonTypeId2);
+  }
   get message() {
     return "No key matches the algorithm and key id";
   }
 };
-var AmbiguousKey = class extends (/* @__PURE__ */ TaggedError2("AmbiguousKey")) {
-  /**
-   * Marks this value as a `JoseError` reason for runtime guards.
-   *
-   * @since 4.1.1
-   */
-  [ReasonTypeId2] = ReasonTypeId2;
+var _a47, _b36;
+var AmbiguousKey = class extends (_b36 = /* @__PURE__ */ TaggedError2("AmbiguousKey"), _a47 = ReasonTypeId2, _b36) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` reason for runtime guards.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, _a47, ReasonTypeId2);
+  }
   get message() {
     return "More than one key matches the algorithm and key id";
   }
 };
-var KeySetUnavailable = class extends (/* @__PURE__ */ TaggedError2("KeySetUnavailable")) {
-  /**
-   * Marks this value as a `JoseError` reason for runtime guards.
-   *
-   * @since 4.1.1
-   */
-  [ReasonTypeId2] = ReasonTypeId2;
+var _a48, _b37;
+var KeySetUnavailable = class extends (_b37 = /* @__PURE__ */ TaggedError2("KeySetUnavailable"), _a48 = ReasonTypeId2, _b37) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` reason for runtime guards.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, _a48, ReasonTypeId2);
+  }
   get message() {
     return this.description;
   }
 };
-var ClaimValidationFailed = class extends (/* @__PURE__ */ TaggedError2("ClaimValidationFailed")) {
-  /**
-   * Marks this value as a `JoseError` reason for runtime guards.
-   *
-   * @since 4.1.1
-   */
-  [ReasonTypeId2] = ReasonTypeId2;
+var _a49, _b38;
+var ClaimValidationFailed = class extends (_b38 = /* @__PURE__ */ TaggedError2("ClaimValidationFailed"), _a49 = ReasonTypeId2, _b38) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` reason for runtime guards.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, _a49, ReasonTypeId2);
+  }
   get message() {
     return `The ${this.claim} claim failed validation: ${this.reason}`;
   }
 };
-var JoseError = class extends (/* @__PURE__ */ TaggedError2("JoseError")) {
-  /**
-   * Marks this value as a `JoseError` for runtime guards.
-   *
-   * @since 4.1.1
-   */
-  [TypeId63] = TypeId63;
-  /**
-   * The reason's cause, when it has one.
-   *
-   * @since 4.1.1
-   */
-  cause = "cause" in this.reason ? this.reason.cause : void 0;
+var _a50, _b39;
+var JoseError = class extends (_b39 = /* @__PURE__ */ TaggedError2("JoseError"), _a50 = TypeId63, _b39) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as a `JoseError` for runtime guards.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, _a50, TypeId63);
+    /**
+     * The reason's cause, when it has one.
+     *
+     * @since 4.1.1
+     */
+    __publicField(this, "cause", "cause" in this.reason ? this.reason.cause : void 0);
+  }
   get message() {
     return this.reason.message;
   }
@@ -65572,24 +65789,25 @@ var WorkerUnknownError = class extends (/* @__PURE__ */ Error4("effect/workers/W
 })) {
 };
 var WorkerErrorReason = /* @__PURE__ */ Union2([WorkerSpawnError, WorkerSendError, WorkerReceiveError, WorkerUnknownError]);
-var WorkerError = class extends (/* @__PURE__ */ Error4(TypeId64)({
+var _a51, _b40;
+var WorkerError = class extends (_b40 = /* @__PURE__ */ Error4(TypeId64)({
   _tag: /* @__PURE__ */ tag("WorkerError"),
   reason: WorkerErrorReason
-})) {
+}), _a51 = TypeId64, _b40) {
   // @effect-diagnostics-next-line overriddenSchemaConstructor:off
   constructor(props) {
     super({
       ...props,
       cause: props.reason.cause
     });
+    /**
+     * Marks this value as a worker error for runtime guards.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, _a51, TypeId64);
   }
-  /**
-   * Marks this value as a worker error for runtime guards.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [TypeId64] = TypeId64;
   get message() {
     return this.reason.message;
   }
@@ -65620,17 +65838,21 @@ var RpcClientDefect = class extends (/* @__PURE__ */ Error4("effect/rpc/RpcClien
   cause: /* @__PURE__ */ Defect()
 })) {
 };
-var RpcClientError = class extends (/* @__PURE__ */ Error4(TypeId65)({
+var _a52, _b41;
+var RpcClientError = class extends (_b41 = /* @__PURE__ */ Error4(TypeId65)({
   _tag: /* @__PURE__ */ tag("RpcClientError"),
   reason: /* @__PURE__ */ Union2([WorkerErrorReason, SocketErrorReason, HttpClientErrorSchema, RpcClientDefect])
-})) {
-  /**
-   * Marks this value as an RPC client error for runtime guards.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  [TypeId65] = TypeId65;
+}), _a52 = TypeId65, _b41) {
+  constructor() {
+    super(...arguments);
+    /**
+     * Marks this value as an RPC client error for runtime guards.
+     *
+     * @stability unstable
+     * @since 4.0.0
+     */
+    __publicField(this, _a52, TypeId65);
+  }
   get message() {
     return `${this.reason._tag}: ${this.reason.message}`;
   }
@@ -66176,14 +66398,14 @@ var CurrentHeaders = /* @__PURE__ */ Reference("effect/rpc/RpcClient/CurrentHead
 });
 var withHeaders2 = /* @__PURE__ */ dual(2, (effect3, headers) => updateService2(effect3, CurrentHeaders, merge3(fromInput3(headers))));
 var Protocol = class extends (/* @__PURE__ */ Service()("effect/rpc/RpcClient/Protocol")) {
-  /**
-   * Creates a client protocol service from the supplied RPC request runner.
-   *
-   * @stability unstable
-   * @since 4.0.0
-   */
-  static make = withRunClient;
 };
+/**
+ * Creates a client protocol service from the supplied RPC request runner.
+ *
+ * @stability unstable
+ * @since 4.0.0
+ */
+__publicField(Protocol, "make", withRunClient);
 var makeProtocolHttp = (client, options2) => options2?.batch ? makeProtocolHttpBatched(client, options2.batch) : makeProtocolHttpUnbatched(client);
 var makeProtocolHttpUnbatched = (client) => Protocol.make(fnUntraced2(function* (writeResponse) {
   const serialization = yield* RpcSerialization;
@@ -72068,10 +72290,10 @@ var combinedPreviousSuccess = (entries3, isIter) => {
 var builder = (self) => new BuilderImpl(self);
 var BuilderImpl = class {
   constructor(result3) {
+    __publicField(this, "result");
+    __publicField(this, "output", /* @__PURE__ */ none2());
     this.result = result3;
   }
-  result;
-  output = /* @__PURE__ */ none2();
   when(refinement, f) {
     if (isNone2(this.output) && refinement(this.result)) {
       const b = f(this.result);
@@ -72365,16 +72587,54 @@ function runAll(items, f) {
 }
 var SerializableTypeId = "~effect-atom/atom/Atom/Serializable";
 var atomKey = (atom) => SerializableTypeId in atom ? atom[SerializableTypeId].key : atom;
+var _a53, _currentSweepTTL;
+_a53 = TypeId67;
 var RegistryImpl = class {
-  [TypeId67];
-  timeoutResolution;
-  defaultIdleTTL;
-  scheduler;
-  schedulerAsync;
-  dispatcher;
-  onNodeAdded;
-  onNodeRemoved;
   constructor(initialValues, scheduleTask, timeoutResolution, defaultIdleTTL) {
+    __publicField(this, _a53);
+    __publicField(this, "timeoutResolution");
+    __publicField(this, "defaultIdleTTL");
+    __publicField(this, "scheduler");
+    __publicField(this, "schedulerAsync");
+    __publicField(this, "dispatcher");
+    __publicField(this, "onNodeAdded");
+    __publicField(this, "onNodeRemoved");
+    __publicField(this, "nodes", /* @__PURE__ */ new Map());
+    __publicField(this, "preloadedSerializable", /* @__PURE__ */ new Map());
+    __publicField(this, "timeoutBuckets", /* @__PURE__ */ new Map());
+    __publicField(this, "nodeTimeoutBucket", /* @__PURE__ */ new Map());
+    __publicField(this, "disposed", false);
+    __publicField(this, "refresh", (atom) => {
+      if (SerializableTypeId in atom) atom = this.ensureNode(atom).atom;
+      if (atom.refresh !== void 0) {
+        atom.refresh(this.refresh);
+      } else {
+        this.invalidateAtom(atom);
+      }
+    });
+    __publicField(this, "invalidateAtom", (atom) => {
+      const node2 = this.ensureNode(atom);
+      if (node2.skipInitialRun) node2.preserveInitialValueOnBuild = false;
+      node2.skipInitialRun = false;
+      node2.invalidate();
+    });
+    __privateAdd(this, _currentSweepTTL, null);
+    __publicField(this, "removeIdleNode", (node2) => {
+      this.nodeTimeoutBucket.delete(node2);
+      if (!node2.canBeRemoved) return;
+      this.nodes.delete(atomKey(node2.atom));
+      this.onNodeRemoved?.(node2);
+      __privateSet(this, _currentSweepTTL, node2.atom.idleTTL ?? this.defaultIdleTTL);
+      try {
+        node2.remove();
+      } finally {
+        __privateSet(this, _currentSweepTTL, null);
+      }
+    });
+    __publicField(this, "destroyNode", (node2) => {
+      node2.remove();
+      this.onNodeRemoved?.(node2);
+    });
     this[TypeId67] = TypeId67;
     this.scheduler = new MixedScheduler("sync", scheduleTask);
     this.schedulerAsync = new MixedScheduler("async", scheduleTask);
@@ -72395,11 +72655,6 @@ var RegistryImpl = class {
       }
     }
   }
-  nodes = /* @__PURE__ */ new Map();
-  preloadedSerializable = /* @__PURE__ */ new Map();
-  timeoutBuckets = /* @__PURE__ */ new Map();
-  nodeTimeoutBucket = /* @__PURE__ */ new Map();
-  disposed = false;
   getNodes() {
     return this.nodes;
   }
@@ -72422,14 +72677,6 @@ var RegistryImpl = class {
     const node2 = this.ensureNode(atom);
     atom.write(node2.writeContext, f(node2.value()));
   }
-  refresh = (atom) => {
-    if (SerializableTypeId in atom) atom = this.ensureNode(atom).atom;
-    if (atom.refresh !== void 0) {
-      atom.refresh(this.refresh);
-    } else {
-      this.invalidateAtom(atom);
-    }
-  };
   subscribe(atom, f, options2) {
     const node2 = this.ensureNode(atom);
     if (options2?.immediate) {
@@ -72498,12 +72745,6 @@ var RegistryImpl = class {
     }
     return new NodeImpl(this, atom);
   }
-  invalidateAtom = (atom) => {
-    const node2 = this.ensureNode(atom);
-    if (node2.skipInitialRun) node2.preserveInitialValueOnBuild = false;
-    node2.skipInitialRun = false;
-    node2.invalidate();
-  };
   scheduleAtomRemoval(atom) {
     this.dispatcher.scheduleTask(() => {
       const node2 = this.nodes.get(atomKey(atom));
@@ -72533,8 +72774,8 @@ var RegistryImpl = class {
       return;
     }
     let idleTTL = node2.atom.idleTTL ?? this.defaultIdleTTL;
-    if (this.#currentSweepTTL !== null) {
-      idleTTL -= this.#currentSweepTTL;
+    if (__privateGet(this, _currentSweepTTL) !== null) {
+      idleTTL -= __privateGet(this, _currentSweepTTL);
       if (idleTTL <= 0) {
         this.nodes.delete(atomKey(node2.atom));
         node2.remove();
@@ -72565,24 +72806,11 @@ var RegistryImpl = class {
       this.timeoutBuckets.delete(bucket);
     }
   }
-  #currentSweepTTL = null;
   sweepBucket(bucket) {
     const nodes = this.timeoutBuckets.get(bucket)[0];
     this.timeoutBuckets.delete(bucket);
     runAll(nodes, this.removeIdleNode);
   }
-  removeIdleNode = (node2) => {
-    this.nodeTimeoutBucket.delete(node2);
-    if (!node2.canBeRemoved) return;
-    this.nodes.delete(atomKey(node2.atom));
-    this.onNodeRemoved?.(node2);
-    this.#currentSweepTTL = node2.atom.idleTTL ?? this.defaultIdleTTL;
-    try {
-      node2.remove();
-    } finally {
-      this.#currentSweepTTL = null;
-    }
-  };
   reset() {
     this.timeoutBuckets.forEach(([, handle2]) => clearTimeout(handle2));
     this.timeoutBuckets.clear();
@@ -72594,15 +72822,12 @@ var RegistryImpl = class {
     }
     runAll(nodes, this.destroyNode);
   }
-  destroyNode = (node2) => {
-    node2.remove();
-    this.onNodeRemoved?.(node2);
-  };
   dispose() {
     this.disposed = true;
     this.reset();
   }
 };
+_currentSweepTTL = new WeakMap();
 var NodeFlags = {
   alive: 1,
   // 1 << 0
@@ -72619,29 +72844,30 @@ var NodeState = {
 };
 var NodeImpl = class {
   constructor(registry, atom) {
+    __publicField(this, "registry");
+    __publicField(this, "atom");
+    __publicField(this, "state", NodeState.uninitialized);
+    __publicField(this, "lifetime");
+    __publicField(this, "writeContext");
+    __publicField(this, "preserveInitialValueOnBuild", false);
+    __publicField(this, "skipInitialRun", false);
+    // the parents, and their lifetimes, of a build that kept the seed without
+    // reaching the effect, such as one waiting for a runtime
+    __publicField(this, "keptParents");
+    __publicField(this, "invalidatedDuringBuild", false);
+    __publicField(this, "failed", false);
+    // Every parent that holds this node as a child. A stale node keeps the
+    // parents of its last build, so they are not released and their next change
+    // still reaches it. A build drops the parents it did not read.
+    __publicField(this, "parents", /* @__PURE__ */ new Set());
+    __publicField(this, "children", /* @__PURE__ */ new Set());
+    __publicField(this, "listeners", /* @__PURE__ */ new Set());
+    __publicField(this, "observedChildren", 0);
+    __publicField(this, "_value");
     this.registry = registry;
     this.atom = atom;
     this.writeContext = new WriteContextImpl(registry, this);
   }
-  registry;
-  atom;
-  state = NodeState.uninitialized;
-  lifetime;
-  writeContext;
-  preserveInitialValueOnBuild = false;
-  skipInitialRun = false;
-  // the parents, and their lifetimes, of a build that kept the seed without
-  // reaching the effect, such as one waiting for a runtime
-  keptParents;
-  invalidatedDuringBuild = false;
-  failed = false;
-  // Every parent that holds this node as a child. A stale node keeps the
-  // parents of its last build, so they are not released and their next change
-  // still reaches it. A build drops the parents it did not read.
-  parents = /* @__PURE__ */ new Set();
-  children = /* @__PURE__ */ new Set();
-  listeners = /* @__PURE__ */ new Set();
-  observedChildren = 0;
   currentState() {
     switch (this.state) {
       case NodeState.uninitialized:
@@ -72678,7 +72904,6 @@ var NodeImpl = class {
       parent.childObserved(delta);
     }
   }
-  _value = void 0;
   value() {
     while ((this.state & NodeFlags.waitingForValue) !== 0) {
       this.build();
@@ -73084,11 +73309,11 @@ var makeLifetime = (node2) => {
 };
 var WriteContextImpl = class {
   constructor(registry, node2) {
+    __publicField(this, "registry");
+    __publicField(this, "node");
     this.registry = registry;
     this.node = node2;
   }
-  registry;
-  node;
   get(atom) {
     return this.registry.get(atom);
   }
@@ -96598,78 +96823,84 @@ function installFetchPrimitives() {
 function normalizeHeaderName(name) {
   return name.trim().toLowerCase();
 }
+var _store;
 var PolyfillHeaders = class {
-  #store = /* @__PURE__ */ new Map();
   constructor(init) {
+    __privateAdd(this, _store, /* @__PURE__ */ new Map());
     if (init !== void 0) {
       if (Array.isArray(init)) {
         for (const [name, value4] of init) {
-          this.#store.set(normalizeHeaderName(name), String(value4));
+          __privateGet(this, _store).set(normalizeHeaderName(name), String(value4));
         }
       } else {
         for (const [name, value4] of Object.entries(init)) {
-          this.#store.set(normalizeHeaderName(name), String(value4));
+          __privateGet(this, _store).set(normalizeHeaderName(name), String(value4));
         }
       }
     }
   }
   get(name) {
-    return this.#store.get(normalizeHeaderName(name)) ?? null;
+    return __privateGet(this, _store).get(normalizeHeaderName(name)) ?? null;
   }
   set(name, value4) {
-    this.#store.set(normalizeHeaderName(name), String(value4));
+    __privateGet(this, _store).set(normalizeHeaderName(name), String(value4));
   }
   has(name) {
-    return this.#store.has(normalizeHeaderName(name));
+    return __privateGet(this, _store).has(normalizeHeaderName(name));
   }
   delete(name) {
-    this.#store.delete(normalizeHeaderName(name));
+    __privateGet(this, _store).delete(normalizeHeaderName(name));
   }
   forEach(callback4) {
-    for (const [name, value4] of this.#store) callback4(value4, name);
+    for (const [name, value4] of __privateGet(this, _store)) callback4(value4, name);
   }
   entries() {
-    return this.#store.entries();
+    return __privateGet(this, _store).entries();
   }
   keys() {
-    return this.#store.keys();
+    return __privateGet(this, _store).keys();
   }
   values() {
-    return this.#store.values();
+    return __privateGet(this, _store).values();
   }
   [Symbol.iterator]() {
-    return this.#store.entries();
+    return __privateGet(this, _store).entries();
   }
 };
+_store = new WeakMap();
+var _entries;
 var PolyfillFormData = class {
-  #entries = [];
+  constructor() {
+    __privateAdd(this, _entries, []);
+  }
   append(name, value4) {
-    this.#entries.push([name, value4]);
+    __privateGet(this, _entries).push([name, value4]);
   }
   set(name, value4) {
-    const index3 = this.#entries.findIndex(([key5]) => key5 === name);
-    if (index3 === -1) this.#entries.push([name, value4]);
-    else this.#entries[index3] = [name, value4];
+    const index3 = __privateGet(this, _entries).findIndex(([key5]) => key5 === name);
+    if (index3 === -1) __privateGet(this, _entries).push([name, value4]);
+    else __privateGet(this, _entries)[index3] = [name, value4];
   }
   delete(name) {
-    this.#entries = this.#entries.filter(([key5]) => key5 !== name);
+    __privateSet(this, _entries, __privateGet(this, _entries).filter(([key5]) => key5 !== name));
   }
   get(name) {
-    return this.#entries.find(([key5]) => key5 === name)?.[1] ?? null;
+    return __privateGet(this, _entries).find(([key5]) => key5 === name)?.[1] ?? null;
   }
   has(name) {
-    return this.#entries.some(([key5]) => key5 === name);
+    return __privateGet(this, _entries).some(([key5]) => key5 === name);
   }
   forEach(callback4) {
-    for (const [name, value4] of this.#entries) callback4(value4, name);
+    for (const [name, value4] of __privateGet(this, _entries)) callback4(value4, name);
   }
 };
+_entries = new WeakMap();
 var PolyfillRequest = class {
-  method;
-  url;
-  headers;
-  body;
   constructor(input, init) {
+    __publicField(this, "method");
+    __publicField(this, "url");
+    __publicField(this, "headers");
+    __publicField(this, "body");
     const source = typeof input === "string" ? { url: input } : input;
     this.url = source.url;
     this.method = (init?.method ?? source.method ?? "GET").toUpperCase();
@@ -96677,30 +96908,32 @@ var PolyfillRequest = class {
     this.body = init?.body ?? source.body;
   }
 };
+var _body;
 var PolyfillResponse = class {
-  status;
-  ok;
-  headers;
-  url;
-  #body;
   constructor(body, init) {
-    this.#body = body ?? "";
+    __publicField(this, "status");
+    __publicField(this, "ok");
+    __publicField(this, "headers");
+    __publicField(this, "url");
+    __privateAdd(this, _body);
+    __privateSet(this, _body, body ?? "");
     this.status = init?.status ?? 200;
     this.ok = this.status >= 200 && this.status < 300;
     this.headers = toHeaders2(init?.headers);
     this.url = "";
   }
   async text() {
-    return this.#body;
+    return __privateGet(this, _body);
   }
   async json() {
-    return JSON.parse(this.#body);
+    return JSON.parse(__privateGet(this, _body));
   }
   async arrayBuffer() {
-    const encoded2 = new TextEncoder().encode(this.#body);
+    const encoded2 = new TextEncoder().encode(__privateGet(this, _body));
     return encoded2.buffer.slice(encoded2.byteOffset, encoded2.byteOffset + encoded2.byteLength);
   }
 };
+_body = new WeakMap();
 function toHeaders2(init) {
   if (init instanceof PolyfillHeaders) return init;
   if (init === void 0 || init === null) return new PolyfillHeaders();
@@ -98712,7 +98945,7 @@ function weierstrassPoints(opts) {
   const CURVE = validatePointOpts(opts);
   const { Fp } = CURVE;
   const Fn = Field(CURVE.n, CURVE.nBitLength);
-  const toBytes13 = CURVE.toBytes || ((_c, point3, _isCompressed) => {
+  const toBytes13 = CURVE.toBytes || ((_c2, point3, _isCompressed) => {
     const a = point3.toAffine();
     return concatBytes2(Uint8Array.from([4]), Fp.toBytes(a.x), Fp.toBytes(a.y));
   });
@@ -99137,7 +99370,7 @@ function weierstrass(curveDef) {
   }
   const { ProjectivePoint: Point, normPrivateKeyToScalar, weierstrassEquation, isWithinCurveOrder } = weierstrassPoints({
     ...CURVE,
-    toBytes(_c, point3, isCompressed) {
+    toBytes(_c2, point3, isCompressed) {
       const a = point3.toAffine();
       const x = Fp.toBytes(a.x);
       const cat = concatBytes2;
@@ -99783,40 +100016,42 @@ var OPEN = 1;
 var CLOSING = 2;
 var CLOSED = 3;
 var DEFAULT_SEND_TIMEOUT_MS = 15e3;
+var _native, _sendTimeoutMs, _listeners, _subscriptions, _outbox, _pendingMessages, _draining, _localCloseCode, _failed, _deferClose, _deferredClosePending, _OhosWebSocketConnection_instances, sendWithTimeout_fn, drain_fn, handleOpen_fn, handleMessage_fn, handleError_fn, handleClose_fn, dispatch_fn;
 var OhosWebSocketConnection = class {
-  readyState = CONNECTING;
-  #native;
-  #sendTimeoutMs;
-  #listeners = /* @__PURE__ */ new Map();
-  #subscriptions = [];
-  #outbox = [];
-  #pendingMessages = [];
-  #draining = false;
-  #localCloseCode;
-  #failed = false;
-  #deferClose = false;
-  #deferredClosePending = false;
   constructor(native, options2) {
-    this.#native = native;
-    this.#sendTimeoutMs = options2?.sendTimeoutMs ?? DEFAULT_SEND_TIMEOUT_MS;
-    this.#subscriptions.push(
-      native.addOnOpenedListener(() => this.#handleOpen()),
-      native.addOnMessageReceivedListener((data) => this.#handleMessage(data)),
-      native.addOnErrorListener((message) => this.#handleError(new Error(message))),
-      native.addOnClosedListener((code3) => this.#handleClose(code3))
+    __privateAdd(this, _OhosWebSocketConnection_instances);
+    __publicField(this, "readyState", CONNECTING);
+    __privateAdd(this, _native);
+    __privateAdd(this, _sendTimeoutMs);
+    __privateAdd(this, _listeners, /* @__PURE__ */ new Map());
+    __privateAdd(this, _subscriptions, []);
+    __privateAdd(this, _outbox, []);
+    __privateAdd(this, _pendingMessages, []);
+    __privateAdd(this, _draining, false);
+    __privateAdd(this, _localCloseCode);
+    __privateAdd(this, _failed, false);
+    __privateAdd(this, _deferClose, false);
+    __privateAdd(this, _deferredClosePending, false);
+    __privateSet(this, _native, native);
+    __privateSet(this, _sendTimeoutMs, options2?.sendTimeoutMs ?? DEFAULT_SEND_TIMEOUT_MS);
+    __privateGet(this, _subscriptions).push(
+      native.addOnOpenedListener(() => __privateMethod(this, _OhosWebSocketConnection_instances, handleOpen_fn).call(this)),
+      native.addOnMessageReceivedListener((data) => __privateMethod(this, _OhosWebSocketConnection_instances, handleMessage_fn).call(this, data)),
+      native.addOnErrorListener((message) => __privateMethod(this, _OhosWebSocketConnection_instances, handleError_fn).call(this, new Error(message))),
+      native.addOnClosedListener((code3) => __privateMethod(this, _OhosWebSocketConnection_instances, handleClose_fn).call(this, code3))
     );
   }
   addEventListener(type, listener, options2) {
-    const entries3 = this.#listeners.get(type) ?? [];
+    const entries3 = __privateGet(this, _listeners).get(type) ?? [];
     if (!entries3.some((entry2) => entry2.listener === listener)) {
       entries3.push({ listener, once: options2?.once === true });
     }
-    this.#listeners.set(type, entries3);
+    __privateGet(this, _listeners).set(type, entries3);
   }
   removeEventListener(type, listener) {
-    const entries3 = this.#listeners.get(type);
+    const entries3 = __privateGet(this, _listeners).get(type);
     if (entries3 === void 0) return;
-    this.#listeners.set(
+    __privateGet(this, _listeners).set(
       type,
       entries3.filter((entry2) => entry2.listener !== listener)
     );
@@ -99826,121 +100061,133 @@ var OhosWebSocketConnection = class {
       throw new Error("InvalidStateError: WebSocket is still connecting");
     }
     if (this.readyState !== OPEN) return;
-    this.#outbox.push(data);
-    if (!this.#draining) void this.#drain();
+    __privateGet(this, _outbox).push(data);
+    if (!__privateGet(this, _draining)) void __privateMethod(this, _OhosWebSocketConnection_instances, drain_fn).call(this);
   }
   close(code3 = 1e3, reason = "") {
     if (this.readyState >= CLOSING) return;
     this.readyState = CLOSING;
-    this.#localCloseCode = code3;
-    this.#outbox.length = 0;
+    __privateSet(this, _localCloseCode, code3);
+    __privateGet(this, _outbox).length = 0;
     try {
-      this.#native.close(code3, reason);
+      __privateGet(this, _native).close(code3, reason);
     } catch {
-      this.#handleClose(code3);
+      __privateMethod(this, _OhosWebSocketConnection_instances, handleClose_fn).call(this, code3);
     }
   }
-  #sendWithTimeout(payload) {
-    if (this.#sendTimeoutMs <= 0 || !Number.isFinite(this.#sendTimeoutMs)) {
-      return this.#native.send(payload);
-    }
-    return new Promise((resolve3, reject) => {
-      let settled = false;
-      const timer = setTimeout(() => {
+};
+_native = new WeakMap();
+_sendTimeoutMs = new WeakMap();
+_listeners = new WeakMap();
+_subscriptions = new WeakMap();
+_outbox = new WeakMap();
+_pendingMessages = new WeakMap();
+_draining = new WeakMap();
+_localCloseCode = new WeakMap();
+_failed = new WeakMap();
+_deferClose = new WeakMap();
+_deferredClosePending = new WeakMap();
+_OhosWebSocketConnection_instances = new WeakSet();
+sendWithTimeout_fn = function(payload) {
+  if (__privateGet(this, _sendTimeoutMs) <= 0 || !Number.isFinite(__privateGet(this, _sendTimeoutMs))) {
+    return __privateGet(this, _native).send(payload);
+  }
+  return new Promise((resolve3, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`WebSocket send timed out after ${__privateGet(this, _sendTimeoutMs)}ms`));
+    }, __privateGet(this, _sendTimeoutMs));
+    __privateGet(this, _native).send(payload).then(
+      () => {
         if (settled) return;
         settled = true;
-        reject(new Error(`WebSocket send timed out after ${this.#sendTimeoutMs}ms`));
-      }, this.#sendTimeoutMs);
-      this.#native.send(payload).then(
-        () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          resolve3();
-        },
-        (cause2) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          reject(cause2 instanceof Error ? cause2 : new Error(String(cause2)));
-        }
-      );
-    });
-  }
-  async #drain() {
-    this.#draining = true;
-    try {
-      while (this.#outbox.length > 0 && this.readyState === OPEN) {
-        const next2 = this.#outbox.shift();
-        try {
-          await this.#sendWithTimeout(next2);
-        } catch (cause2) {
-          if (this.readyState >= CLOSING) return;
-          const error2 = cause2 instanceof Error ? cause2 : new Error(String(cause2));
-          this.#deferClose = true;
-          this.close(1006);
-          this.#deferClose = false;
-          this.#handleError(error2);
-          if (this.#deferredClosePending) {
-            this.#deferredClosePending = false;
-            this.#handleClose(this.#localCloseCode ?? 1006);
-          }
-          return;
-        }
+        clearTimeout(timer);
+        resolve3();
+      },
+      (cause2) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(cause2 instanceof Error ? cause2 : new Error(String(cause2)));
       }
-    } finally {
-      this.#draining = false;
-    }
-  }
-  #handleOpen() {
-    if (this.readyState !== CONNECTING) return;
-    this.readyState = OPEN;
-    this.#dispatch("open", { type: "open" });
-    if (this.#pendingMessages.length > 0 && this.readyState === OPEN) {
-      const queued = this.#pendingMessages.splice(0);
-      for (const data of queued) {
-        if (this.readyState !== OPEN) break;
-        this.#dispatch("message", { type: "message", data });
+    );
+  });
+};
+drain_fn = async function() {
+  __privateSet(this, _draining, true);
+  try {
+    while (__privateGet(this, _outbox).length > 0 && this.readyState === OPEN) {
+      const next2 = __privateGet(this, _outbox).shift();
+      try {
+        await __privateMethod(this, _OhosWebSocketConnection_instances, sendWithTimeout_fn).call(this, next2);
+      } catch (cause2) {
+        if (this.readyState >= CLOSING) return;
+        const error2 = cause2 instanceof Error ? cause2 : new Error(String(cause2));
+        __privateSet(this, _deferClose, true);
+        this.close(1006);
+        __privateSet(this, _deferClose, false);
+        __privateMethod(this, _OhosWebSocketConnection_instances, handleError_fn).call(this, error2);
+        if (__privateGet(this, _deferredClosePending)) {
+          __privateSet(this, _deferredClosePending, false);
+          __privateMethod(this, _OhosWebSocketConnection_instances, handleClose_fn).call(this, __privateGet(this, _localCloseCode) ?? 1006);
+        }
+        return;
       }
     }
+  } finally {
+    __privateSet(this, _draining, false);
   }
-  #handleMessage(data) {
-    if (this.readyState === CONNECTING) {
-      this.#pendingMessages.push(data);
-      return;
+};
+handleOpen_fn = function() {
+  if (this.readyState !== CONNECTING) return;
+  this.readyState = OPEN;
+  __privateMethod(this, _OhosWebSocketConnection_instances, dispatch_fn).call(this, "open", { type: "open" });
+  if (__privateGet(this, _pendingMessages).length > 0 && this.readyState === OPEN) {
+    const queued = __privateGet(this, _pendingMessages).splice(0);
+    for (const data of queued) {
+      if (this.readyState !== OPEN) break;
+      __privateMethod(this, _OhosWebSocketConnection_instances, dispatch_fn).call(this, "message", { type: "message", data });
     }
-    if (this.readyState !== OPEN) return;
-    this.#dispatch("message", { type: "message", data });
   }
-  #handleError(error2) {
-    if (this.readyState === CLOSED || this.#failed) return;
-    this.#failed = true;
-    this.#dispatch("error", { type: "error", message: error2.message });
+};
+handleMessage_fn = function(data) {
+  if (this.readyState === CONNECTING) {
+    __privateGet(this, _pendingMessages).push(data);
+    return;
   }
-  #handleClose(nativeCode) {
-    if (this.readyState === CLOSED) return;
-    if (this.#deferClose) {
-      this.#deferredClosePending = true;
-      return;
-    }
-    this.readyState = CLOSED;
-    for (const subscription of this.#subscriptions) subscription.remove();
-    const code3 = this.#localCloseCode ?? nativeCode ?? (this.#failed ? 1006 : 1005);
-    this.#dispatch("close", { type: "close", code: code3, reason: "", wasClean: !this.#failed });
+  if (this.readyState !== OPEN) return;
+  __privateMethod(this, _OhosWebSocketConnection_instances, dispatch_fn).call(this, "message", { type: "message", data });
+};
+handleError_fn = function(error2) {
+  if (this.readyState === CLOSED || __privateGet(this, _failed)) return;
+  __privateSet(this, _failed, true);
+  __privateMethod(this, _OhosWebSocketConnection_instances, dispatch_fn).call(this, "error", { type: "error", message: error2.message });
+};
+handleClose_fn = function(nativeCode) {
+  if (this.readyState === CLOSED) return;
+  if (__privateGet(this, _deferClose)) {
+    __privateSet(this, _deferredClosePending, true);
+    return;
   }
-  #dispatch(type, event) {
-    const entries3 = this.#listeners.get(type);
-    if (entries3 === void 0 || entries3.length === 0) return;
-    if (entries3.some((entry2) => entry2.once)) {
-      this.#listeners.set(
-        type,
-        entries3.filter((entry2) => !entry2.once)
-      );
-    }
-    const count = entries3.length;
-    for (let index3 = 0; index3 < count; index3 += 1) {
-      entries3[index3].listener(event);
-    }
+  this.readyState = CLOSED;
+  for (const subscription of __privateGet(this, _subscriptions)) subscription.remove();
+  const code3 = __privateGet(this, _localCloseCode) ?? nativeCode ?? (__privateGet(this, _failed) ? 1006 : 1005);
+  __privateMethod(this, _OhosWebSocketConnection_instances, dispatch_fn).call(this, "close", { type: "close", code: code3, reason: "", wasClean: !__privateGet(this, _failed) });
+};
+dispatch_fn = function(type, event) {
+  const entries3 = __privateGet(this, _listeners).get(type);
+  if (entries3 === void 0 || entries3.length === 0) return;
+  if (entries3.some((entry2) => entry2.once)) {
+    __privateGet(this, _listeners).set(
+      type,
+      entries3.filter((entry2) => !entry2.once)
+    );
+  }
+  const count = entries3.length;
+  for (let index3 = 0; index3 < count; index3 += 1) {
+    entries3[index3].listener(event);
   }
 };
 function extractHeaders(options2) {
@@ -100020,10 +100267,10 @@ function projectShellState(environmentId, state2) {
   };
 }
 var T3Runtime = class _T3Runtime {
-  managed;
-  shellStates = /* @__PURE__ */ new Map();
-  disposed = false;
   constructor(managed) {
+    __publicField(this, "managed");
+    __publicField(this, "shellStates", /* @__PURE__ */ new Map());
+    __publicField(this, "disposed", false);
     this.managed = managed;
   }
   static create(host2) {

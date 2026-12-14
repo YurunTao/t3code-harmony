@@ -21,12 +21,12 @@ export class T3RuntimeClient {
     return T3RuntimeClient.instance;
   }
 
-  /** Create the runtime against `cacheDir` (the ability's el2 cache root). Idempotent. */
-  start(cacheDir: string): void {
+  /** Create the runtime against `cacheDir` and `filesDir` (the ability's el2 sandbox). Idempotent. */
+  start(cacheDir: string, filesDir?: string): void {
     if (this.runtime !== undefined) {
       return;
     }
-    this.runtime = T3Runtime.create(new HarmonyNativeHost(cacheDir));
+    this.runtime = T3Runtime.create(new HarmonyNativeHost(cacheDir, filesDir));
   }
 
   /**

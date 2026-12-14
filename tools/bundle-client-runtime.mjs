@@ -70,7 +70,9 @@ const result = await build({
   outfile: path.join(outDir, "t3runtime.js"),
   bundle: true,
   format: "esm",
-  target: "es2022",
+  // ES2021 lowers ES2022 class fields (e.g. bare `get;` / `set;` fields and `#private` fields)
+  // that HarmonyOS es2abc misparses as getter/setter syntax.
+  target: "es2021",
   platform: "neutral",
   // Resolve bare specifiers (effect, gt-i18n, @noble/*, @t3tools/*) from tools/node_modules even when
   // the importing file lives outside this tree (the t3code-check checkout reached via junctions).

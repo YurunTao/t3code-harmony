@@ -10,8 +10,9 @@ tools/node_modules/
 commons/t3runtime/src/main/js/*.js.map
 
 # HarmonyOS / DevEco
-/node_modules/
-/oh_modules/
+**/node_modules/
+**/oh_modules/
+**/BuildProfile.ets
 /.hvigor/
 /.clangd
 /.clang-format
