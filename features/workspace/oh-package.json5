@@ -1,0 +1,13 @@
+{
+  "name": "workspace",
+  "version": "1.0.0",
+  "description": "T3 Code workspace features: diff review, Git, file browser, terminal, preview.",
+  "main": "Index.ets",
+  "author": "T3 Code Harmony",
+  "license": "MIT",
+  "dependencies": {
+    "t3runtime": "file:../../commons/t3runtime",
+    "uikit": "file:../../commons/uikit"
+  },
+  "devDependencies": {}
+}

@@ -47,6 +47,10 @@
     {
       "name": "chats",
       "srcPath": "./features/chats"
+    },
+    {
+      "name": "workspace",
+      "srcPath": "./features/workspace"
     }
   ]
 }

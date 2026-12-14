@@ -1,0 +1,7 @@
+{
+  "module": {
+    "name": "workspace",
+    "type": "har",
+    "deviceTypes": ["phone", "tablet", "2in1"]
+  }
+}
