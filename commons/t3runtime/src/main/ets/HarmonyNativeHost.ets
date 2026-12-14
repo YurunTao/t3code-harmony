@@ -260,7 +260,16 @@ export class HarmonyNativeHost implements NativeHost {
 
   // ---- HTTP ----
 
-  async request(request: NativeHttpRequest): Promise<NativeHttpResponse> {
+  private isRetryableSocketError(code: number | undefined): boolean {
+    // 2300052 = CURLE_GOT_NOTHING, 2300055 = CURLE_SEND_ERROR (stale pooled EPIPE),
+    // 2300056 = CURLE_RECV_ERROR (peer closed keep-alive socket).
+    return code === 2300052 || code === 2300055 || code === 2300056;
+  }
+
+  private async executeHttpOnce(
+    request: NativeHttpRequest,
+    forceFreshConnection: boolean,
+  ): Promise<NativeHttpResponse> {
     const httpRequest = http.createHttp();
     try {
       const method = this.toHttpMethod(request.method);
@@ -269,9 +278,13 @@ export class HarmonyNativeHost implements NativeHost {
         const pair = request.headers[i];
         header[pair[0]] = pair[1];
       }
+      if (forceFreshConnection) {
+        header["Connection"] = "close";
+      }
       const options: http.HttpRequestOptions = {
         method,
         header,
+        usingCache: false,
         connectTimeout: 15000,
         readTimeout: 30000,
       };
@@ -324,12 +337,41 @@ export class HarmonyNativeHost implements NativeHost {
         headers,
         bodyText: body !== undefined && body !== null ? JSON.stringify(body) : "",
       };
-    } catch (error) {
-      const biz = error as BusinessError;
-      this.log("error", `HTTP ${request.method} ${request.url} failed (${biz?.code ?? "?"}): ${biz?.message ?? String(error)}`);
-      throw new Error(`HTTP ${request.method} ${request.url} failed (${biz?.code ?? "?"}): ${biz?.message ?? String(error)}`);
     } finally {
       httpRequest.destroy();
+    }
+  }
+
+  async request(request: NativeHttpRequest): Promise<NativeHttpResponse> {
+    try {
+      return await this.executeHttpOnce(request, false);
+    } catch (firstError) {
+      const firstBiz = firstError as BusinessError;
+      if (this.isRetryableSocketError(firstBiz?.code)) {
+        this.log(
+          "warn",
+          `HTTP ${request.method} ${request.url} hit stale socket (${firstBiz?.code}), retrying on fresh connection`,
+        );
+        try {
+          return await this.executeHttpOnce(request, true);
+        } catch (retryError) {
+          const retryBiz = retryError as BusinessError;
+          this.log(
+            "error",
+            `HTTP ${request.method} ${request.url} failed (${retryBiz?.code ?? "?"}): ${retryBiz?.message ?? String(retryError)}`,
+          );
+          throw new Error(
+            `HTTP ${request.method} ${request.url} failed (${retryBiz?.code ?? "?"}): ${retryBiz?.message ?? String(retryError)}`,
+          );
+        }
+      }
+      this.log(
+        "error",
+        `HTTP ${request.method} ${request.url} failed (${firstBiz?.code ?? "?"}): ${firstBiz?.message ?? String(firstError)}`,
+      );
+      throw new Error(
+        `HTTP ${request.method} ${request.url} failed (${firstBiz?.code ?? "?"}): ${firstBiz?.message ?? String(firstError)}`,
+      );
     }
   }
 

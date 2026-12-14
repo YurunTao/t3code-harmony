@@ -511,7 +511,7 @@ export struct SettingsHub {
                 }
               },
               (bucket: SettingsGroupBucket) =>
-                `${bucket.groupKey}-${bucket.groupTitle}-${bucket.items.length}-${this.searchQuery}-${this.activePage}-${this.environments.length}-${themeStore.themeId}-${preferencesStore.language}-${activeLanguage()}`,
+                `${bucket.groupKey}-${bucket.groupTitle}-${bucket.items.length}-${this.searchQuery}-${activeLanguage()}`,
             )
           }
         }

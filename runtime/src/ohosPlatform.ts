@@ -8,7 +8,12 @@
  *  3. What can this client do (T3 Connect Clerk CloudSession, presentation metadata)?  → server & relay gating.
  */
 
-import { ConnectionBlockedError, Connectivity, Wakeups } from "@t3tools/client-runtime/connection";
+import {
+  ConnectionBlockedError,
+  ConnectionTransientError,
+  Connectivity,
+  Wakeups,
+} from "@t3tools/client-runtime/connection";
 import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -152,19 +157,31 @@ const unsupported = (feature: string) =>
     detail: `${feature} environments are only available in the desktop app.`,
   });
 
+// Authorization compares CloudSession identities by reference (`===`), so keep a stable object per userId.
+let cachedCloudIdentity: { readonly accountId: string } | null = null;
+
+function stableCloudIdentity(): Option.Option<{ readonly accountId: string }> {
+  const account = ohosClerk.getAccount();
+  if (account === null) {
+    cachedCloudIdentity = null;
+    return Option.none();
+  }
+  if (cachedCloudIdentity === null || cachedCloudIdentity.accountId !== account.userId) {
+    cachedCloudIdentity = { accountId: account.userId };
+  }
+  return Option.some(cachedCloudIdentity);
+}
+
 const layerCapabilities = Layer.succeedContext(
   Context.make(
     ClientCapabilities.CloudSession,
     ClientCapabilities.CloudSession.of({
-      identity: Effect.sync(() => {
-        const account = ohosClerk.getAccount();
-        return account !== null ? Option.some({ accountId: account.userId }) : Option.none();
-      }),
+      identity: Effect.sync(() => stableCloudIdentity()),
       clerkToken: Effect.tryPromise({
         try: () => ohosClerk.getToken(CLERK_RELAY_JWT_TEMPLATE),
         catch: (cause) =>
-          new ConnectionBlockedError({
-            reason: "authentication",
+          new ConnectionTransientError({
+            reason: "network",
             detail: cause instanceof Error ? cause.message : "Could not read T3 Connect session token.",
           }),
       }).pipe(

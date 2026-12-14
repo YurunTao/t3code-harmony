@@ -10,6 +10,7 @@
 import {
   CloudStore,
   themeStore,
+  tr,
   type CloudEnvironmentView,
   type CloudHostRequestView,
   type EmailSignInChallengeView,
@@ -297,7 +298,7 @@ export struct T3ConnectScreen {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
-          Button("Sign out")
+          Button(tr("Sign out", "退出登录"))
             .fontSize(12)
             .height(32)
             .borderRadius(10)
@@ -377,12 +378,17 @@ export struct T3ConnectScreen {
         // Cloud Environments discovery card
         Column({ space: 10 }) {
           Row({ space: 8 }) {
-            Text(`T3 CONNECT SERVERS (${this.cloudStore.cloudEnvironments.length})`)
+            Text(
+              tr(
+                `T3 CONNECT SERVERS (${this.cloudStore.cloudEnvironments.length})`,
+                `T3 CONNECT 云端主机 (${this.cloudStore.cloudEnvironments.length})`,
+              ),
+            )
               .fontSize(11)
               .fontWeight(FontWeight.Bold)
               .fontColor(themeStore.p.muted)
               .layoutWeight(1)
-            Button(this.cloudStore.busy ? "…" : "Refresh")
+            Button(this.cloudStore.busy ? "…" : tr("Refresh", "刷新"))
               .fontSize(12)
               .height(28)
               .borderRadius(10)
@@ -440,15 +446,19 @@ export struct T3ConnectScreen {
                 .layoutWeight(1)
 
                 if (env.connected) {
-                  Text("Added")
+                  Button(tr("Open", "已添加"))
                     .fontSize(12)
                     .fontWeight(FontWeight.Medium)
+                    .height(30)
                     .fontColor(themeStore.p.online)
-                    .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+                    .padding({ left: 10, right: 10, top: 0, bottom: 0 })
                     .borderRadius(8)
                     .backgroundColor(`${themeStore.p.online}20`)
+                    .onClick(() => {
+                      this.onConnected();
+                    })
                 } else {
-                  Button("Connect")
+                  Button(tr("Connect", "连接"))
                     .fontSize(12)
                     .height(30)
                     .borderRadius(10)
