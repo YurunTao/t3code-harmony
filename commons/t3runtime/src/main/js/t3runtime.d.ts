@@ -207,6 +207,7 @@ export type ThreadItemKind =
   | "tool_group"
   | "tool"
   | "plan"
+  | "question_answer"
   | "divider"
   | "system"
   | "unknown";
@@ -278,6 +279,8 @@ export interface PendingApprovalOptionView {
 export interface PendingQuestionOptionView {
   readonly label: string;
   readonly description: string;
+  readonly value: string;
+  readonly preview: string;
 }
 
 export interface PendingUserQuestionView {
@@ -285,6 +288,10 @@ export interface PendingUserQuestionView {
   readonly header: string;
   readonly question: string;
   readonly multiSelect: boolean;
+  readonly minSelections: number;
+  readonly allowCustomAnswer: boolean;
+  readonly initialAnswer: string;
+  readonly required: boolean;
   readonly options: PendingQuestionOptionView[];
 }
 
@@ -294,6 +301,9 @@ export interface PendingRuntimeRequestView {
   readonly title: string;
   readonly detail: string;
   readonly reason: string;
+  readonly canRespond: boolean;
+  readonly dismissible: boolean;
+  readonly responseCapability: string;
   readonly options: PendingApprovalOptionView[];
   readonly questions: PendingUserQuestionView[];
 }
@@ -738,6 +748,10 @@ export declare class T3Runtime {
   visitThread(environmentId: string, threadId: string): Promise<void>;
   respondToApproval(environmentId: string, input: ApprovalInput): Promise<void>;
   respondToUserInput(environmentId: string, input: UserInputResponse): Promise<void>;
+  dismissUserInput(
+    environmentId: string,
+    input: { threadId: string; requestId: string },
+  ): Promise<void>;
   deleteThread(environmentId: string, threadId: string): Promise<void>;
   pinThread(environmentId: string, threadId: string, pinned: boolean): Promise<void>;
   archiveThread(environmentId: string, threadId: string): Promise<void>;

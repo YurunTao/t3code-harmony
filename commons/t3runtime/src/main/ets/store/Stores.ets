@@ -529,6 +529,7 @@ export class ThreadStore {
   @Trace activeRunId: string = "";
   @Trace activeToolLabel: string = "";
   @Trace pendingRequests: PendingRuntimeRequestView[] = [];
+  @Trace respondingRequestId: string = "";
   @Trace queuedRuns: QueuedRunView[] = [];
   @Trace queueHeld: boolean = false;
   @Trace canSendQueuedNow: boolean = false;
@@ -566,6 +567,18 @@ export class ThreadStore {
       this.activeRunId = next.activeRunId;
       this.activeToolLabel = next.activeToolLabel;
       this.pendingRequests = next.pendingRequests.slice();
+      if (this.respondingRequestId.length > 0) {
+        let stillPending = false;
+        for (let i = 0; i < this.pendingRequests.length; i++) {
+          if (this.pendingRequests[i].requestId === this.respondingRequestId) {
+            stillPending = true;
+            break;
+          }
+        }
+        if (!stillPending) {
+          this.respondingRequestId = "";
+        }
+      }
       this.queuedRuns = next.queuedRuns !== undefined ? next.queuedRuns.slice() : [];
       this.queueHeld = next.queueHeld === true;
       this.canSendQueuedNow = next.canSendQueuedNow === true;
@@ -750,10 +763,11 @@ export class ThreadStore {
 
   respondApproval(requestId: string, decision: string, feedback?: string): void {
     const runtime = this.runtime;
-    if (runtime === null || requestId.length === 0) {
+    if (runtime === null || requestId.length === 0 || this.respondingRequestId === requestId) {
       return;
     }
     this.error = null;
+    this.respondingRequestId = requestId;
     runtime
       .respondToApproval(this.environmentId, {
         threadId: this.threadId,
@@ -763,15 +777,21 @@ export class ThreadStore {
       })
       .catch((error: Error) => {
         this.error = error instanceof Error ? error.message : String(error);
+      })
+      .finally(() => {
+        if (this.respondingRequestId === requestId) {
+          this.respondingRequestId = "";
+        }
       });
   }
 
   respondUserInput(requestId: string, answers: Object): void {
     const runtime = this.runtime;
-    if (runtime === null || requestId.length === 0) {
+    if (runtime === null || requestId.length === 0 || this.respondingRequestId === requestId) {
       return;
     }
     this.error = null;
+    this.respondingRequestId = requestId;
     runtime
       .respondToUserInput(this.environmentId, {
         threadId: this.threadId,
@@ -780,6 +800,33 @@ export class ThreadStore {
       })
       .catch((error: Error) => {
         this.error = error instanceof Error ? error.message : String(error);
+      })
+      .finally(() => {
+        if (this.respondingRequestId === requestId) {
+          this.respondingRequestId = "";
+        }
+      });
+  }
+
+  dismissUserInput(requestId: string): void {
+    const runtime = this.runtime;
+    if (runtime === null || requestId.length === 0 || this.respondingRequestId === requestId) {
+      return;
+    }
+    this.error = null;
+    this.respondingRequestId = requestId;
+    runtime
+      .dismissUserInput(this.environmentId, {
+        threadId: this.threadId,
+        requestId,
+      })
+      .catch((error: Error) => {
+        this.error = error instanceof Error ? error.message : String(error);
+      })
+      .finally(() => {
+        if (this.respondingRequestId === requestId) {
+          this.respondingRequestId = "";
+        }
       });
   }
 
@@ -803,6 +850,7 @@ export class ThreadStore {
     this.activeRunId = "";
     this.activeToolLabel = "";
     this.pendingRequests = [];
+    this.respondingRequestId = "";
     this.queuedRuns = [];
     this.queueHeld = false;
     this.canSendQueuedNow = false;

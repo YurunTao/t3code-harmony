@@ -4,6 +4,7 @@
  */
 
 export { T3Runtime } from "./runtime.ts";
+export { projectThreadView } from "./projectors.ts";
 export type {
   ArchivedThreadView,
   AssetImageRequest,

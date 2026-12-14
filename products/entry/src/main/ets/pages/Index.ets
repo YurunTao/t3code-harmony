@@ -27,16 +27,19 @@ import {
   type ModelSelectionInput,
   type NavTabId,
   type PairingInput,
+  type PendingRuntimeRequestView,
   type ProjectRow,
   type ProviderInfoView,
   type QueuedRunView,
   type ThreadRow,
 } from "t3runtime";
 import {
+  ApprovalCard,
   Composer,
   ImageLightbox,
   ModelPickerSheet,
   NewChatSheet,
+  PendingUserInputCard,
   QueuedMessagesBar,
   SessionList,
   ThreadTimeline,
@@ -1016,6 +1019,44 @@ struct Index {
             this.lightboxCaption = caption;
           },
         })
+
+        if (this.threadStore.pendingRequests.length > 0) {
+          Column({ space: 8 }) {
+            ForEach(this.threadStore.pendingRequests, (req: PendingRuntimeRequestView) => {
+              if (req.kind === "user_input") {
+                PendingUserInputCard({
+                  request: req,
+                  busy: this.threadStore.respondingRequestId === req.requestId,
+                  maxCardHeight: breakpointStore.isCompact ? 380 : 480,
+                  onSubmit: (requestId: string, answers: Object) => {
+                    this.threadStore.respondUserInput(requestId, answers);
+                  },
+                  onDismiss: (requestId: string) => {
+                    this.threadStore.dismissUserInput(requestId);
+                  },
+                })
+              } else {
+                ApprovalCard({
+                  request: req,
+                  busy: this.threadStore.respondingRequestId === req.requestId,
+                  onRespond: (requestId: string, decision: string) => {
+                    this.threadStore.respondApproval(requestId, decision);
+                  },
+                })
+              }
+            }, (req: PendingRuntimeRequestView) => `${req.requestId}-${req.questions.length}-${req.options.length}-${req.canRespond ? 1 : 0}`)
+          }
+          .width("100%")
+          .constraintSize({
+            maxWidth:
+              preferencesStore.chatWidth === "full"
+                ? 2400
+                : preferencesStore.chatWidth === "wide"
+                  ? 980
+                  : 760,
+          })
+          .padding({ left: 12, right: 12, top: 6, bottom: 4 })
+        }
 
         QueuedMessagesBar({
           queuedRuns: this.threadStore.queuedRuns,

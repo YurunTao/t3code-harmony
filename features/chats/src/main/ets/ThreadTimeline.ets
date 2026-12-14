@@ -25,7 +25,6 @@ import {
   type ToolCallVisibilityPref,
 } from "t3runtime";
 import { MarkdownView } from "./MarkdownView.ets";
-import { ApprovalCard } from "./ApprovalCard.ets";
 import { RemoteImageCard } from "./RemoteImageCard.ets";
 
 function toolIconGlyph(icon: ToolCategoryIcon): string {
@@ -280,7 +279,13 @@ export struct ThreadTimeline {
     for (let i = 0; i < this.items.length; i++) {
       const item = this.items[i];
       if (mode === "zen") {
-        if (item.kind === "user" || item.kind === "assistant" || item.kind === "plan" || item.awaitingInput) {
+        if (
+          item.kind === "user" ||
+          item.kind === "assistant" ||
+          item.kind === "plan" ||
+          item.kind === "question_answer" ||
+          item.awaitingInput
+        ) {
           out.push(item);
         }
       } else if (mode === "hideAll") {
@@ -683,6 +688,58 @@ export struct ThreadTimeline {
                   .borderRadius(18)
                   .backgroundColor(themeStore.p.groupedCard)
                   .border({ width: 1, color: themeStore.p.border })
+                } else if (item.kind === "question_answer") {
+                  // ---- Resolved Ask-Question / User-Input History Row ----
+                  Column({ space: 6 }) {
+                    Row({ space: 8 }) {
+                      Text("?")
+                        .fontSize(11)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(themeStore.p.primaryForeground)
+                        .textAlign(TextAlign.Center)
+                        .width(18)
+                        .height(18)
+                        .borderRadius(9)
+                        .backgroundColor(themeStore.p.input)
+
+                      Text(
+                        item.subtitle.length > 0
+                          ? `${tr("Answered", "已回答")} · ${item.subtitle}`
+                          : tr("Answered question", "已回答问题"),
+                      )
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(themeStore.p.foreground)
+                        .maxLines(this.isExpanded(item.id) ? 4 : 1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+
+                      Text(this.isExpanded(item.id) ? "▾" : "▸")
+                        .fontSize(12)
+                        .fontColor(themeStore.p.tertiary)
+                    }
+                    .width("100%")
+                    .alignItems(VerticalAlign.Center)
+                    .onClick(() => {
+                      this.toggleExpanded(item.id);
+                    })
+
+                    if (this.isExpanded(item.id) && item.text.length > 0) {
+                      Text(item.text)
+                        .fontSize(13)
+                        .lineHeight(19)
+                        .fontColor(themeStore.p.secondary)
+                        .width("100%")
+                        .padding({ top: 4 })
+                        .copyOption(CopyOptions.LocalDevice)
+                    }
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .width("100%")
+                  .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                  .borderRadius(14)
+                  .backgroundColor(themeStore.p.groupedCard)
+                  .border({ width: 1, color: themeStore.p.borderSubtle })
                 } else if (item.kind === "divider") {
                   // ---- Context / model-switch divider pill ----
                   Row({ space: 8 }) {
@@ -723,20 +780,6 @@ export struct ThreadTimeline {
                 }
               }
             }, (item: ThreadTimelineItem) => `${item.id}-${item.text.length}-${item.toolCalls.length}-${item.attachmentItems.length}-${item.streaming ? 1 : 0}-${item.toolStatus}`)
-
-            ForEach(this.pendingRequests, (req: PendingRuntimeRequestView) => {
-              ListItem() {
-                ApprovalCard({
-                  request: req,
-                  onRespond: (requestId: string, decision: string) => {
-                    this.onRespondApproval(requestId, decision);
-                  },
-                  onSubmitUserInput: (requestId: string, answers: Object) => {
-                    this.onSubmitUserInput(requestId, answers);
-                  },
-                })
-              }
-            }, (req: PendingRuntimeRequestView) => req.requestId)
           }
           .cachedCount(4)
           .width("100%")
@@ -748,7 +791,7 @@ export struct ThreadTimeline {
             this.atBottom = true;
           })
           .onScrollIndex((_start: number, end: number) => {
-            const total = this.items.length + this.pendingRequests.length;
+            const total = this.items.length;
             this.atBottom = end >= total - 2;
           })
         }

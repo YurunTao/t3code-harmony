@@ -74,6 +74,7 @@ export type ThreadItemKind =
   | "tool_group"
   | "tool"
   | "plan"
+  | "question_answer"
   | "divider"
   | "system"
   | "unknown";
@@ -135,6 +136,8 @@ export interface PendingApprovalOptionView {
 export interface PendingQuestionOptionView {
   readonly label: string;
   readonly description: string;
+  readonly value: string;
+  readonly preview: string;
 }
 
 export interface PendingUserQuestionView {
@@ -142,6 +145,10 @@ export interface PendingUserQuestionView {
   readonly header: string;
   readonly question: string;
   readonly multiSelect: boolean;
+  readonly minSelections: number;
+  readonly allowCustomAnswer: boolean;
+  readonly initialAnswer: string;
+  readonly required: boolean;
   readonly options: PendingQuestionOptionView[];
 }
 
@@ -151,6 +158,9 @@ export interface PendingRuntimeRequestView {
   readonly title: string;
   readonly detail: string;
   readonly reason: string;
+  readonly canRespond: boolean;
+  readonly dismissible: boolean;
+  readonly responseCapability: string;
   readonly options: PendingApprovalOptionView[];
   readonly questions: PendingUserQuestionView[];
 }
@@ -860,6 +870,73 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
     if (pid.length > 0) plansById.set(pid, pr);
   }
 
+  // Index runtime requests and turn-item request payloads (`user_input_request` / `approval_request`).
+  // In T3 Code's v2 protocol, `runtimeRequests[]` holds status + responseCapability + resolved answers,
+  // while the actual questions / approval prompt / reason / options live on the matching turn item.
+  const runtimeRequestById = new Map<string, Rec>();
+  for (const reqRaw of arr(proj["runtimeRequests"])) {
+    const rr = rec(reqRaw);
+    const rid = str(rr["id"]);
+    if (rid.length > 0) runtimeRequestById.set(rid, rr);
+  }
+
+  const userInputItemByRequestId = new Map<string, Rec>();
+  const approvalItemByRequestId = new Map<string, Rec>();
+  const indexRequestTurnItems = (rows: unknown[]): void => {
+    for (const rowRaw of rows) {
+      const outer = rec(rowRaw);
+      const inner = outer["item"] !== undefined && outer["item"] !== null ? rec(outer["item"]) : outer;
+      const t = str(inner["type"]).toLowerCase();
+      const rid = str(inner["requestId"]);
+      if (rid.length === 0) continue;
+      if (t === "user_input_request") {
+        userInputItemByRequestId.set(rid, inner);
+      } else if (t === "approval_request") {
+        approvalItemByRequestId.set(rid, inner);
+      }
+    }
+  };
+  indexRequestTurnItems(arr(proj["turnItems"]));
+  indexRequestTurnItems(arr(proj["visibleTurnItems"]));
+
+  const parseQuestions = (rawList: unknown[]): PendingUserQuestionView[] => {
+    const out: PendingUserQuestionView[] = [];
+    for (const qRaw of rawList) {
+      const q = rec(qRaw);
+      const qid = str(q["id"], `q-${out.length}`);
+      const qText = str(q["question"] ?? q["prompt"] ?? q["label"]);
+      if (qText.length === 0) continue;
+      const qOpts: PendingQuestionOptionView[] = [];
+      for (const qoRaw of arr(q["options"])) {
+        const qo = rec(qoRaw);
+        const label = str(qo["label"] ?? qo["value"]);
+        if (label.length === 0) continue;
+        const optValue = typeof qo["value"] === "string" ? qo["value"] : label.trim();
+        qOpts.push({
+          label,
+          description: str(qo["description"]),
+          value: optValue,
+          preview: str(qo["preview"]),
+        });
+      }
+      const rawMin = q["minSelections"];
+      const minSelections =
+        typeof rawMin === "number" && Number.isFinite(rawMin) && rawMin > 0 ? Math.floor(rawMin) : 1;
+      out.push({
+        id: qid,
+        header: str(q["header"]),
+        question: qText,
+        multiSelect: q["multiSelect"] === true || q["isMultiSelect"] === true,
+        minSelections,
+        allowCustomAnswer: q["allowCustomAnswer"] !== false,
+        initialAnswer: str(q["initialAnswer"]),
+        required: q["required"] !== false,
+        options: qOpts,
+      });
+    }
+    return out;
+  };
+
   // Collect pending runtime requests (both tool approvals AND structured user_input questions).
   const pendingRequests: PendingRuntimeRequestView[] = [];
   const pendingByNodeId = new Map<string, PendingRuntimeRequestView>();
@@ -869,8 +946,46 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
     const requestId = str(rr["id"]);
     if (requestId.length === 0) continue;
     const kind = str(rr["kind"], "approval");
+    if (kind === "auth_refresh" || kind === "dynamic_tool_call") continue;
     const payload = rec(rr["payload"]);
+    const respCap = rec(rr["responseCapability"]);
+    const responseCapability = str(respCap["type"], "live");
+
+    if (kind === "user_input") {
+      const uiItem = userInputItemByRequestId.get(requestId);
+      const rawQuestions =
+        uiItem !== undefined && arr(uiItem["questions"]).length > 0
+          ? arr(uiItem["questions"])
+          : arr(rr["questions"] ?? payload["questions"]);
+      const questions = parseQuestions(rawQuestions);
+      if (questions.length === 0) continue;
+      const dismissible =
+        str(uiItem?.["responseMode"]) === "message" || responseCapability === "message";
+      const view: PendingRuntimeRequestView = {
+        requestId,
+        kind: "user_input",
+        title:
+          str(rr["title"]) ||
+          (questions.length === 1 && questions[0].header.length > 0
+            ? questions[0].header
+            : "Question from agent"),
+        detail: "",
+        reason: str(respCap["reason"]) || str(rr["reason"] ?? payload["reason"]),
+        canRespond: responseCapability !== "not_resumable",
+        dismissible,
+        responseCapability,
+        options: [],
+        questions,
+      };
+      pendingRequests.push(view);
+      const nodeId = str(rr["nodeId"]);
+      if (nodeId.length > 0) pendingByNodeId.set(nodeId, view);
+      continue;
+    }
+
+    const apItem = approvalItemByRequestId.get(requestId);
     const detailText =
+      str(apItem?.["prompt"]) ||
       str(rr["detail"]) ||
       str(payload["command"]) ||
       str(payload["detail"]) ||
@@ -879,7 +994,11 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
       `${kind} requested`;
 
     const options: PendingApprovalOptionView[] = [];
-    for (const optRaw of arr(rr["options"] ?? payload["options"])) {
+    const rawOptions =
+      apItem !== undefined && arr(apItem["options"]).length > 0
+        ? arr(apItem["options"])
+        : arr(rr["options"] ?? payload["options"]);
+    for (const optRaw of rawOptions) {
       const opt = rec(optRaw);
       const decision = str(opt["decision"]);
       const label = str(opt["label"]);
@@ -887,7 +1006,7 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
         options.push({ decision, label });
       }
     }
-    if (options.length === 0 && kind !== "user_input") {
+    if (options.length === 0) {
       options.push(
         { decision: "accept", label: "Allow once" },
         { decision: "acceptForSession", label: "Allow session" },
@@ -895,37 +1014,17 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
       );
     }
 
-    const questions: PendingUserQuestionView[] = [];
-    for (const qRaw of arr(rr["questions"] ?? payload["questions"])) {
-      const q = rec(qRaw);
-      const qid = str(q["id"], `q-${questions.length}`);
-      const qText = str(q["question"] ?? q["prompt"] ?? q["label"]);
-      if (qText.length === 0) continue;
-      const qOpts: PendingQuestionOptionView[] = [];
-      for (const qoRaw of arr(q["options"])) {
-        const qo = rec(qoRaw);
-        const label = str(qo["label"] ?? qo["value"]);
-        if (label.length > 0) {
-          qOpts.push({ label, description: str(qo["description"]) });
-        }
-      }
-      questions.push({
-        id: qid,
-        header: str(q["header"]),
-        question: qText,
-        multiSelect: q["multiSelect"] === true || q["isMultiSelect"] === true,
-        options: qOpts,
-      });
-    }
-
     const view: PendingRuntimeRequestView = {
       requestId,
       kind,
-      title: str(rr["title"], kind === "user_input" ? "Question from agent" : "Approval needed"),
+      title: str(apItem?.["appName"]) || str(rr["title"]) || (kind.length > 0 ? kind : "Approval needed"),
       detail: detailText,
-      reason: str(rr["reason"] ?? payload["reason"]),
+      reason: str(apItem?.["reason"]) || str(rr["reason"] ?? payload["reason"]),
+      canRespond: responseCapability === "live",
+      dismissible: false,
+      responseCapability,
       options,
-      questions,
+      questions: [],
     };
     pendingRequests.push(view);
     const nodeId = str(rr["nodeId"]);
@@ -1104,6 +1203,79 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
         toolStatus: str(plan?.["status"]),
         icon: "edit",
         planId: planId || itemId,
+        toolCalls: [],
+        attachments: [],
+        attachmentItems: [],
+      });
+      continue;
+    }
+
+    if (type === "user_input_request") {
+      const reqId = str(item["requestId"]);
+      const rr = reqId.length > 0 ? runtimeRequestById.get(reqId) : undefined;
+      const rrStatus = str(rr?.["status"]);
+      // Pending questions are rendered in the dedicated interactive card docked above the Composer.
+      if (rrStatus === "pending") continue;
+      const parsedQuestions = parseQuestions(arr(item["questions"]));
+      const qaObj = rec(item["questionAnswer"]);
+      const rawAnswers =
+        qaObj["answers"] !== undefined && qaObj["answers"] !== null
+          ? rec(qaObj["answers"])
+          : rr?.["answers"] !== undefined && rr["answers"] !== null
+            ? rec(rr["answers"])
+            : {};
+      const lines: string[] = [];
+      const answerPreviews: string[] = [];
+      for (const q of parsedQuestions) {
+        const ansVal = rawAnswers[q.id];
+        let ansStr = "";
+        if (Array.isArray(ansVal)) {
+          ansStr = ansVal.filter((v): v is string => typeof v === "string" && v.trim().length > 0).join(", ");
+        } else if (typeof ansVal === "string") {
+          ansStr = ansVal.trim();
+        }
+        // Map option value back to label when possible for readability.
+        if (ansStr.length > 0 && !Array.isArray(ansVal)) {
+          const matched = q.options.find((o) => o.value === ansStr);
+          if (matched !== undefined) ansStr = matched.label;
+        } else if (Array.isArray(ansVal)) {
+          ansStr = ansVal
+            .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+            .map((v) => q.options.find((o) => o.value === v)?.label ?? v)
+            .join(", ");
+        }
+        if (ansStr.length > 0) {
+          answerPreviews.push(ansStr);
+          lines.push(`Q: ${q.question}\nA: ${ansStr}`);
+        } else if (q.question.length > 0) {
+          lines.push(`Q: ${q.question}`);
+        }
+      }
+      if (lines.length === 0) continue;
+      flushTools();
+      const createdAt = isoTime(rr?.["resolvedAt"] ?? item["updatedAt"] ?? item["startedAt"]);
+      const summarySubtitle =
+        answerPreviews.length > 0
+          ? compactText(answerPreviews.join(" · "), 72)
+          : rrStatus === "cancelled" || rrStatus === "expired"
+            ? "Dismissed"
+            : "";
+      items.push({
+        id: itemId || (reqId.length > 0 ? `qa-${reqId}` : `qa-${items.length}`),
+        kind: "question_answer",
+        title: parsedQuestions.length === 1 && parsedQuestions[0].header.length > 0
+          ? parsedQuestions[0].header
+          : "Answered question",
+        subtitle: summarySubtitle,
+        text: lines.join("\n\n"),
+        createdAt,
+        displayTime: formatShortTimestamp(createdAt),
+        streaming: false,
+        awaitingInput: false,
+        requestId: reqId,
+        toolStatus: rrStatus || "resolved",
+        icon: "agent",
+        planId: "",
         toolCalls: [],
         attachments: [],
         attachmentItems: [],

@@ -1300,6 +1300,16 @@ export class T3Runtime {
     );
   }
 
+  dismissUserInput(
+    environmentId: string,
+    input: { threadId: string; requestId: string },
+  ): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.dismissThreadUserInput(input as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
   deleteThread(environmentId: string, threadId: string): Promise<void> {
     return this.runInEnvironment(
       environmentId,

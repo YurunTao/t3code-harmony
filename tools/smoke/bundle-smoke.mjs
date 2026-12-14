@@ -155,6 +155,7 @@ const FACADE_METHODS = [
   "visitThread",
   "respondToApproval",
   "respondToUserInput",
+  "dismissUserInput",
   "deleteThread",
   "pinThread",
   "archiveThread",
@@ -226,6 +227,135 @@ async function main() {
   check("OKLCH theme resolves to hex sRGB", typeof darkIris.screen === "string" && darkIris.screen.startsWith("#") && typeof darkIris.userBubble === "string" && darkIris.userBubble.startsWith("#"));
   const mono = bundle.projectMonogram("t3code-harmony");
   check("projectMonogram produces initial & color", mono.initial === "T" && mono.foreground.startsWith("#"));
+
+  check("bundle exports projectThreadView", typeof bundle.projectThreadView === "function");
+  const sampleProjection = {
+    id: "thread-qa",
+    title: "Ask question test",
+    runtimeRequests: [
+      {
+        id: "req-q-1",
+        nodeId: "node-1",
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "live" },
+      },
+      {
+        id: "req-a-1",
+        nodeId: "node-2",
+        kind: "command",
+        status: "pending",
+        responseCapability: { type: "live" },
+      },
+      {
+        id: "req-q-done",
+        nodeId: "node-0",
+        kind: "user_input",
+        status: "resolved",
+        responseCapability: { type: "live" },
+        answers: { vis: "public" },
+      },
+    ],
+    turnItems: [
+      {
+        id: "ti-0",
+        type: "user_input_request",
+        requestId: "req-q-done",
+        questions: [
+          {
+            id: "vis",
+            header: "Visibility",
+            question: "Public or Private?",
+            options: [
+              { label: "Public repo", description: "Visible to all", value: "public" },
+              { label: "Private repo", description: "Only you", value: "private" },
+            ],
+          },
+        ],
+      },
+      {
+        id: "ti-1",
+        type: "user_input_request",
+        requestId: "req-q-1",
+        responseMode: "message",
+        questions: [
+          {
+            id: "q1",
+            header: "Repo visibility",
+            question: "Choose visibility",
+            multiSelect: true,
+            minSelections: 1,
+            allowCustomAnswer: true,
+            options: [
+              { label: "Private", description: "Private repo", value: "priv" },
+              { label: "Public", description: "Public repo", value: "pub" },
+            ],
+          },
+        ],
+      },
+      {
+        id: "ti-2",
+        type: "approval_request",
+        requestId: "req-a-1",
+        requestKind: "command",
+        appName: "Git Push",
+        prompt: "git push origin main",
+        reason: "Requires network write",
+        options: [
+          { decision: "accept", label: "Allow once" },
+          { decision: "decline", label: "Decline" },
+        ],
+      },
+    ],
+    visibleTurnItems: [
+      {
+        sourceItemId: "ti-0",
+        item: {
+          id: "ti-0",
+          type: "user_input_request",
+          requestId: "req-q-done",
+          questions: [
+            {
+              id: "vis",
+              header: "Visibility",
+              question: "Public or Private?",
+              options: [
+                { label: "Public repo", description: "Visible to all", value: "public" },
+                { label: "Private repo", description: "Only you", value: "private" },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const qaView = bundle.projectThreadView(sampleProjection, "thread-qa");
+  const pendingQ = qaView.pendingRequests.find((r) => r.requestId === "req-q-1");
+  const pendingA = qaView.pendingRequests.find((r) => r.requestId === "req-a-1");
+  const resolvedQa = qaView.items.find((it) => it.kind === "question_answer");
+  check(
+    "projectThreadView joins user_input_request turnItem questions onto pendingRequests",
+    pendingQ !== undefined &&
+      pendingQ.kind === "user_input" &&
+      pendingQ.questions.length === 1 &&
+      pendingQ.questions[0].options.length === 2 &&
+      pendingQ.questions[0].options[0].value === "priv" &&
+      pendingQ.questions[0].multiSelect === true &&
+      pendingQ.dismissible === true &&
+      pendingQ.canRespond === true,
+  );
+  check(
+    "projectThreadView joins approval_request turnItem prompt/reason/options onto pendingRequests",
+    pendingA !== undefined &&
+      pendingA.title === "Git Push" &&
+      pendingA.detail === "git push origin main" &&
+      pendingA.reason === "Requires network write" &&
+      pendingA.options.length === 2,
+  );
+  check(
+    "projectThreadView projects resolved user_input_request as question_answer history item",
+    resolvedQa !== undefined && resolvedQa.subtitle.includes("Public repo"),
+  );
 
   const { T3Runtime, hasNativeHost } = bundle;
   const host = createStubHost();
