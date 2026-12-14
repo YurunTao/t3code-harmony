@@ -7,6 +7,7 @@
  */
 
 import { preferencesStore, themeStore } from "t3runtime";
+import { breakpointStore } from "uikit";
 
 function shortRuntimeLabel(mode: string): string {
   if (mode === "approval-required") {
@@ -192,7 +193,7 @@ export struct Composer {
       .border({ width: 1, color: themeStore.p.composerBorder })
     }
     .width("100%")
-    .padding({ left: 12, right: 12, top: 6, bottom: 10 })
+    .padding({ left: 12, right: 12, top: 6, bottom: 10 + breakpointStore.inputBottomInsetVp })
     .backgroundColor(themeStore.p.screen)
   }
 }

@@ -4,6 +4,8 @@
  * underlined secondary action for direct LAN/Tailscale pairing.
  */
 
+import { breakpointStore } from "uikit";
+
 @ComponentV2
 export struct WelcomeScreen {
   @Event onSignIn: () => void = (): void => {};
@@ -92,6 +94,12 @@ export struct WelcomeScreen {
     .width("100%")
     .height("100%")
     .backgroundColor("#000000")
+    .padding({
+      top: breakpointStore.topInsetVp,
+      bottom: breakpointStore.bottomInsetVp,
+      left: breakpointStore.leftInsetVp,
+      right: breakpointStore.rightInsetVp,
+    })
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
   }

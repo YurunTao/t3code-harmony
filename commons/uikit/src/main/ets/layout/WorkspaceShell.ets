@@ -91,6 +91,7 @@ export struct WorkspaceShell {
     }
     .width("100%")
     .height("100%")
+    .padding({ left: breakpointStore.leftInsetVp, right: breakpointStore.rightInsetVp })
     .alignItems(VerticalAlign.Top)
   }
 }

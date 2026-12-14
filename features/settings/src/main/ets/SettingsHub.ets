@@ -441,7 +441,12 @@ export struct SettingsHub {
           }
         }
         .width("100%")
-        .padding({ left: 12, right: 12, top: 4, bottom: 28 })
+        .padding({
+          left: 12,
+          right: 12,
+          top: 4,
+          bottom: 28 + (breakpointStore.isCompact ? 0 : breakpointStore.bottomInsetVp),
+        })
       }
       .align(Alignment.Top)
       .layoutWeight(1)
@@ -576,7 +581,12 @@ export struct SettingsHub {
         }
         .width("100%")
         .constraintSize({ maxWidth: 720 })
-        .padding({ left: 16, right: 16, top: 14, bottom: 36 })
+        .padding({
+          left: 16,
+          right: 16,
+          top: 14,
+          bottom: 36 + (breakpointStore.isCompact ? 0 : breakpointStore.bottomInsetVp),
+        })
       }
       .align(Alignment.Top)
       .layoutWeight(1)

@@ -37,8 +37,19 @@ export class ThemeStore {
   @Trace customTerminalFontSizePt: number = 0; // 0 = default 12
 
   private systemDark: boolean = false;
+  private themeListeners: Array<() => void> = [];
 
   readonly options: readonly ThemeOptionView[] = OHOS_THEME_OPTIONS;
+
+  onThemeChange(listener: () => void): () => void {
+    this.themeListeners.push(listener);
+    return (): void => {
+      const idx = this.themeListeners.indexOf(listener);
+      if (idx >= 0) {
+        this.themeListeners.splice(idx, 1);
+      }
+    };
+  }
 
   private resolveAppearance(): ThemeAppearance {
     if (this.preference === "light") {
@@ -58,6 +69,9 @@ export class ThemeStore {
     this.themeId = activeId;
     this.palette = resolved;
     this.colors = resolved.colors;
+    for (let i = 0; i < this.themeListeners.length; i++) {
+      this.themeListeners[i]();
+    }
   }
 
   initSystem(isDark: boolean): void {

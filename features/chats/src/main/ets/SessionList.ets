@@ -15,6 +15,7 @@ import {
   type ProjectRow,
   type ThreadRow,
 } from "t3runtime";
+import { breakpointStore } from "uikit";
 
 type FilterBucket = "active" | "all" | "settled" | "archived";
 
@@ -691,7 +692,12 @@ export struct SessionList {
         .cachedCount(6)
         .layoutWeight(1)
         .width("100%")
-        .padding({ left: 6, right: 6, top: 4, bottom: 12 })
+        .padding({
+          left: 6,
+          right: 6,
+          top: 4,
+          bottom: 12 + (breakpointStore.isCompact ? 0 : breakpointStore.bottomInsetVp),
+        })
       } else {
         List({ space: 2 }) {
           ForEach(this.filteredThreadsList, (row: ThreadRow) => {
@@ -703,7 +709,12 @@ export struct SessionList {
         .cachedCount(6)
         .layoutWeight(1)
         .width("100%")
-        .padding({ left: 6, right: 6, top: 4, bottom: 12 })
+        .padding({
+          left: 6,
+          right: 6,
+          top: 4,
+          bottom: 12 + (breakpointStore.isCompact ? 0 : breakpointStore.bottomInsetVp),
+        })
       }
 
       if (this.status === "cached" || this.status === "synchronizing") {

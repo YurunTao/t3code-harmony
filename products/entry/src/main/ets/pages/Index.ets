@@ -80,17 +80,35 @@ struct Index {
   @Local statusMessage: string = "";
 
   private disposeAppState: (() => void) | null = null;
+  private disposeThemeChange: (() => void) | null = null;
   private wasExpanded: boolean = false;
+
+  @Monitor("dismissedWelcome", "activeOverlay")
+  onChromeStateChange(): void {
+    this.syncWindowChrome();
+  }
+
+  private syncWindowChrome(): void {
+    const welcome = this.shouldShowWelcome();
+    const isDark = welcome || themeStore.appearance === "dark";
+    const bgColor = welcome ? "#000000" : themeStore.p.screen;
+    breakpointStore.syncSystemBar(isDark, bgColor);
+  }
 
   aboutToAppear(): void {
     const rt = this.runtime();
     this.cloudStore.bind(rt);
+    this.syncWindowChrome();
+    this.disposeThemeChange = themeStore.onThemeChange(() => {
+      this.syncWindowChrome();
+    });
     this.disposeAppState = AppStateManager.subscribe((state: "active" | "background") => {
       if (state === "background") {
         this.forgeStore.deactivate();
         this.serverSettingsStore.stopScheduledTasksWatch();
         this.workspaceStore.detachTerminal();
       } else {
+        this.syncWindowChrome();
         if (this.mainTab === "prs" || this.mainTab === "issues" || this.mainTab === "usage") {
           this.forgeStore.activate(this.mainTab, this.usageSubTab);
         }
@@ -110,10 +128,15 @@ struct Index {
         this.serverSettingsStore.bind(rt, "");
         this.selectedThreadId = "";
       }
+      this.syncWindowChrome();
     });
   }
 
   aboutToDisappear(): void {
+    if (this.disposeThemeChange !== null) {
+      this.disposeThemeChange();
+      this.disposeThemeChange = null;
+    }
     if (this.disposeAppState !== null) {
       this.disposeAppState();
       this.disposeAppState = null;
@@ -363,7 +386,12 @@ struct Index {
         })
     }
     .width("100%")
-    .padding({ left: 16, right: 12, top: 10, bottom: 10 })
+    .padding({
+      left: 16 + breakpointStore.leftInsetVp,
+      right: 12 + breakpointStore.rightInsetVp,
+      top: breakpointStore.topInsetVp + 10,
+      bottom: 10,
+    })
     .backgroundColor(themeStore.p.header)
   }
 
@@ -516,7 +544,12 @@ struct Index {
       }
     }
     .width("100%")
-    .padding({ left: 14, right: 12, top: 10, bottom: 10 })
+    .padding({
+      left: 14 + breakpointStore.leftInsetVp,
+      right: 12 + breakpointStore.rightInsetVp,
+      top: breakpointStore.topInsetVp + 10,
+      bottom: 10,
+    })
     .backgroundColor(themeStore.p.header)
   }
 
@@ -568,6 +601,11 @@ struct Index {
       this.bottomTabItem("settings", "⚙", "Settings")
     }
     .width("100%")
+    .padding({
+      left: breakpointStore.leftInsetVp,
+      right: breakpointStore.rightInsetVp,
+      bottom: breakpointStore.bottomInsetVp,
+    })
     .backgroundColor(themeStore.p.header)
     .border({ width: { top: 1 }, color: themeStore.p.borderSubtle })
   }
@@ -965,6 +1003,7 @@ struct Index {
     }
     .width("100%")
     .height("100%")
+    .padding({ bottom: breakpointStore.inputBottomInsetVp })
     .backgroundColor(themeStore.p.drawer)
   }
 
@@ -1087,7 +1126,7 @@ struct Index {
             }
             .width("100%")
             .constraintSize({ maxWidth: 680 })
-            .padding({ top: 8, bottom: 24 })
+            .padding({ top: 8, bottom: 24 + breakpointStore.bottomInsetVp })
           }
           .align(Alignment.Top)
           .layoutWeight(1)
@@ -1112,7 +1151,7 @@ struct Index {
             }
             .width("100%")
             .constraintSize({ maxWidth: 680 })
-            .padding({ top: 8, bottom: 24 })
+            .padding({ top: 8, bottom: 24 + breakpointStore.bottomInsetVp })
           }
           .align(Alignment.Top)
           .layoutWeight(1)
@@ -1140,6 +1179,7 @@ struct Index {
           }
           .width("100%")
           .constraintSize({ maxWidth: 680 })
+          .padding({ bottom: breakpointStore.bottomInsetVp })
           .layoutWeight(1)
         }
         .width("100%")
@@ -1172,6 +1212,7 @@ struct Index {
           }
           .width("100%")
           .constraintSize({ maxWidth: 680 })
+          .padding({ bottom: breakpointStore.bottomInsetVp })
           .layoutWeight(1)
         }
         .width("100%")
@@ -1266,7 +1307,7 @@ struct Index {
     }
     .width("100%")
     .height("100%")
-    .backgroundColor(themeStore.p.screen)
+    .backgroundColor(this.shouldShowWelcome() ? "#000000" : themeStore.p.screen)
     .onAreaChange((_oldArea: Area, newArea: Area) => {
       const w = Number(newArea.width);
       if (w > 0) {
