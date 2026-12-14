@@ -1,17 +1,23 @@
 /**
- * Workspace state store (Git / diff / files / terminal / preview).
- *
- * Holds the `@Trace` view-models the workspace screens render and tracks which environment/thread it
- * is bound to. The data-fetching methods are the Phase 2 facade extension points: they intentionally
- * do NOT call `T3Runtime` methods that do not exist yet, so this module compiles against the current
- * facade. Wiring real data means adding the corresponding APIs to `runtime/src/runtime.ts`
- * (gitStatus / fileTree / fileDiff / previews …) and calling them here — see the TODO markers.
+ * Workspace state store (Phase 2 + 3) — wired to real `T3Runtime` Facade v3 RPCs:
+ * Git status, branch commits, file diffs, remote file tree & reader, PTY terminal stream, previews.
  */
 
-import type { T3Runtime } from "t3runtime";
+import {
+  type CommitView,
+  type Disposer,
+  type FileContentView,
+  type FileDiffView,
+  type FileEntryView,
+  type GitChangedFileView,
+  type GitStatusView,
+  type PreviewSessionView,
+  T3Runtime,
+} from "t3runtime";
 import type {
   CommitRow,
   DiffFileRow,
+  DiffLine,
   FileDiff,
   FileNode,
   GitStatus,
@@ -19,50 +25,320 @@ import type {
 } from "./WorkspaceModels.ets";
 
 const EMPTY_GIT_STATUS: GitStatus = { branch: "", ahead: 0, behind: 0, files: [], clean: true };
+const MAX_TERMINAL_CHARS = 32_000;
+const DEFAULT_TERMINAL_ID = "term-1";
+
+function toGitStatus(view: GitStatusView): GitStatus {
+  const files: DiffFileRow[] = [];
+  for (let i = 0; i < view.files.length; i++) {
+    const f: GitChangedFileView = view.files[i];
+    files.push({
+      path: f.path,
+      oldPath: f.oldPath,
+      kind: f.kind,
+      additions: f.additions,
+      deletions: f.deletions,
+    });
+  }
+  return {
+    branch: view.branch,
+    ahead: view.ahead,
+    behind: view.behind,
+    files,
+    clean: view.clean,
+  };
+}
+
+function toCommits(views: CommitView[]): CommitRow[] {
+  const out: CommitRow[] = [];
+  for (let i = 0; i < views.length; i++) {
+    out.push({
+      id: views[i].id,
+      summary: views[i].summary,
+      author: views[i].author,
+      timestamp: views[i].timestamp,
+    });
+  }
+  return out;
+}
+
+function toFileDiff(view: FileDiffView): FileDiff {
+  const lines: DiffLine[] = [];
+  for (let i = 0; i < view.lines.length; i++) {
+    lines.push({
+      kind: view.lines[i].kind,
+      oldNumber: view.lines[i].oldNumber,
+      newNumber: view.lines[i].newNumber,
+      text: view.lines[i].text,
+    });
+  }
+  return { path: view.path, lines };
+}
+
+function toFileNodes(entries: FileEntryView[]): FileNode[] {
+  const out: FileNode[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    out.push({
+      path: entries[i].path,
+      name: entries[i].name,
+      isDirectory: entries[i].isDirectory,
+      children: [],
+    });
+  }
+  return out;
+}
 
 @ObservedV2
 export class WorkspaceStore {
   @Trace gitStatus: GitStatus = EMPTY_GIT_STATUS;
   @Trace commits: CommitRow[] = [];
   @Trace fileTree: FileNode[] = [];
+  @Trace currentDirectory: string = "";
+  @Trace selectedFileContent: FileContentView | null = null;
   @Trace selectedDiff: FileDiff | null = null;
+  @Trace previews: PreviewSessionView[] = [];
   @Trace preview: PreviewTarget = { kind: "none", url: "", title: "" };
+  @Trace terminalOutput: string = "";
+  @Trace terminalConnected: boolean = false;
+  @Trace loading: boolean = false;
   @Trace error: string | null = null;
 
   private runtime: T3Runtime | null = null;
   private environmentId: string = "";
   private threadId: string = "";
+  private cwd: string = "";
+  private disposeTerminal: Disposer | null = null;
 
-  bind(runtime: T3Runtime, environmentId: string, threadId: string): void {
+  bind(runtime: T3Runtime, environmentId: string, threadId: string, cwd: string = ""): void {
+    const sameTarget =
+      this.runtime === runtime &&
+      this.environmentId === environmentId &&
+      this.threadId === threadId &&
+      this.cwd === cwd;
+    if (sameTarget) {
+      return;
+    }
+    this.detachTerminal();
     this.runtime = runtime;
     this.environmentId = environmentId;
     this.threadId = threadId;
-    // TODO(phase-2): call the facade's git/diff/file APIs here once they exist, e.g.
-    //   runtime.watchGitStatus(environmentId, (s) => { this.gitStatus = s; });
-    //   runtime.watchFileTree(environmentId, threadId, (t) => { this.fileTree = t; });
+    this.cwd = cwd;
+    this.currentDirectory = "";
+    this.selectedDiff = null;
+    this.selectedFileContent = null;
+    this.error = null;
+    this.refresh();
+  }
+
+  refresh(): void {
+    const runtime = this.runtime;
+    const envId = this.environmentId;
+    const cwd = this.cwd;
+    if (runtime === null || envId.length === 0) {
+      return;
+    }
+    if (cwd.length > 0) {
+      this.loading = true;
+      runtime
+        .getGitStatus(envId, cwd)
+        .then((status: GitStatusView) => {
+          if (this.environmentId === envId && this.cwd === cwd) {
+            this.gitStatus = toGitStatus(status);
+          }
+        })
+        .catch((err: Error) => {
+          this.error = err instanceof Error ? err.message : String(err);
+        })
+        .finally(() => {
+          this.loading = false;
+        });
+
+      runtime
+        .getBranchCommits(envId, cwd)
+        .then((list: CommitView[]) => {
+          if (this.environmentId === envId && this.cwd === cwd) {
+            this.commits = toCommits(list);
+          }
+        })
+        .catch(() => undefined);
+
+      this.loadDirectory(this.currentDirectory);
+    }
+    if (this.threadId.length > 0) {
+      const tid = this.threadId;
+      runtime
+        .listPreviews(envId, tid)
+        .then((sessions: PreviewSessionView[]) => {
+          if (this.environmentId === envId && this.threadId === tid) {
+            this.previews = sessions.slice();
+            if (sessions.length > 0 && this.preview.url.length === 0) {
+              this.preview = {
+                kind: sessions[0].kind === "localhost" ? "localhost" : "html",
+                url: sessions[0].url,
+                title: sessions[0].title,
+              };
+            }
+          }
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  pull(): void {
+    const runtime = this.runtime;
+    if (runtime === null || this.environmentId.length === 0 || this.cwd.length === 0) {
+      return;
+    }
+    this.loading = true;
+    runtime
+      .gitPull(this.environmentId, this.cwd)
+      .then(() => {
+        this.refresh();
+      })
+      .catch((err: Error) => {
+        this.error = err instanceof Error ? err.message : String(err);
+        this.loading = false;
+      });
+  }
+
+  openDiffByPath(path: string): void {
+    for (let i = 0; i < this.gitStatus.files.length; i++) {
+      if (this.gitStatus.files[i].path === path) {
+        this.openDiff(this.gitStatus.files[i]);
+        return;
+      }
+    }
+    this.openDiff({ path, oldPath: path, kind: "modified", additions: 0, deletions: 0 });
+  }
+
+  openDiff(file: DiffFileRow): void {
+    const runtime = this.runtime;
+    if (runtime === null || this.environmentId.length === 0 || this.cwd.length === 0) {
+      return;
+    }
+    const envId = this.environmentId;
+    runtime
+      .getFileDiff(envId, this.cwd, file.path, file.kind, file.oldPath.length > 0 ? file.oldPath : undefined)
+      .then((diff: FileDiffView) => {
+        if (this.environmentId === envId) {
+          this.selectedDiff = toFileDiff(diff);
+        }
+      })
+      .catch((err: Error) => {
+        this.error = err instanceof Error ? err.message : String(err);
+      });
+  }
+
+  loadDirectory(directoryPath: string): void {
+    const runtime = this.runtime;
+    if (runtime === null || this.environmentId.length === 0 || this.cwd.length === 0) {
+      return;
+    }
+    const envId = this.environmentId;
+    this.currentDirectory = directoryPath;
+    this.selectedFileContent = null;
+    runtime
+      .listFiles(envId, this.cwd, directoryPath.length > 0 ? directoryPath : undefined)
+      .then((entries: FileEntryView[]) => {
+        if (this.environmentId === envId) {
+          this.fileTree = toFileNodes(entries);
+        }
+      })
+      .catch((err: Error) => {
+        this.error = err instanceof Error ? err.message : String(err);
+      });
+  }
+
+  openFile(relativePath: string): void {
+    const runtime = this.runtime;
+    if (runtime === null || this.environmentId.length === 0 || this.cwd.length === 0) {
+      return;
+    }
+    const envId = this.environmentId;
+    runtime
+      .readFile(envId, this.cwd, relativePath)
+      .then((content: FileContentView) => {
+        if (this.environmentId === envId) {
+          this.selectedFileContent = content;
+        }
+      })
+      .catch((err: Error) => {
+        this.error = err instanceof Error ? err.message : String(err);
+      });
+  }
+
+  closeFile(): void {
+    this.selectedFileContent = null;
+  }
+
+  connectTerminal(cols: number = 80, rows: number = 24): void {
+    const runtime = this.runtime;
+    if (runtime === null || this.environmentId.length === 0 || this.threadId.length === 0 || this.cwd.length === 0) {
+      return;
+    }
+    if (this.disposeTerminal !== null) {
+      return;
+    }
+    this.terminalConnected = true;
+    this.disposeTerminal = runtime.attachTerminal(
+      this.environmentId,
+      this.threadId,
+      DEFAULT_TERMINAL_ID,
+      this.cwd,
+      cols,
+      rows,
+      (chunk: string, reset: boolean) => {
+        const next = reset ? chunk : this.terminalOutput + chunk;
+        this.terminalOutput =
+          next.length > MAX_TERMINAL_CHARS ? next.slice(next.length - MAX_TERMINAL_CHARS) : next;
+      },
+      () => {
+        this.terminalConnected = false;
+      },
+    );
+  }
+
+  sendTerminalInput(data: string): void {
+    const runtime = this.runtime;
+    if (runtime === null || this.environmentId.length === 0 || this.threadId.length === 0) {
+      return;
+    }
+    runtime.writeTerminal(this.environmentId, this.threadId, DEFAULT_TERMINAL_ID, data).catch((err: Error) => {
+      this.error = err instanceof Error ? err.message : String(err);
+    });
+  }
+
+  clearTerminalBuffer(): void {
+    this.terminalOutput = "";
+  }
+
+  detachTerminal(): void {
+    if (this.disposeTerminal !== null) {
+      this.disposeTerminal();
+      this.disposeTerminal = null;
+    }
+    this.terminalConnected = false;
+  }
+
+  openPreview(target: PreviewTarget): void {
+    this.preview = target;
   }
 
   unbind(): void {
+    this.detachTerminal();
     this.runtime = null;
     this.environmentId = "";
     this.threadId = "";
+    this.cwd = "";
+    this.gitStatus = EMPTY_GIT_STATUS;
+    this.commits = [];
+    this.fileTree = [];
     this.selectedDiff = null;
+    this.selectedFileContent = null;
+    this.previews = [];
     this.preview = { kind: "none", url: "", title: "" };
-  }
-
-  /** TODO(phase-2): fetch the diff for a changed file via the facade; until then, no-op. */
-  openDiff(_file: DiffFileRow): void {
-    // runtime.openFileDiff(this.environmentId, file.path) -> FileDiff
-  }
-
-  /** TODO(phase-3): open a terminal session for the thread via the facade. */
-  openTerminal(): void {
-    // runtime.openTerminal(this.environmentId, this.threadId)
-  }
-
-  /** TODO(phase-3): open a preview target (html render / localhost tunnel / mcp app). */
-  openPreview(target: PreviewTarget): void {
-    this.preview = target;
+    this.terminalOutput = "";
+    this.error = null;
   }
 
   get isBound(): boolean {

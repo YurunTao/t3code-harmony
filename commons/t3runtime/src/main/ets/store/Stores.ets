@@ -1,23 +1,19 @@
 /**
- * Reactive state stores bridging the `T3Runtime` facade to ArkUI V2 (`@ObservedV2` / `@Trace`).
- *
- * Each store subscribes to a facade watch stream, parses the JSON into view-models (see Models.ets),
- * and reassigns `@Trace` fields so bound components re-render. Components create a store, `bind()` it
- * to the runtime + an id in `aboutToAppear`, and `unbind()` in `aboutToDisappear`.
+ * Reactive state stores bridging the `T3Runtime` facade (v3) to ArkUI V2 (`@ObservedV2` / `@Trace`).
  */
 
 import {
-  type Disposer,
-  type ShellSnapshot,
-  type ThreadSnapshot,
   T3Runtime,
+  type Disposer,
   type EnvironmentSummary,
+  type PendingRuntimeRequestView,
+  type ServerOverviewView,
+  type ShellSnapshot,
+  type ThreadView,
 } from "../../js/t3runtime.js";
 import {
   parseShell,
-  parseThread,
   type ParsedShell,
-  type ParsedThread,
   type ProjectRow,
   type ThreadRow,
 } from "./Models.ets";
@@ -38,10 +34,18 @@ export class EnvironmentStore {
     }
     this.unbind();
     this.runtime = runtime;
-    this.disposeWatch = runtime.watchEnvironments((list) => {
+    this.disposeWatch = runtime.watchEnvironments((list: readonly EnvironmentSummary[]) => {
       this.environments = list.slice();
       if (this.selectedId.length === 0 && list.length > 0) {
         this.selectedId = list[0].environmentId;
+      } else if (
+        this.selectedId.length > 0 &&
+        list.length > 0 &&
+        !list.some((env: EnvironmentSummary) => env.environmentId === this.selectedId)
+      ) {
+        this.selectedId = list[0].environmentId;
+      } else if (list.length === 0) {
+        this.selectedId = "";
       }
     });
   }
@@ -69,12 +73,13 @@ export class EnvironmentStore {
   }
 }
 
-/** The projects + thread list of one environment (the session list). */
+/** The projects, thread list, and server overview of one environment. */
 @ObservedV2
 export class ShellStore {
   @Trace projects: ProjectRow[] = [];
   @Trace threads: ThreadRow[] = [];
   @Trace status: string = "empty";
+  @Trace overview: ServerOverviewView | null = null;
   @Trace error: string | null = null;
 
   private runtime: T3Runtime | null = null;
@@ -82,6 +87,10 @@ export class ShellStore {
   private disposeWatch: Disposer | null = null;
 
   bind(runtime: T3Runtime, environmentId: string): void {
+    if (environmentId.length === 0) {
+      this.unbind();
+      return;
+    }
     if (this.runtime === runtime && this.environmentId === environmentId && this.disposeWatch !== null) {
       return;
     }
@@ -95,13 +104,52 @@ export class ShellStore {
       this.status = parsed.status;
       this.error = parsed.error;
     });
+    runtime
+      .getServerOverview(environmentId)
+      .then((overview: ServerOverviewView) => {
+        if (this.environmentId === environmentId) {
+          this.overview = overview;
+        }
+      })
+      .catch(() => {
+        // Server may still be connecting; overview will load on next refresh or NewChat open.
+      });
+  }
+
+  refreshOverview(): void {
+    const runtime = this.runtime;
+    const envId = this.environmentId;
+    if (runtime === null || envId.length === 0) {
+      return;
+    }
+    runtime
+      .getServerOverview(envId)
+      .then((overview: ServerOverviewView) => {
+        if (this.environmentId === envId) {
+          this.overview = overview;
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  /** Resolves the workspace root for a project, falling back to the server's default cwd. */
+  workspaceRootFor(projectId: string): string {
+    for (let i = 0; i < this.projects.length; i++) {
+      if (this.projects[i].id === projectId && this.projects[i].workspaceRoot.length > 0) {
+        return this.projects[i].workspaceRoot;
+      }
+    }
+    if (this.projects.length > 0 && this.projects[0].workspaceRoot.length > 0) {
+      return this.projects[0].workspaceRoot;
+    }
+    return this.overview !== null ? this.overview.cwd : "";
   }
 
   /** Threads belonging to a project, newest-first by updatedAt. */
   threadsFor(projectId: string): ThreadRow[] {
     return this.threads
-      .filter((thread) => thread.projectId === projectId)
-      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+      .filter((thread: ThreadRow) => thread.projectId === projectId)
+      .sort((a: ThreadRow, b: ThreadRow) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
   }
 
   unbind(): void {
@@ -111,13 +159,20 @@ export class ShellStore {
     }
     this.runtime = null;
     this.environmentId = "";
+    this.projects = [];
+    this.threads = [];
+    this.overview = null;
+    this.status = "empty";
   }
 }
 
-/** The chat timeline of one thread. */
+/** Live incremental WebSocket timeline store for one active thread. */
 @ObservedV2
 export class ThreadStore {
-  @Trace thread: ParsedThread | null = null;
+  @Trace view: ThreadView | null = null;
+  @Trace isRunning: boolean = false;
+  @Trace activeRunId: string = "";
+  @Trace pendingRequests: PendingRuntimeRequestView[] = [];
   @Trace error: string | null = null;
 
   private runtime: T3Runtime | null = null;
@@ -126,6 +181,10 @@ export class ThreadStore {
   private disposeWatch: Disposer | null = null;
 
   bind(runtime: T3Runtime, environmentId: string, threadId: string): void {
+    if (environmentId.length === 0 || threadId.length === 0) {
+      this.unbind();
+      return;
+    }
     if (
       this.runtime === runtime &&
       this.environmentId === environmentId &&
@@ -138,8 +197,12 @@ export class ThreadStore {
     this.runtime = runtime;
     this.environmentId = environmentId;
     this.threadId = threadId;
-    this.disposeWatch = runtime.watchThreadSnapshot(environmentId, threadId, (snapshot: ThreadSnapshot) => {
-      this.thread = parseThread(snapshot.snapshotJson, threadId);
+    this.error = null;
+    this.disposeWatch = runtime.watchThread(environmentId, threadId, (next: ThreadView) => {
+      this.view = next;
+      this.isRunning = next.isRunning;
+      this.activeRunId = next.activeRunId;
+      this.pendingRequests = next.pendingRequests.slice();
     });
   }
 
@@ -148,6 +211,7 @@ export class ThreadStore {
     if (runtime === null || text.trim().length === 0) {
       return;
     }
+    this.error = null;
     runtime.sendMessage(this.environmentId, this.threadId, text).catch((error: Error) => {
       this.error = error instanceof Error ? error.message : String(error);
     });
@@ -158,7 +222,28 @@ export class ThreadStore {
     if (runtime === null) {
       return;
     }
-    runtime.stopThread(this.environmentId, this.threadId).catch(() => undefined);
+    const runId = this.activeRunId.length > 0 ? this.activeRunId : undefined;
+    runtime.stopThread(this.environmentId, this.threadId, runId).catch((error: Error) => {
+      this.error = error instanceof Error ? error.message : String(error);
+    });
+  }
+
+  respondApproval(requestId: string, decision: string, feedback?: string): void {
+    const runtime = this.runtime;
+    if (runtime === null || requestId.length === 0) {
+      return;
+    }
+    this.error = null;
+    runtime
+      .respondToApproval(this.environmentId, {
+        threadId: this.threadId,
+        requestId,
+        decision,
+        feedback,
+      })
+      .catch((error: Error) => {
+        this.error = error instanceof Error ? error.message : String(error);
+      });
   }
 
   unbind(): void {
@@ -167,6 +252,12 @@ export class ThreadStore {
       this.disposeWatch = null;
     }
     this.runtime = null;
+    this.environmentId = "";
     this.threadId = "";
+    this.view = null;
+    this.isRunning = false;
+    this.activeRunId = "";
+    this.pendingRequests = [];
+    this.error = null;
   }
 }

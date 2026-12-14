@@ -1,19 +1,14 @@
 /**
- * The HarmonyOS runtime facade — the only surface the ArkTS layer touches.
+ * The HarmonyOS runtime facade (v3) — the single boundary the ArkTS layer talks to.
  *
- * A `ManagedRuntime` owns the `Connection.layerWithOptions` graph (built in `ohosHostLayer.ts`); this
- * class exposes it as Promise/callback APIs over plain JSON, so Effect types never cross into ArkUI.
- *
- * Design notes:
- *  - **Shell (session list)** runs `makeEnvironmentShellState` inside the registry's per-environment
- *    service scope, which persists for the runtime's lifetime, so the returned `SubscriptionRef` keeps
- *    syncing live and `watchShell` pushes on every authoritative snapshot.
- *  - **Commands** (send/stop/create/approve/…) dispatch through `registry.run(environmentId, …)`, which
- *    supplies the environment-scoped supervisor + RPC session the command effects require.
- *  - **Thread snapshots** load through the supervisor's `prepared` connection. True incremental WS
- *    streaming is a Phase 1 refinement; `watchThreadSnapshot` polls as a functional placeholder.
- *  - Snapshots are returned as JSON strings; ArkUI parses them into its own typed models, keeping this
- *    facade free of deep contract-shape coupling.
+ * Covers the full Phase 1–4 remote-client surface over real `@t3tools/client-runtime` RPCs:
+ *  - Environments & Pairing (real labels, live connection phase, direct pairing, retry/remove)
+ *  - Shell (live projects + threads SubscriptionRef)
+ *  - Thread timeline (real incremental WS `subscribeThread` + `applyThreadStreamItem` + bounded snapshot)
+ *  - Commands (`createThread` with auto ModelSelection, `sendMessage`, `stopThread`, approvals, pin/archive/settle/delete)
+ *  - Workspace (Phase 2: Git status, branch commits, file diff, file tree, file read, pull)
+ *  - Terminal & Preview (Phase 3: `terminalAttach` PTY stream, write/resize/close, `previewList`)
+ *  - Forge (Phase 4: Pull Requests, Issues, Workflows live subscription, Server overview & Usage)
  */
 
 import {
@@ -23,9 +18,25 @@ import {
 } from "@t3tools/client-runtime/connection";
 import * as operations from "@t3tools/client-runtime/operations";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
+import {
+  getInitialServerConfig,
+  request,
+  subscribe,
+} from "@t3tools/client-runtime/rpc";
 import { makeEnvironmentShellState, type EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
+import {
+  applyThreadStreamItem,
+  initialThreadStreamState,
+  type ThreadStreamState,
+} from "@t3tools/client-runtime/state/thread-stream";
 import { BoundedThreadSnapshotLoader } from "@t3tools/client-runtime/state/threads";
-import { MessageId } from "@t3tools/contracts";
+import {
+  MessageId,
+  ORCHESTRATION_V2_WS_METHODS,
+  ThreadId,
+  WS_METHODS,
+  type OrchestrationV2ThreadStreamItem,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { ManagedRuntime } from "effect";
@@ -35,14 +46,63 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { installGlobals } from "./globals.ts";
 import { setNativeHost, type NativeHost } from "./nativeHost.ts";
 import { layerConnection } from "./ohosHostLayer.ts";
+import {
+  buildLineDiff,
+  projectCommits,
+  projectFileEntries,
+  projectGitStatus,
+  projectIssues,
+  projectPreviews,
+  projectPullRequests,
+  projectServerOverview,
+  projectThreadView,
+  projectWorkflows,
+  type CommitView,
+  type FileContentView,
+  type FileDiffView,
+  type FileEntryView,
+  type GitStatusView,
+  type IssueView,
+  type PreviewSessionView,
+  type PullRequestView,
+  type ServerOverviewView,
+  type ThreadView,
+  type WorkflowRunView,
+} from "./projectors.ts";
+
+export type {
+  CommitView,
+  DiffFileKind,
+  DiffLineKind,
+  DiffLineView,
+  FileContentView,
+  FileDiffView,
+  FileEntryView,
+  GitChangedFileView,
+  GitStatusView,
+  IssueView,
+  PendingRuntimeRequestView,
+  PreviewSessionView,
+  ProviderInfoView,
+  ProviderModelView,
+  PullRequestView,
+  ServerOverviewView,
+  ThreadItemKind,
+  ThreadTimelineItem,
+  ThreadView,
+  UsageBucketView,
+  UsageSummaryView,
+  WorkflowRunView,
+} from "./projectors.ts";
 
 // ---- Plain result shapes handed to ArkUI ----
 
-/** One registered environment, as shown on the home screen. */
 export interface EnvironmentSummary {
   readonly environmentId: string;
   readonly label: string;
   readonly enabled: boolean;
+  readonly phase: string;
+  readonly errorDetail: string;
 }
 
 export interface PairingInput {
@@ -51,29 +111,30 @@ export interface PairingInput {
   readonly pairingCode?: string;
 }
 
-/** A serialized shell snapshot (projects + thread rows) for one environment. */
 export interface ShellSnapshot {
   readonly environmentId: string;
-  /** `"empty" | "cached" | "synchronizing" | "live"` */
   readonly status: string;
   readonly generation: number;
-  /** JSON of `OrchestrationV2ShellSnapshot`, or `null` when nothing is cached yet. */
   readonly snapshotJson: string | null;
   readonly error: string | null;
 }
 
-/** A serialized bounded thread snapshot (the chat timeline's source). */
 export interface ThreadSnapshot {
   readonly threadId: string;
   readonly snapshotJson: string;
 }
 
-export type EnvironmentsWatcher = (environments: readonly EnvironmentSummary[]) => void;
-export type ShellWatcher = (snapshot: ShellSnapshot) => void;
-export type ThreadWatcher = (snapshot: ThreadSnapshot) => void;
-export type Disposer = () => void;
+export interface CreateThreadOptions {
+  readonly projectId: string;
+  readonly title?: string;
+  readonly providerInstanceId?: string;
+  readonly model?: string;
+  readonly branch?: string;
+  readonly worktreePath?: string;
+  readonly runtimeMode?: "full-access" | "approval-required";
+  readonly interactionMode?: "default" | "plan";
+}
 
-/** Loose options for `sendMessage`; forwarded to the `message.dispatch` command. */
 export interface SendMessageOptions {
   readonly attachments?: readonly unknown[];
   readonly modelSelection?: unknown;
@@ -83,6 +144,15 @@ export interface SendMessageOptions {
   readonly context?: unknown;
 }
 
+export type EnvironmentsWatcher = (environments: readonly EnvironmentSummary[]) => void;
+export type ShellWatcher = (snapshot: ShellSnapshot) => void;
+export type ThreadWatcher = (snapshot: ThreadSnapshot) => void;
+export type ThreadViewWatcher = (view: ThreadView) => void;
+export type TerminalOutputCallback = (chunk: string, reset: boolean) => void;
+export type TerminalExitCallback = (exitCode: number | null) => void;
+export type WorkflowsWatcher = (runs: readonly WorkflowRunView[]) => void;
+export type Disposer = () => void;
+
 function safeStringify(value: unknown): string | null {
   try {
     return JSON.stringify(value);
@@ -91,7 +161,7 @@ function safeStringify(value: unknown): string | null {
   }
 }
 
-function newMessageId(): string {
+function newUuid(): string {
   const cryptoBag = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
   if (cryptoBag && typeof cryptoBag.randomUUID === "function") {
     return cryptoBag.randomUUID();
@@ -137,7 +207,6 @@ export class T3Runtime {
     }
   }
 
-  /** Run an effect that requires the environment-scoped supervisor + RPC session. */
   private runInEnvironment<A>(environmentId: string, effect: Effect.Effect<A, unknown, never>): Promise<A> {
     this.assertLive();
     return this.managed.runPromise(
@@ -161,7 +230,7 @@ export class T3Runtime {
     return state;
   }
 
-  // ---- environments (pairing + catalog) ----
+  // ---- environments (pairing + catalog + connection phase) ----
 
   registerPairing(input: PairingInput): Promise<string> {
     this.assertLive();
@@ -180,8 +249,22 @@ export class T3Runtime {
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
         const entries = yield* SubscriptionRef.get(registry.entries);
         const result: EnvironmentSummary[] = [];
-        for (const [environmentId, entry] of entries as Map<string, { enabled?: boolean }>) {
-          result.push({ environmentId, label: environmentId, enabled: entry?.enabled ?? true });
+        for (const [environmentId, entry] of entries as Map<
+          string,
+          { enabled?: boolean; label?: string; target?: { label?: string } }
+        >) {
+          const state = yield* registry.state(environmentId as never).pipe(
+            Effect.catch(() => Effect.succeed(undefined)),
+          );
+          const stateRec = (state ?? {}) as { phase?: string; error?: { detail?: string; message?: string } };
+          const label = entry?.label ?? entry?.target?.label ?? environmentId;
+          result.push({
+            environmentId,
+            label,
+            enabled: entry?.enabled ?? true,
+            phase: stateRec.phase ?? "idle",
+            errorDetail: stateRec.error?.detail ?? stateRec.error?.message ?? "",
+          });
         }
         return result;
       }) as Effect.Effect<readonly EnvironmentSummary[], unknown, never>,
@@ -197,6 +280,10 @@ export class T3Runtime {
       if (!disposed) callback(list);
     };
     void push();
+    // Refresh periodically as well so supervisor phase transitions (connecting -> connected) surface promptly.
+    const pollTimer = setInterval(() => {
+      if (!disposed) void push();
+    }, 1500);
     fiber = this.managed.runFork(
       Effect.gen(function* () {
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -209,6 +296,7 @@ export class T3Runtime {
     );
     return () => {
       disposed = true;
+      clearInterval(pollTimer);
       if (fiber !== undefined) {
         void this.managed.runPromise(Fiber.interrupt(fiber) as Effect.Effect<void, unknown, never>).catch(() => undefined);
       }
@@ -273,7 +361,7 @@ export class T3Runtime {
     };
   }
 
-  // ---- thread snapshots ----
+  // ---- live incremental WebSocket thread streaming ----
 
   async getThreadSnapshot(environmentId: string, threadId: string): Promise<ThreadSnapshot | null> {
     this.assertLive();
@@ -284,9 +372,6 @@ export class T3Runtime {
         const prepared = yield* SubscriptionRef.get(supervisor.prepared);
         if (Option.isNone(prepared)) return null;
         const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
-        // `remoteAuthorization` lives inside client-runtime and is only needed for relay/DPoP-authenticated
-        // environments; direct-pairing environments authenticate through their own session. Phase 3 (T3
-        // Connect) will thread it through once the service is reachable from outside the package.
         const snapshot = yield* BoundedThreadSnapshotLoader.fetchEnvironmentBoundedThreadSnapshot({
           prepared: prepared.value,
           threadId: threadId as never,
@@ -298,30 +383,91 @@ export class T3Runtime {
   }
 
   /**
-   * Functional placeholder for the live chat timeline: re-fetches the bounded snapshot on an interval.
-   * Incremental WebSocket streaming (the 120Hz path) is a Phase 1 refinement layered on the shell's
-   * event pipeline; this keeps the UI functional in the meantime.
+   * Real-time incremental thread stream (`subscribeThread` + `applyThreadStreamItem`).
+   * Hydrates immediately from the server snapshot and streams every `text-delta` and turn event
+   * throttled at ~32ms so ArkUI renders live streaming replies at up to 120Hz without jank.
    */
+  watchThread(environmentId: string, threadId: string, callback: ThreadViewWatcher): Disposer {
+    this.assertLive();
+    let disposed = false;
+    let streamState: ThreadStreamState = initialThreadStreamState;
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const emitNow = (): void => {
+      if (disposed || streamState.projection === null) return;
+      callback(projectThreadView(streamState.projection, threadId));
+    };
+
+    const scheduleEmit = (): void => {
+      if (disposed || flushTimer !== undefined) return;
+      flushTimer = setTimeout(() => {
+        flushTimer = undefined;
+        emitNow();
+      }, 32);
+    };
+
+    // Fast initial bounded snapshot so opening a thread paints immediately while WS subscribes.
+    void this.getThreadSnapshot(environmentId, threadId)
+      .then((snap) => {
+        if (disposed || snap === null || streamState.projection !== null) return;
+        try {
+          const parsed = JSON.parse(snap.snapshotJson) as { projection?: unknown };
+          if (parsed.projection !== undefined) {
+            callback(projectThreadView(parsed.projection, threadId));
+          }
+        } catch {
+          // ignore malformed preview
+        }
+      })
+      .catch(() => undefined);
+
+    const fiber = this.managed.runFork(
+      Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const stream = subscribe(
+          ORCHESTRATION_V2_WS_METHODS.subscribeThread,
+          { threadId: threadId as never } as never,
+        );
+        yield* registry.run(
+          environmentId as never,
+          Stream.runForEach(stream, (item) =>
+            Effect.sync(() => {
+              if (disposed) return;
+              streamState = applyThreadStreamItem(streamState, item as OrchestrationV2ThreadStreamItem);
+              if ((item as { kind?: string }).kind === "text-delta") {
+                scheduleEmit();
+              } else {
+                if (flushTimer !== undefined) {
+                  clearTimeout(flushTimer);
+                  flushTimer = undefined;
+                }
+                emitNow();
+              }
+            }),
+          ) as Effect.Effect<void, unknown, never>,
+        );
+      }) as Effect.Effect<void, unknown, never>,
+    );
+
+    return () => {
+      disposed = true;
+      if (flushTimer !== undefined) {
+        clearTimeout(flushTimer);
+        flushTimer = undefined;
+      }
+      void this.managed.runPromise(Fiber.interrupt(fiber) as Effect.Effect<void, unknown, never>).catch(() => undefined);
+    };
+  }
+
+  /** Retained for backwards compatibility; delegates to live `watchThread` stream. */
   watchThreadSnapshot(
     environmentId: string,
     threadId: string,
     callback: ThreadWatcher,
-    pollMs = 1500,
   ): Disposer {
-    this.assertLive();
-    let disposed = false;
-    const poll = async (): Promise<void> => {
-      const snapshot = await this.getThreadSnapshot(environmentId, threadId).catch(() => null);
-      if (!disposed && snapshot !== null) callback(snapshot);
-    };
-    void poll();
-    const timer = setInterval(() => {
-      if (!disposed) void poll();
-    }, pollMs);
-    return () => {
-      disposed = true;
-      clearInterval(timer);
-    };
+    return this.watchThread(environmentId, threadId, (view) => {
+      callback({ threadId, snapshotJson: JSON.stringify(view) });
+    });
   }
 
   // ---- commands ----
@@ -331,7 +477,7 @@ export class T3Runtime {
       ...(options as Record<string, unknown>),
       threadId,
       message: {
-        messageId: MessageId.make(newMessageId()),
+        messageId: MessageId.make(newUuid()),
         role: "user",
         text,
         attachments: options.attachments ?? [],
@@ -346,13 +492,54 @@ export class T3Runtime {
       environmentId,
       operations.interruptThreadTurn({
         threadId,
-        ...(runId === undefined ? {} : { runId }),
+        ...(runId === undefined || runId.length === 0 ? {} : { runId }),
       } as never) as Effect.Effect<void, unknown, never>,
     );
   }
 
-  createThread(environmentId: string, input: Record<string, unknown>): Promise<void> {
-    return this.runInEnvironment(environmentId, operations.createThread(input as never) as Effect.Effect<void, unknown, never>);
+  async createThread(environmentId: string, options: CreateThreadOptions): Promise<string> {
+    const threadId = ThreadId.make(newUuid());
+    const overview = await this.getServerOverview(environmentId).catch(() => null);
+    let providerInstanceId = options.providerInstanceId ?? "";
+    let provider = "";
+    let model = options.model ?? "";
+
+    if (overview !== null && overview.providers.length > 0) {
+      const picked =
+        (providerInstanceId.length > 0
+          ? overview.providers.find((p) => p.instanceId === providerInstanceId)
+          : undefined) ?? overview.providers[0];
+      providerInstanceId = picked.instanceId;
+      provider = picked.driver;
+      if (model.length === 0) {
+        model = picked.defaultModel || (picked.models[0]?.id ?? "Default");
+      }
+    }
+    if (provider.length === 0) provider = "claudeAgent";
+    if (model.length === 0) model = "Default";
+
+    const modelSelection: Record<string, unknown> = {
+      provider,
+      model,
+      ...(providerInstanceId.length > 0 ? { providerInstanceId } : {}),
+    };
+
+    const input = {
+      threadId,
+      projectId: options.projectId,
+      title: options.title && options.title.trim().length > 0 ? options.title.trim() : "New chat",
+      modelSelection,
+      runtimeMode: options.runtimeMode ?? "full-access",
+      interactionMode: options.interactionMode ?? "default",
+      branch: options.branch && options.branch.length > 0 ? options.branch : null,
+      worktreePath: options.worktreePath && options.worktreePath.length > 0 ? options.worktreePath : null,
+    };
+
+    await this.runInEnvironment(
+      environmentId,
+      operations.createThread(input as never) as Effect.Effect<void, unknown, never>,
+    );
+    return threadId;
   }
 
   respondToApproval(
@@ -390,6 +577,214 @@ export class T3Runtime {
 
   settleThread(environmentId: string, threadId: string): Promise<void> {
     return this.runInEnvironment(environmentId, operations.settleThread({ threadId } as never) as Effect.Effect<void, unknown, never>);
+  }
+
+  // ---- Phase 2: Workspace (Git / Commits / Diff / Files) ----
+
+  async getGitStatus(environmentId: string, cwd: string): Promise<GitStatusView> {
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.vcsRefreshStatus, { cwd, localOnly: true } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+    return projectGitStatus(raw);
+  }
+
+  async getBranchCommits(environmentId: string, cwd: string): Promise<CommitView[]> {
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.reviewGetBranchCommits, { cwd } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+    return projectCommits(raw);
+  }
+
+  async getFileDiff(
+    environmentId: string,
+    cwd: string,
+    filePath: string,
+    changeType: "added" | "modified" | "deleted" | "renamed" = "modified",
+    oldPath?: string,
+  ): Promise<FileDiffView> {
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.reviewGetDiffFileContents, {
+        cwd,
+        sourceKind: "working-tree",
+        changeType,
+        baseRef: null,
+        headRef: null,
+        oldPath: oldPath && oldPath.length > 0 ? oldPath : filePath,
+        newPath: filePath,
+      } as never) as Effect.Effect<{ oldContents?: string; newContents?: string }, unknown, never>,
+    );
+    return buildLineDiff(filePath, raw?.oldContents ?? "", raw?.newContents ?? "");
+  }
+
+  async listFiles(environmentId: string, cwd: string, directoryPath?: string): Promise<FileEntryView[]> {
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.projectsListEntries, {
+        cwd,
+        ...(directoryPath && directoryPath.length > 0 ? { directoryPath } : {}),
+      } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+    return projectFileEntries(raw);
+  }
+
+  async readFile(environmentId: string, cwd: string, relativePath: string): Promise<FileContentView> {
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.projectsReadFile, {
+        cwd,
+        relativePath,
+        allowMissing: true,
+      } as never) as Effect.Effect<{ relativePath?: string; content?: string; truncated?: boolean }, unknown, never>,
+    );
+    return {
+      path: raw?.relativePath ?? relativePath,
+      content: raw?.content ?? "",
+      truncated: raw?.truncated === true,
+    };
+  }
+
+  async gitPull(environmentId: string, cwd: string): Promise<void> {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.vcsPull, { cwd } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+  }
+
+  // ---- Phase 3: Terminal PTY & Previews ----
+
+  attachTerminal(
+    environmentId: string,
+    threadId: string,
+    terminalId: string,
+    cwd: string,
+    cols: number,
+    rows: number,
+    onOutput: TerminalOutputCallback,
+    onExit?: TerminalExitCallback,
+  ): Disposer {
+    this.assertLive();
+    let disposed = false;
+    const fiber = this.managed.runFork(
+      Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const stream = subscribe(
+          WS_METHODS.terminalAttach,
+          {
+            threadId,
+            terminalId,
+            cwd,
+            cols,
+            rows,
+            restartIfNotRunning: true,
+          } as never,
+        );
+        yield* registry.run(
+          environmentId as never,
+          Stream.runForEach(stream, (eventRaw) =>
+            Effect.sync(() => {
+              if (disposed || eventRaw === null || typeof eventRaw !== "object") return;
+              const ev = eventRaw as Record<string, unknown>;
+              const type = typeof ev["type"] === "string" ? ev["type"] : "";
+              if (type === "snapshot" || type === "attached") {
+                const snap = typeof ev["history"] === "string" ? ev["history"] : typeof ev["data"] === "string" ? ev["data"] : "";
+                onOutput(snap, true);
+              } else if (type === "output" && typeof ev["data"] === "string") {
+                onOutput(ev["data"], false);
+              } else if (type === "cleared") {
+                onOutput("", true);
+              } else if (type === "exited" && onExit !== undefined) {
+                onExit(typeof ev["exitCode"] === "number" ? ev["exitCode"] : null);
+              }
+            }),
+          ) as Effect.Effect<void, unknown, never>,
+        );
+      }) as Effect.Effect<void, unknown, never>,
+    );
+    return () => {
+      disposed = true;
+      void this.managed.runPromise(Fiber.interrupt(fiber) as Effect.Effect<void, unknown, never>).catch(() => undefined);
+    };
+  }
+
+  writeTerminal(environmentId: string, threadId: string, terminalId: string, data: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.terminalWrite, { threadId, terminalId, data } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  resizeTerminal(environmentId: string, threadId: string, terminalId: string, cols: number, rows: number): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.terminalResize, { threadId, terminalId, cols, rows } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  closeTerminal(environmentId: string, threadId: string, terminalId: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.terminalClose, { threadId, terminalId } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  async listPreviews(environmentId: string, threadId: string): Promise<PreviewSessionView[]> {
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.previewList, { threadId } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+    return projectPreviews(raw);
+  }
+
+  // ---- Phase 4: Forge (PRs, Issues, Workflows, Server Overview / Usage) ----
+
+  async getServerOverview(environmentId: string): Promise<ServerOverviewView> {
+    const config = await this.runInEnvironment(
+      environmentId,
+      getInitialServerConfig() as Effect.Effect<unknown, unknown, never>,
+    );
+    return projectServerOverview(config);
+  }
+
+  async listPullRequests(environmentId: string, state: "open" | "closed" | "all" = "open"): Promise<PullRequestView[]> {
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.pullRequestsList, { state, limit: 50 } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+    return projectPullRequests(raw);
+  }
+
+  async listIssues(environmentId: string, state: "open" | "closed" | "all" = "open"): Promise<IssueView[]> {
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.issuesList, { state, limit: 50 } as never) as Effect.Effect<unknown, unknown, never>,
+    );
+    return projectIssues(raw);
+  }
+
+  watchWorkflows(environmentId: string, callback: WorkflowsWatcher): Disposer {
+    this.assertLive();
+    let disposed = false;
+    const fiber = this.managed.runFork(
+      Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const stream = subscribe(WS_METHODS.workflowsSubscribe, {} as never);
+        yield* registry.run(
+          environmentId as never,
+          Stream.runForEach(stream, (update) =>
+            Effect.sync(() => {
+              if (!disposed) callback(projectWorkflows(update));
+            }),
+          ) as Effect.Effect<void, unknown, never>,
+        );
+      }) as Effect.Effect<void, unknown, never>,
+    );
+    return () => {
+      disposed = true;
+      void this.managed.runPromise(Fiber.interrupt(fiber) as Effect.Effect<void, unknown, never>).catch(() => undefined);
+    };
   }
 
   // ---- lifecycle ----

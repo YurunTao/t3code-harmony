@@ -109,6 +109,7 @@ const FACADE_METHODS = [
   "getShell",
   "watchShell",
   "getThreadSnapshot",
+  "watchThread",
   "watchThreadSnapshot",
   "sendMessage",
   "stopThread",
@@ -119,6 +120,21 @@ const FACADE_METHODS = [
   "pinThread",
   "archiveThread",
   "settleThread",
+  "getGitStatus",
+  "getBranchCommits",
+  "getFileDiff",
+  "listFiles",
+  "readFile",
+  "gitPull",
+  "attachTerminal",
+  "writeTerminal",
+  "resizeTerminal",
+  "closeTerminal",
+  "listPreviews",
+  "getServerOverview",
+  "listPullRequests",
+  "listIssues",
+  "watchWorkflows",
   "dispose",
 ];
 
@@ -165,6 +181,11 @@ async function main() {
   check("getShell(unknown) rejects gracefully", await rejectsGracefully(runtime.getShell(fake)));
   check("sendMessage(unknown) rejects gracefully", await rejectsGracefully(runtime.sendMessage(fake, "thread-x", "hi")));
   check("getThreadSnapshot(unknown) rejects gracefully", await rejectsGracefully(runtime.getThreadSnapshot(fake, "thread-x")));
+  check("getGitStatus(unknown) rejects gracefully", await rejectsGracefully(runtime.getGitStatus(fake, "/tmp")));
+  check("listFiles(unknown) rejects gracefully", await rejectsGracefully(runtime.listFiles(fake, "/tmp")));
+  check("listPullRequests(unknown) rejects gracefully", await rejectsGracefully(runtime.listPullRequests(fake)));
+  check("listIssues(unknown) rejects gracefully", await rejectsGracefully(runtime.listIssues(fake)));
+  check("getServerOverview(unknown) rejects gracefully", await rejectsGracefully(runtime.getServerOverview(fake)));
 
   let disposedOk = true;
   try {

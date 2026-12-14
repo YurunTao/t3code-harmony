@@ -28,6 +28,17 @@ interface RequestLike {
 }
 
 /** The duck-typed Response `FetchHttpClient` consumes. */
+export interface OhosHeaders {
+  get(name: string): string | null;
+  has(name: string): boolean;
+  getSetCookie(): string[];
+  entries(): IterableIterator<[string, string]>;
+  keys(): IterableIterator<string>;
+  values(): IterableIterator<string>;
+  forEach(callback: (value: string, name: string) => void): void;
+  [Symbol.iterator](): IterableIterator<[string, string]>;
+}
+
 export interface OhosResponse {
   status: number;
   ok: boolean;
@@ -37,7 +48,7 @@ export interface OhosResponse {
   type: string;
   bodyUsed: boolean;
   body: null;
-  headers: { get(name: string): string | null };
+  headers: OhosHeaders;
   clone(): OhosResponse;
   text(): Promise<string>;
   json(): Promise<unknown>;
@@ -120,11 +131,45 @@ function base64ToBytes(base64: string): Uint8Array {
 }
 
 function makeResponse(url: string, status: number, headers: NativeHeader[], bodyText: string, bodyBase64?: string): OhosResponse {
+  const normalizedPairs: [string, string][] = [];
   const headerMap = new Map<string, string>();
-  for (const [name, value] of headers) headerMap.set(name.toLowerCase(), value);
-  const headerView = {
+  const setCookies: string[] = [];
+  for (const [rawName, rawValue] of headers) {
+    const name = rawName.toLowerCase();
+    const value = String(rawValue);
+    normalizedPairs.push([name, value]);
+    if (name === "set-cookie") {
+      setCookies.push(value);
+    }
+    const existing = headerMap.get(name);
+    headerMap.set(name, existing === undefined ? value : `${existing}, ${value}`);
+  }
+  const headerView: OhosHeaders = {
     get(name: string): string | null {
       return headerMap.get(name.toLowerCase()) ?? null;
+    },
+    has(name: string): boolean {
+      return headerMap.has(name.toLowerCase());
+    },
+    getSetCookie(): string[] {
+      return setCookies.slice();
+    },
+    entries(): IterableIterator<[string, string]> {
+      return normalizedPairs.values();
+    },
+    keys(): IterableIterator<string> {
+      return normalizedPairs.map(([name]) => name).values();
+    },
+    values(): IterableIterator<string> {
+      return normalizedPairs.map(([, value]) => value).values();
+    },
+    forEach(callback: (value: string, name: string) => void): void {
+      for (const [name, value] of normalizedPairs) {
+        callback(value, name);
+      }
+    },
+    [Symbol.iterator](): IterableIterator<[string, string]> {
+      return normalizedPairs.values();
     },
   };
   let used = false;

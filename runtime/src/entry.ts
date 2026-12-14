@@ -1,22 +1,46 @@
 /**
- * Bundle entry point. `tools/bundle-client-runtime.mjs` compiles this (and everything it pulls in —
- * the @t3tools/client-runtime connection graph, contracts, shared, effect, noble) into the single ESM
- * file `commons/t3runtime/src/main/js/t3runtime.js` that the ArkTS HAR imports.
- *
- * The public surface is the `T3Runtime` facade plus the `NativeHost` contract the ArkTS layer implements.
+ * Bundle entry point. `tools/bundle-client-runtime.mjs` compiles this (and everything it pulls in)
+ * into `commons/t3runtime/src/main/js/t3runtime.js` that the ArkTS HAR imports.
  */
 
 export { T3Runtime } from "./runtime.ts";
 export type {
+  CommitView,
+  CreateThreadOptions,
+  DiffFileKind,
+  DiffLineKind,
+  DiffLineView,
   Disposer,
   EnvironmentSummary,
   EnvironmentsWatcher,
+  FileContentView,
+  FileDiffView,
+  FileEntryView,
+  GitChangedFileView,
+  GitStatusView,
+  IssueView,
   PairingInput,
+  PendingRuntimeRequestView,
+  PreviewSessionView,
+  ProviderInfoView,
+  ProviderModelView,
+  PullRequestView,
   SendMessageOptions,
+  ServerOverviewView,
   ShellSnapshot,
   ShellWatcher,
+  TerminalExitCallback,
+  TerminalOutputCallback,
+  ThreadItemKind,
   ThreadSnapshot,
+  ThreadTimelineItem,
+  ThreadView,
+  ThreadViewWatcher,
   ThreadWatcher,
+  UsageBucketView,
+  UsageSummaryView,
+  WorkflowRunView,
+  WorkflowsWatcher,
 } from "./runtime.ts";
 
 export { setNativeHost, hasNativeHost } from "./nativeHost.ts";
@@ -35,9 +59,6 @@ export type {
   NativeSubscription,
 } from "./nativeHost.ts";
 
-// Design tokens synced from upstream shared/themePalettes (the plan's "令牌同步" requirement).
-// The mobile default theme "t3-code" is hex-based, so ArkUI can render it directly; the five
-// oklch built-in themes are exported too but need a color conversion layer before ArkUI use.
 export {
   T3_CODE_LIGHT_THEME_COLORS,
   T3_CODE_DARK_THEME_COLORS,

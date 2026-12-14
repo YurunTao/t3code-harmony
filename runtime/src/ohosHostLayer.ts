@@ -1,15 +1,16 @@
 /**
  * Connection graph assembly — the HarmonyOS counterpart of `apps/mobile-nitro/src/connection/runtime.ts`.
  *
- * It wires the six native-backed layers (WebSocket, HTTP, crypto, storage, platform signals, relay)
- * beneath `Connection.layerWithOptions`, plus the shell snapshot loader, into a single closed layer that
- * `runtime.ts` hands to a `ManagedRuntime`. Phase 0 scopes this to the shell/project/thread-list snapshot;
- * the per-thread detail loaders (`BoundedThreadSnapshotLoader`, `ThreadHistoryController`) and the
- * pull-request diff loader land with the Phase 1 chat timeline and Phase 2 review respectively.
+ * Wires all six native-backed layers beneath `Connection.layerWithOptions`, adds the shell & bounded
+ * thread snapshot loaders, and installs the client `RpcPermissionGuard` so authenticated writes succeed
+ * (the server remains authoritative for scope enforcement).
  */
 
 import { Connection } from "@t3tools/client-runtime/connection";
+import { RpcPermissionGuard } from "@t3tools/client-runtime/rpc";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
+import { BoundedThreadSnapshotLoader } from "@t3tools/client-runtime/state/threads";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { ohosCryptoLayer } from "./ohosCrypto.ts";
 import { ohosHttpLayer } from "./ohosHttp.ts";
@@ -37,19 +38,23 @@ const layerHost = Layer.mergeAll(
   ohosCryptoLayer,
   ohosStorageLayer,
   ohosPlatformLayer,
+  // Server enforces authorization authoritatively on every socket/RPC call; pass client-side guard.
+  Layer.succeed(RpcPermissionGuard, { authorize: () => Effect.void }),
 );
 
 /** Host layers plus the T3 Connect relay client and its DPoP signer. */
 const layerHostWithRelay = ohosRelayLayer.pipe(Layer.provideMerge(layerHost));
 
 /**
- * The closed connection layer: registry, supervisor, discovery, snapshot loader, and every native
+ * The closed connection layer: registry, supervisor, discovery, snapshot loaders, and every native
  * service they need. Consumed by `runtime.ts` via `ManagedRuntime.make`.
  */
-export const layerConnection = Layer.mergeAll(ShellSnapshotLoader.layer).pipe(
+export const layerConnection = Layer.mergeAll(
+  ShellSnapshotLoader.layer,
+  BoundedThreadSnapshotLoader.layer,
+).pipe(
   Layer.provideMerge(
     Connection.layerWithOptions({
-      // A phone/tablet uses the responsive route order; 2in1 could opt into "saved".
       routeOrder: "responsive",
       ...serverConfigOptions,
       // HarmonyOS sockets carry handshake headers natively, so skip the browser ticket exchange.

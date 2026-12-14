@@ -1120,8 +1120,8 @@ function clean2(...arrays) {
     arrays[i].fill(0);
   }
 }
-function createView2(arr) {
-  return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
+function createView2(arr2) {
+  return new DataView(arr2.buffer, arr2.byteOffset, arr2.byteLength);
 }
 function bytesToHex(bytes2) {
   abytes2(bytes2);
@@ -1138,10 +1138,10 @@ function bytesToHex(bytes2) {
   }
   return hex2 + batch3.join("");
 }
-function utf8ToBytes(str) {
-  if (typeof str !== "string")
+function utf8ToBytes(str2) {
+  if (typeof str2 !== "string")
     throw new TypeError("string expected");
-  const encoded2 = new TextEncoder().encode(str);
+  const encoded2 = new TextEncoder().encode(str2);
   try {
     return new Uint8Array(encoded2);
   } finally {
@@ -1593,11 +1593,11 @@ var require_extend = __commonJS({
     var toStr = Object.prototype.toString;
     var defineProperty = Object.defineProperty;
     var gOPD = Object.getOwnPropertyDescriptor;
-    var isArray2 = function isArray3(arr) {
+    var isArray2 = function isArray3(arr2) {
       if (typeof Array.isArray === "function") {
-        return Array.isArray(arr);
+        return Array.isArray(arr2);
       }
-      return toStr.call(arr) === "[object Array]";
+      return toStr.call(arr2) === "[object Array]";
     };
     var isPlainObject2 = function isPlainObject3(obj) {
       if (!obj || toStr.call(obj) !== "[object Object]") {
@@ -1940,10 +1940,10 @@ var number = (n2) => {
   float64.setFloat64(0, n2 !== n2 ? NaN : n2);
   return optimize(combine(float64.getInt32(0), float64.getInt32(4)));
 };
-var string = (str) => {
-  let h = 5381, i = str.length;
+var string = (str2) => {
+  let h = 5381, i = str2.length;
   while (i) {
-    h = h * 33 ^ str.charCodeAt(--i);
+    h = h * 33 ^ str2.charCodeAt(--i);
   }
   return optimize(h);
 };
@@ -1956,17 +1956,17 @@ var hashUnordered = (seed, iter, f) => {
   }
   return optimize(h);
 };
-var array = (arr) => {
+var array = (arr2) => {
   let h = 6151;
-  for (const element of arr) {
+  for (const element of arr2) {
     h = combine(h, hash(element));
   }
   return optimize(h);
 };
-var hashIndexed = (arr) => {
+var hashIndexed = (arr2) => {
   let h = 6151;
-  for (let i = 0; i < arr.length; i++) {
-    h = combine(h, hash(arr[i]));
+  for (let i = 0; i < arr2.length; i++) {
+    h = combine(h, hash(arr2[i]));
   }
   return optimize(h);
 };
@@ -4420,43 +4420,43 @@ var random32 = () => {
   const d = randomWord();
   return String.fromCharCode(hexCharCodes[a >>> 28], hexCharCodes[a >>> 24 & 15], hexCharCodes[a >>> 20 & 15], hexCharCodes[a >>> 16 & 15], hexCharCodes[a >>> 12 & 15], hexCharCodes[a >>> 8 & 15], hexCharCodes[a >>> 4 & 15], hexCharCodes[a & 15], hexCharCodes[b >>> 28], hexCharCodes[b >>> 24 & 15], hexCharCodes[b >>> 20 & 15], hexCharCodes[b >>> 16 & 15], hexCharCodes[b >>> 12 & 15], hexCharCodes[b >>> 8 & 15], hexCharCodes[b >>> 4 & 15], hexCharCodes[b & 15], hexCharCodes[c >>> 28], hexCharCodes[c >>> 24 & 15], hexCharCodes[c >>> 20 & 15], hexCharCodes[c >>> 16 & 15], hexCharCodes[c >>> 12 & 15], hexCharCodes[c >>> 8 & 15], hexCharCodes[c >>> 4 & 15], hexCharCodes[c & 15], hexCharCodes[d >>> 28], hexCharCodes[d >>> 24 & 15], hexCharCodes[d >>> 20 & 15], hexCharCodes[d >>> 16 & 15], hexCharCodes[d >>> 12 & 15], hexCharCodes[d >>> 8 & 15], hexCharCodes[d >>> 4 & 15], hexCharCodes[d & 15]);
 };
-var decode = (str) => {
-  const length2 = str.length;
+var decode = (str2) => {
+  const length2 = str2.length;
   const NativeUint8Array = Uint8Array;
   if (length2 > 128 && typeof NativeUint8Array.fromHex === "function") {
     try {
-      return succeed2(NativeUint8Array.fromHex(str));
+      return succeed2(NativeUint8Array.fromHex(str2));
     } catch {
-      return decodeFailure(str);
+      return decodeFailure(str2);
     }
   }
-  if (length2 % 2 !== 0) return decodeFailure(str);
+  if (length2 % 2 !== 0) return decodeFailure(str2);
   const result3 = new Uint8Array(length2 / 2);
   if (length2 <= 1024) {
     for (let i = 0, j = 0; j < length2; i++, j += 2) {
-      const a = hexCode(str.charCodeAt(j));
-      const b = hexCode(str.charCodeAt(j + 1));
-      if ((a | b) > 15) return decodeFailure(str);
+      const a = hexCode(str2.charCodeAt(j));
+      const b = hexCode(str2.charCodeAt(j + 1));
+      if ((a | b) > 15) return decodeFailure(str2);
       result3[i] = a << 4 | b;
     }
     return succeed2(result3);
   }
-  const bytes2 = encoder.encode(str);
+  const bytes2 = encoder.encode(str2);
   for (let i = 0, j = 0; j < length2; i++, j += 2) {
     const a = hexCodes[bytes2[j]];
     const b = hexCodes[bytes2[j + 1]];
-    if ((a | b) > 15) return decodeFailure(str, bytes2.length);
+    if ((a | b) > 15) return decodeFailure(str2, bytes2.length);
     result3[i] = a << 4 | b;
   }
   return succeed2(result3);
 };
-var decodeFailure = (str, byteLength = encoder.encode(str).length) => fail2(new EncodingError({
+var decodeFailure = (str2, byteLength = encoder.encode(str2).length) => fail2(new EncodingError({
   module: "Hex",
   kind: "Decode",
-  input: str,
+  input: str2,
   message: byteLength % 2 !== 0 ? `Length must be a multiple of 2, but is ${byteLength}` : "Invalid input"
 }));
-var decodeString = (str) => map2(decode(str), (_) => decoder.decode(_));
+var decodeString = (str2) => map2(decode(str2), (_) => decoder.decode(_));
 var encoder = /* @__PURE__ */ new TextEncoder();
 var decoder = /* @__PURE__ */ new TextDecoder("utf-8", {
   ignoreBOM: true
@@ -6032,10 +6032,10 @@ var combineFinalizerCause = (exit_, finalizer) => exitIsSuccess(exit_) ? finaliz
 var scopeCloseFinalizers = /* @__PURE__ */ fnUntraced(function* (self, finalizers, exit_) {
   let exits = [];
   const fibers = [];
-  const arr = Array.from(finalizers);
+  const arr2 = Array.from(finalizers);
   const parent = getCurrentFiber();
-  for (let i = arr.length - 1; i >= 0; i--) {
-    const [key5, finalizer] = arr[i];
+  for (let i = arr2.length - 1; i >= 0; i--) {
+    const [key5, finalizer] = arr2[i];
     if (self.strategy === "sequential") {
       exits.push(yield* exit(runFinalizer(finalizer, exit_)));
     } else if (key5 !== parent) {
@@ -9319,16 +9319,16 @@ var toReadonlyArray_ = (self) => {
       return self.backing.array;
     }
     default: {
-      const arr = new Array(self.length);
-      copyToArray(self, arr, 0);
+      const arr2 = new Array(self.length);
+      copyToArray(self, arr2, 0);
       self.backing = {
         _tag: "IArray",
-        array: arr
+        array: arr2
       };
       self.left = _empty;
       self.right = _empty;
       self.depth = 0;
-      return arr;
+      return arr2;
     }
   }
 };
@@ -9509,26 +9509,26 @@ function aoutput(out, instance) {
     throw new RangeError('"output" expected length >= ' + min6);
   }
 }
-function u32(arr) {
-  return new Uint32Array(arr.buffer, arr.byteOffset, Math.floor(arr.byteLength / 4));
+function u32(arr2) {
+  return new Uint32Array(arr2.buffer, arr2.byteOffset, Math.floor(arr2.byteLength / 4));
 }
 function clean(...arrays) {
   for (let i = 0; i < arrays.length; i++) {
     arrays[i].fill(0);
   }
 }
-function createView(arr) {
-  return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
+function createView(arr2) {
+  return new DataView(arr2.buffer, arr2.byteOffset, arr2.byteLength);
 }
 var isLE = /* @__PURE__ */ (() => new Uint8Array(new Uint32Array([287454020]).buffer)[0] === 68)();
 function byteSwap(word) {
   return word << 24 & 4278190080 | word << 8 & 16711680 | word >>> 8 & 65280 | word >>> 24 & 255;
 }
-function byteSwap32(arr) {
-  for (let i = 0; i < arr.length; i++) {
-    arr[i] = byteSwap(arr[i]);
+function byteSwap32(arr2) {
+  for (let i = 0; i < arr2.length; i++) {
+    arr2[i] = byteSwap(arr2[i]);
   }
-  return arr;
+  return arr2;
 }
 var swap32IfBE = isLE ? (u) => u : byteSwap32;
 function overlapBytes(a, b) {
@@ -9560,11 +9560,11 @@ function u64Lengths(dataLength, aadLength, isLE2) {
   anumber(dataLength);
   anumber(aadLength);
   abool(isLE2);
-  const num2 = new Uint8Array(16);
-  const view = createView(num2);
+  const num3 = new Uint8Array(16);
+  const view = createView(num3);
   view.setBigUint64(0, BigInt(aadLength), isLE2);
   view.setBigUint64(8, BigInt(dataLength), isLE2);
-  return num2;
+  return num3;
 }
 function isAligned32(bytes2) {
   return bytes2.byteOffset % 4 === 0;
@@ -9572,7 +9572,7 @@ function isAligned32(bytes2) {
 function copyBytes(bytes2) {
   return Uint8Array.from(abytes(bytes2));
 }
-var encodeStr = (str) => Uint8Array.from(str.split(""), (c) => c.charCodeAt(0));
+var encodeStr = (str2) => Uint8Array.from(str2.split(""), (c) => c.charCodeAt(0));
 var sigma16_32 = /* @__PURE__ */ (() => swap32IfBE(u32(encodeStr("expand 16-byte k"))))();
 var sigma32_32 = /* @__PURE__ */ (() => swap32IfBE(u32(encodeStr("expand 32-byte k"))))();
 function rotl(a, b) {
@@ -10768,8 +10768,8 @@ var publicKey = (algorithm, bytes2) => fromBytes("KeyAgreement", "publicKey", Pu
 var toBytes6 = (key5) => toBytes5(family, key5);
 
 // tools/node_modules/effect/dist/internal/base64.js
-var decodeNative = (str, decodedLength, options2) => {
-  if (str.length < 128) return void 0;
+var decodeNative = (str2, decodedLength, options2) => {
+  if (str2.length < 128) return void 0;
   const NativeUint8Array = Uint8Array;
   if (typeof NativeUint8Array.fromBase64 !== "function") {
     const Buffer2 = getBuffer();
@@ -10777,11 +10777,11 @@ var decodeNative = (str, decodedLength, options2) => {
     const encoding = options2?.alphabet ?? "base64";
     const bytes2 = new Uint8Array(decodedLength);
     const buffer4 = Buffer2.from(bytes2.buffer);
-    const canonical2 = options2 !== void 0 && str.endsWith("=") ? str.slice(0, str.indexOf("=")) : str;
-    return buffer4.write(str, encoding) === decodedLength && buffer4.toString(encoding) === canonical2 ? bytes2 : null;
+    const canonical2 = options2 !== void 0 && str2.endsWith("=") ? str2.slice(0, str2.indexOf("=")) : str2;
+    return buffer4.write(str2, encoding) === decodedLength && buffer4.toString(encoding) === canonical2 ? bytes2 : null;
   }
   try {
-    const bytes2 = NativeUint8Array.fromBase64(str, options2);
+    const bytes2 = NativeUint8Array.fromBase64(str2, options2);
     return bytes2.length === decodedLength ? bytes2 : null;
   } catch {
     return null;
@@ -10802,13 +10802,13 @@ var encodeBuffer = (bytes2, encoding) => {
   if (byteLength < 32) return void 0;
   return Buffer2.from(typedArrayBuffer.call(bytes2), typedArrayByteOffset.call(bytes2), byteLength).toString(encoding);
 };
-var stripCrlf = (str) => str.indexOf("\n") === -1 && str.indexOf("\r") === -1 ? str : str.replace(/[\n\r]/g, "");
+var stripCrlf = (str2) => str2.indexOf("\n") === -1 && str2.indexOf("\r") === -1 ? str2 : str2.replace(/[\n\r]/g, "");
 
 // tools/node_modules/effect/dist/encoding/Base64Url.js
 var encode2 = (input) => encodeBytes(toBytes7(input), false);
 var encodePadded = (input) => encodeBytes(toBytes7(input), true);
-var decode2 = (str) => {
-  const stripped = stripCrlf(str);
+var decode2 = (str2) => {
+  const stripped = stripCrlf(str2);
   const length2 = stripped.length;
   const padded = stripped.endsWith("=");
   if (padded ? length2 % 4 !== 0 : length2 % 4 === 1) {
@@ -10931,15 +10931,15 @@ var paddingCode = /* @__PURE__ */ "=".charCodeAt(0);
 var padding = ["", "", "==", "="];
 var codes = /* @__PURE__ */ new Uint8Array(128);
 for (let i = 0; i < alphabet.length; i++) codes[/* @__PURE__ */ alphabet.charCodeAt(i)] = i;
-var decodeString2 = (str) => map2(decode2(str), (_) => decoder2.decode(_));
+var decodeString2 = (str2) => map2(decode2(str2), (_) => decoder2.decode(_));
 var decoder2 = /* @__PURE__ */ new TextDecoder("utf-8", {
   ignoreBOM: true
 });
 
 // tools/node_modules/effect/dist/encoding/Base64.js
 var encode3 = (input) => encodeBytes2(typeof input === "string" ? encoder3.encode(input) : input);
-var decode3 = (str) => {
-  const stripped = stripCrlf(str);
+var decode3 = (str2) => {
+  const stripped = stripCrlf(str2);
   const length2 = stripped.length;
   if (length2 % 4 !== 0) {
     return fail2(new EncodingError({
@@ -10991,7 +10991,7 @@ var decode3 = (str) => {
     }));
   }
 };
-var decodeString3 = (str) => map2(decode3(str), (_) => decoder3.decode(_));
+var decodeString3 = (str2) => map2(decode3(str2), (_) => decoder3.decode(_));
 var encodeBytes2 = (bytes2) => {
   const length2 = bytes2.length;
   const toBase64 = Uint8Array.prototype.toBase64;
@@ -12787,60 +12787,60 @@ function serializeCookie(self) {
   if (error2 !== void 0) {
     throw error2;
   }
-  let str = self.name + "=" + self.valueEncoded;
+  let str2 = self.name + "=" + self.valueEncoded;
   if (self.options === void 0) {
-    return str;
+    return str2;
   }
   const options2 = self.options;
   if (options2.maxAge !== void 0) {
     const maxAge = toSeconds(fromInputUnsafe(options2.maxAge));
-    str += "; Max-Age=" + Math.trunc(maxAge);
+    str2 += "; Max-Age=" + Math.trunc(maxAge);
   }
   if (options2.domain !== void 0 && !options2.hostOnly) {
-    str += "; Domain=" + options2.domain;
+    str2 += "; Domain=" + options2.domain;
   }
   if (options2.path !== void 0) {
-    str += "; Path=" + options2.path;
+    str2 += "; Path=" + options2.path;
   }
   if (options2.priority !== void 0) {
     switch (options2.priority) {
       case "low":
-        str += "; Priority=Low";
+        str2 += "; Priority=Low";
         break;
       case "medium":
-        str += "; Priority=Medium";
+        str2 += "; Priority=Medium";
         break;
       case "high":
-        str += "; Priority=High";
+        str2 += "; Priority=High";
         break;
     }
   }
   if (options2.expires !== void 0) {
-    str += "; Expires=" + options2.expires.toUTCString();
+    str2 += "; Expires=" + options2.expires.toUTCString();
   }
   if (options2.httpOnly) {
-    str += "; HttpOnly";
+    str2 += "; HttpOnly";
   }
   if (options2.secure) {
-    str += "; Secure";
+    str2 += "; Secure";
   }
   if (options2.partitioned) {
-    str += "; Partitioned";
+    str2 += "; Partitioned";
   }
   if (options2.sameSite !== void 0) {
     switch (options2.sameSite) {
       case "lax":
-        str += "; SameSite=Lax";
+        str2 += "; SameSite=Lax";
         break;
       case "strict":
-        str += "; SameSite=Strict";
+        str2 += "; SameSite=Strict";
         break;
       case "none":
-        str += "; SameSite=None";
+        str2 += "; SameSite=None";
         break;
     }
   }
-  return str;
+  return str2;
 }
 var toRecord = (self) => {
   const record2 = {};
@@ -12935,11 +12935,11 @@ var scopeCookie = (url, cookie, now2) => {
     }
   });
 };
-var tryDecodeURIComponent = (str) => {
+var tryDecodeURIComponent = (str2) => {
   try {
-    return decodeURIComponent(str);
+    return decodeURIComponent(str2);
   } catch (_) {
-    return str;
+    return str2;
   }
 };
 
@@ -15792,9 +15792,9 @@ function getCandidateIndex(types2) {
       literalCandidates ??= /* @__PURE__ */ new Map();
       const literal = isLiteral(encoded2) ? encoded2.literal : encoded2.symbol;
       literalOf[i] = literal;
-      let arr = literalCandidates.get(literal);
-      if (!arr) literalCandidates.set(literal, arr = []);
-      arr.push(i);
+      let arr2 = literalCandidates.get(literal);
+      if (!arr2) literalCandidates.set(literal, arr2 = []);
+      arr2.push(i);
     } else {
       onlyLiterals = false;
     }
@@ -28626,19 +28626,19 @@ var flattenArray = (self) => transformPull(self, (pull2) => {
 var drain = (self) => transformPull(self, (pull2) => succeed7(forever3(pull2, {
   disableYield: true
 })));
-var filterArray = /* @__PURE__ */ dual(2, (self, predicate) => transformPull(self, (pull2) => succeed7(flatMap4(pull2, function loop(arr) {
+var filterArray = /* @__PURE__ */ dual(2, (self, predicate) => transformPull(self, (pull2) => succeed7(flatMap4(pull2, function loop(arr2) {
   const passes = [];
-  for (let i = 0; i < arr.length; i++) {
-    if (predicate(arr[i])) {
-      passes.push(arr[i]);
+  for (let i = 0; i < arr2.length; i++) {
+    if (predicate(arr2[i])) {
+      passes.push(arr2[i]);
     }
   }
   return isReadonlyArrayNonEmpty(passes) ? succeed7(passes) : flatMap4(pull2, loop);
 }))));
 var filterArrayEffect = /* @__PURE__ */ dual(2, (self, predicate) => transformPull(self, (pull2) => {
-  const f = flatMap4(pull2, (arr) => filter3(arr, predicate));
-  return succeed7(flatMap4(f, function loop(arr) {
-    return isReadonlyArrayNonEmpty(arr) ? succeed7(arr) : flatMap4(f, loop);
+  const f = flatMap4(pull2, (arr2) => filter3(arr2, predicate));
+  return succeed7(flatMap4(f, function loop(arr2) {
+    return isReadonlyArrayNonEmpty(arr2) ? succeed7(arr2) : flatMap4(f, loop);
   }));
 }));
 var mapAccum = /* @__PURE__ */ dual((args2) => isChannel(args2[0]), (self, initial2, f, options2) => fromTransform((upstream, scope3) => map7(toTransform(self)(upstream, scope3), (pull2) => {
@@ -28971,9 +28971,9 @@ var decode6 = (options2) => fromTransform((upstream, _scope) => sync3(() => {
       buffer4.push(event);
     }
   }, options2);
-  const pump = flatMap4(upstream, (arr) => {
-    for (let i = 0; i < arr.length; i++) {
-      const error2 = parser.feed(arr[i]);
+  const pump = flatMap4(upstream, (arr2) => {
+    for (let i = 0; i < arr2.length; i++) {
+      const error2 = parser.feed(arr2[i]);
       if (error2 !== void 0) {
         failure2 = error2;
         break;
@@ -29395,18 +29395,18 @@ var drop = /* @__PURE__ */ dual(2, (self, n2) => {
 var dropWhile = /* @__PURE__ */ dual(2, (self, predicate) => transformPull2(self, (pull2, _scope) => sync3(() => {
   let dropping3 = true;
   let index3 = 0;
-  const filtered = flatMap4(pull2, (arr) => {
-    const found = arr.findIndex((a) => !predicate(a, index3++));
+  const filtered = flatMap4(pull2, (arr2) => {
+    const found = arr2.findIndex((a) => !predicate(a, index3++));
     if (found === -1) return filtered;
     dropping3 = false;
-    return succeed7(arr.slice(found));
+    return succeed7(arr2.slice(found));
   });
   return suspend2(() => dropping3 ? filtered : pull2);
 })));
-var mapAccum2 = /* @__PURE__ */ dual((args2) => isStream(args2[0]), (self, initial2, f, options2) => fromChannel2(mapAccum(self.channel, initial2, (state2, arr) => {
+var mapAccum2 = /* @__PURE__ */ dual((args2) => isStream(args2[0]), (self, initial2, f, options2) => fromChannel2(mapAccum(self.channel, initial2, (state2, arr2) => {
   const acc = empty3();
-  for (let index3 = 0; index3 < arr.length; index3++) {
-    const [newState, values2] = f(state2, arr[index3]);
+  for (let index3 = 0; index3 < arr2.length; index3++) {
+    const [newState, values2] = f(state2, arr2[index3]);
     state2 = newState;
     for (let i = 0; i < values2.length; i++) {
       acc.push(values2[i]);
@@ -29415,8 +29415,8 @@ var mapAccum2 = /* @__PURE__ */ dual((args2) => isStream(args2[0]), (self, initi
   return [state2, isArrayNonEmpty2(acc) ? of(acc) : emptyArr];
 }, options2?.onHalt ? {
   onHalt(state2) {
-    const arr = options2.onHalt(state2);
-    return isReadonlyArrayNonEmpty(arr) ? of(arr) : emptyArr;
+    const arr2 = options2.onHalt(state2);
+    return isReadonlyArrayNonEmpty(arr2) ? of(arr2) : emptyArr;
   }
 } : void 0)));
 var emptyArr = /* @__PURE__ */ empty3();
@@ -29425,17 +29425,17 @@ var changes = (self) => changesWith(self, equals);
 var changesWith = /* @__PURE__ */ dual(2, (self, f) => transformPull2(self, (pull2, _scope) => sync3(() => {
   let first = true;
   let last;
-  return flatMap4(pull2, function loop(arr) {
+  return flatMap4(pull2, function loop(arr2) {
     const out = [];
     let i = 0;
     if (first) {
       first = false;
-      last = arr[0];
+      last = arr2[0];
       i = 1;
       out.push(last);
     }
-    for (; i < arr.length; i++) {
-      const a = arr[i];
+    for (; i < arr2.length; i++) {
+      const a = arr2[i];
       if (f(a, last)) continue;
       last = a;
       out.push(a);
@@ -29445,7 +29445,7 @@ var changesWith = /* @__PURE__ */ dual(2, (self, f) => transformPull2(self, (pul
 })));
 var decodeText2 = /* @__PURE__ */ dual((args2) => isStream(args2[0]), (self, options2) => self.channel.pipe(pipeTo(decodeText(options2?.encoding)), fromChannel2));
 var interruptWhen2 = /* @__PURE__ */ dual(2, (self, effect3) => fromChannel2(interruptWhen(self.channel, effect3)));
-var onFirst2 = /* @__PURE__ */ dual(2, (self, onFirst3) => fromChannel2(onFirst(self.channel, (arr) => onFirst3(arr[0]))));
+var onFirst2 = /* @__PURE__ */ dual(2, (self, onFirst3) => fromChannel2(onFirst(self.channel, (arr2) => onFirst3(arr2[0]))));
 var onEnd2 = /* @__PURE__ */ dual(2, (self, onEnd3) => fromChannel2(onEnd(self.channel, onEnd3)));
 var ensuring4 = /* @__PURE__ */ dual(2, (self, finalizer) => fromChannel2(ensuring3(self.channel, finalizer)));
 var provideContext4 = /* @__PURE__ */ dual(2, (self, context4) => fromChannel2(provideContext3(self.channel, context4)));
@@ -29461,11 +29461,11 @@ var withSpan4 = function() {
   return (self) => fromChannel2(withSpan3(self.channel, name, options2));
 };
 var runHead2 = (self) => map7(runHead(self.channel), map(getUnsafe2(0)));
-var runForEach2 = /* @__PURE__ */ dual(2, (self, f) => runForEach(self.channel, (arr) => {
+var runForEach2 = /* @__PURE__ */ dual(2, (self, f) => runForEach(self.channel, (arr2) => {
   let i = 0;
   return whileLoop2({
-    while: () => i < arr.length,
-    body: () => f(arr[i++]),
+    while: () => i < arr2.length,
+    body: () => f(arr2[i++]),
     step: constVoid
   });
 }));
@@ -33818,8 +33818,8 @@ var _MiddlewareImpl = class _MiddlewareImpl {
 var MiddlewareImpl = _MiddlewareImpl;
 var middlewareCache = /* @__PURE__ */ new WeakMap();
 var getMiddleware = (context4) => {
-  let arr = middlewareCache.get(context4);
-  if (arr) return arr;
+  let arr2 = middlewareCache.get(context4);
+  if (arr2) return arr2;
   const topLevel = empty3();
   let maxLength = 0;
   for (const [key5, value4] of context4.mapUnsafe) {
@@ -33831,20 +33831,20 @@ var getMiddleware = (context4) => {
     }
   }
   if (topLevel.length === 0) {
-    arr = [];
+    arr2 = [];
   } else {
     const middleware2 = /* @__PURE__ */ new Set();
     for (let i = maxLength - 1; i >= 0; i--) {
-      for (const arr2 of topLevel) {
-        if (i < arr2.length) {
-          middleware2.add(arr2[i]);
+      for (const arr3 of topLevel) {
+        if (i < arr3.length) {
+          middleware2.add(arr3[i]);
         }
       }
     }
-    arr = fromIterable(middleware2).reverse();
+    arr2 = fromIterable(middleware2).reverse();
   }
-  middlewareCache.set(context4, arr);
-  return arr;
+  middlewareCache.set(context4, arr2);
+  return arr2;
 };
 var disableLogger = middleware(withLoggerDisabled).layer;
 
@@ -60451,16 +60451,16 @@ function clean3(...arrays) {
     arrays[i].fill(0);
   }
 }
-function createView3(arr) {
-  return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
+function createView3(arr2) {
+  return new DataView(arr2.buffer, arr2.byteOffset, arr2.byteLength);
 }
 function rotr(word, shift) {
   return word << 32 - shift | word >>> shift;
 }
-function utf8ToBytes2(str) {
-  if (typeof str !== "string")
+function utf8ToBytes2(str2) {
+  if (typeof str2 !== "string")
     throw new Error("string expected");
-  return new Uint8Array(new TextEncoder().encode(str));
+  return new Uint8Array(new TextEncoder().encode(str2));
 }
 function toBytes12(data) {
   if (typeof data === "string")
@@ -61794,8 +61794,8 @@ var Uint8ArrayFromArrayBuffer = /* @__PURE__ */ ArrayBuffer2.pipe(/* @__PURE__ *
   decode(fromA) {
     return new Uint8Array(fromA);
   },
-  encode(arr) {
-    return arr.byteLength === arr.buffer.byteLength ? arr.buffer : arr.buffer.slice(arr.byteOffset, arr.byteOffset + arr.byteLength);
+  encode(arr2) {
+    return arr2.byteLength === arr2.buffer.byteLength ? arr2.buffer : arr2.buffer.slice(arr2.byteOffset, arr2.byteOffset + arr2.byteLength);
   }
 })));
 var StringFromArrayBuffer = /* @__PURE__ */ ArrayBuffer2.pipe(/* @__PURE__ */ decodeTo2(String6, /* @__PURE__ */ transform3({
@@ -61803,8 +61803,8 @@ var StringFromArrayBuffer = /* @__PURE__ */ ArrayBuffer2.pipe(/* @__PURE__ */ de
     return new TextDecoder().decode(fromA);
   },
   encode(toI) {
-    const arr = new TextEncoder().encode(toI);
-    return arr.byteLength === arr.buffer.byteLength ? arr.buffer : arr.buffer.slice(arr.byteOffset, arr.byteOffset + arr.byteLength);
+    const arr2 = new TextEncoder().encode(toI);
+    return arr2.byteLength === arr2.buffer.byteLength ? arr2.buffer : arr2.buffer.slice(arr2.byteOffset, arr2.byteOffset + arr2.byteLength);
   }
 })));
 var UnknownFromArrayBuffer = /* @__PURE__ */ StringFromArrayBuffer.pipe(/* @__PURE__ */ decodeTo2(/* @__PURE__ */ Union2([
@@ -73666,9 +73666,9 @@ function makeStream(ctx, stream3, initialValue2, services = empty()) {
   const run4 = scopedWith2((scope3) => flatMap4(toPullScoped(stream3.channel, scope3), (pull2) => whileLoop2({
     while: constTrue,
     body: () => pull2,
-    step(arr) {
+    step(arr2) {
       emitted = true;
-      ctx.setSelf(success(lastNonEmpty(arr), {
+      ctx.setSelf(success(lastNonEmpty(arr2), {
         waiting: true
       }));
     }
@@ -73701,9 +73701,9 @@ var subscriptionRef = (ref) => makeSubRef(readable((get16) => {
 }), readSubscriptionRef);
 var readSubscriptionRef = (get16, sub, services = empty()) => {
   if (isSubscriptionRef(sub)) {
-    get16.addFinalizer(changes2(sub).pipe(runForEachArray((arr) => {
-      for (let i = 0; i < arr.length; i++) {
-        get16.setSelf(arr[i]);
+    get16.addFinalizer(changes2(sub).pipe(runForEachArray((arr2) => {
+      for (let i = 0; i < arr2.length; i++) {
+        get16.setSelf(arr2[i]);
       }
       return void_3;
     }), runCallbackWith2(services)));
@@ -73797,7 +73797,7 @@ function makeResultFn(f, options2) {
           fibers.add(fiber2);
           const runningFibers = Array.from(fibers);
           fiber2.addObserver(() => fibers.delete(fiber2));
-          return map7(joinAll(runningFibers), (arr) => arr[0]);
+          return map7(joinAll(runningFibers), (arr2) => arr2[0]);
         });
       }
       return makeEffect2(get16, value4, initialValue2, services, false);
@@ -94559,100 +94559,6 @@ function applyOrchestrationV2ThreadTextDelta(projection, delta, options2) {
   }
 }
 
-// ../t3code-check/packages/client-runtime/src/state/threadRetention.ts
-var THREAD_SNAPSHOT_IDLE_TTL_MS = 5 * 6e4;
-
-// ../t3code-check/packages/client-runtime/src/state/threadHistoryController.ts
-var ThreadHistoryController = class extends Service()("@t3tools/client-runtime/state/threadHistoryController") {
-};
-var layer16 = effect(
-  ThreadHistoryController,
-  gen2(function* () {
-    const handlers = yield* make39(/* @__PURE__ */ new Map());
-    return ThreadHistoryController.of({
-      register: fn2("ThreadHistoryController.register")(
-        function(environmentId, threadId, handler) {
-          return update(handlers, (current) => {
-            const next2 = new Map(current);
-            next2.set(threadKey({ environmentId, threadId }), handler);
-            return next2;
-          }).pipe(
-            as2({
-              environmentId,
-              threadId,
-              handler
-            })
-          );
-        }
-      ),
-      unregister: fn2("ThreadHistoryController.unregister")(function(registration) {
-        return update(handlers, (current) => {
-          const key5 = threadKey({
-            environmentId: registration.environmentId,
-            threadId: registration.threadId
-          });
-          if (current.get(key5) !== registration.handler) {
-            return current;
-          }
-          const next2 = new Map(current);
-          next2.delete(key5);
-          return next2;
-        });
-      }),
-      loadEarlier: fn2("ThreadHistoryController.loadEarlier")(
-        function(environmentId, threadId, throughEntryId, workAnchorId, range2) {
-          return get8(handlers).pipe(
-            flatMap4((current) => {
-              const handler = current.get(threadKey({ environmentId, threadId }));
-              if (handler === void 0) {
-                return succeed7({ _tag: "noop" });
-              }
-              return handler.loadEarlier(throughEntryId, workAnchorId, range2);
-            })
-          );
-        }
-      ),
-      reconcilePendingWork: fn2("ThreadHistoryController.reconcilePendingWork")(
-        function(environmentId, threadId) {
-          return get8(handlers).pipe(
-            flatMap4(
-              (current) => current.get(threadKey({ environmentId, threadId }))?.reconcilePendingWork() ?? void_3
-            )
-          );
-        }
-      )
-    });
-  })
-);
-
-// ../t3code-check/packages/client-runtime/src/state/threadHistoryHttp.ts
-var DEFAULT_THREAD_HISTORY_TIMEOUT_MS = 6e3;
-var fetchEnvironmentThreadHistoryPage = fn2(
-  "clientRuntime.state.fetchEnvironmentThreadHistoryPage"
-)(function* (input) {
-  const endpoint = {
-    params: { threadId: input.threadId },
-    query: {
-      cursor: input.cursor,
-      dedupeBodies: "1",
-      compactIds: "1",
-      compactItemBodies: "1",
-      ...input.view === void 0 ? { deferWork: "1", ...input.deferTurns === false ? {} : { deferTurns: "1" } } : {},
-      ...input.detach === true ? { detach: "1" } : {},
-      ...input.view === void 0 ? {} : { view: input.view },
-      ...input.throughEntryId === void 0 ? {} : { throughEntryId: input.throughEntryId }
-    }
-  };
-  return yield* executeAuthenticatedEnvironmentHttpRequest({
-    ...input,
-    group: "orchestration",
-    method: "GET",
-    url: (urls) => urls.threadHistoryPage(endpoint),
-    timeoutMs: input.timeoutMs ?? DEFAULT_THREAD_HISTORY_TIMEOUT_MS,
-    request: ({ client, headers }) => client.threadHistoryPage({ ...endpoint, headers: withOrchestrationProtocolHeader(headers) })
-  }).pipe(map7(restoreHistoryPageBodies));
-});
-
 // ../t3code-check/packages/client-runtime/src/state/threadHistoryMerge.ts
 function oldestHistorySeam(items) {
   const first = items.find((row) => row.item.type !== "run_interrupt_request");
@@ -95157,6 +95063,146 @@ function nextEarlierHistoryContinuationBudget(page, budget) {
   }
   return { pages, items, bytes: bytes2 };
 }
+
+// ../t3code-check/packages/client-runtime/src/state/threadStream.ts
+var initialThreadStreamState = {
+  projection: null,
+  sequence: 0,
+  partial: null,
+  historyCursor: null
+};
+function applyThreadStreamItem(state2, item) {
+  if (item.kind === "snapshot") {
+    return {
+      projection: boundedSnapshotProjection(item),
+      sequence: item.snapshotSequence,
+      partial: item.hasMoreHistory === true || (item.historyCursor ?? null) !== null ? { latestLocalTurnOrdinal: item.latestLocalTurnOrdinal ?? null } : null,
+      historyCursor: item.hasMoreHistory === true ? item.historyCursor ?? null : null
+    };
+  }
+  if (item.kind === "synchronized" || item.sequence <= state2.sequence) return state2;
+  if (item.kind === "unknown-event") return { ...state2, sequence: item.sequence };
+  if (item.kind === "text-delta") {
+    const projection2 = applyOrchestrationV2ThreadTextDelta(
+      state2.projection,
+      item,
+      state2.partial === null ? void 0 : { partialTimeline: true, ...state2.partial }
+    );
+    if (projection2 === null) return state2;
+    return {
+      ...state2,
+      projection: projection2,
+      sequence: item.sequence
+    };
+  }
+  const projection = applyOrchestrationV2ProjectionEvent(
+    state2.projection,
+    item.event,
+    state2.partial === null ? void 0 : { partialTimeline: true, ...state2.partial }
+  ) ?? state2.projection;
+  const turnItem = item.event.type === "turn-item.updated" ? item.event.payload : null;
+  const watermark = state2.partial?.latestLocalTurnOrdinal ?? null;
+  return {
+    ...state2,
+    projection,
+    sequence: item.sequence,
+    partial: state2.partial !== null && turnItem !== null && (watermark === null || turnItem.ordinal > watermark) ? { latestLocalTurnOrdinal: turnItem.ordinal } : state2.partial
+  };
+}
+
+// ../t3code-check/packages/client-runtime/src/state/threadRetention.ts
+var THREAD_SNAPSHOT_IDLE_TTL_MS = 5 * 6e4;
+
+// ../t3code-check/packages/client-runtime/src/state/threadHistoryController.ts
+var ThreadHistoryController = class extends Service()("@t3tools/client-runtime/state/threadHistoryController") {
+};
+var layer16 = effect(
+  ThreadHistoryController,
+  gen2(function* () {
+    const handlers = yield* make39(/* @__PURE__ */ new Map());
+    return ThreadHistoryController.of({
+      register: fn2("ThreadHistoryController.register")(
+        function(environmentId, threadId, handler) {
+          return update(handlers, (current) => {
+            const next2 = new Map(current);
+            next2.set(threadKey({ environmentId, threadId }), handler);
+            return next2;
+          }).pipe(
+            as2({
+              environmentId,
+              threadId,
+              handler
+            })
+          );
+        }
+      ),
+      unregister: fn2("ThreadHistoryController.unregister")(function(registration) {
+        return update(handlers, (current) => {
+          const key5 = threadKey({
+            environmentId: registration.environmentId,
+            threadId: registration.threadId
+          });
+          if (current.get(key5) !== registration.handler) {
+            return current;
+          }
+          const next2 = new Map(current);
+          next2.delete(key5);
+          return next2;
+        });
+      }),
+      loadEarlier: fn2("ThreadHistoryController.loadEarlier")(
+        function(environmentId, threadId, throughEntryId, workAnchorId, range2) {
+          return get8(handlers).pipe(
+            flatMap4((current) => {
+              const handler = current.get(threadKey({ environmentId, threadId }));
+              if (handler === void 0) {
+                return succeed7({ _tag: "noop" });
+              }
+              return handler.loadEarlier(throughEntryId, workAnchorId, range2);
+            })
+          );
+        }
+      ),
+      reconcilePendingWork: fn2("ThreadHistoryController.reconcilePendingWork")(
+        function(environmentId, threadId) {
+          return get8(handlers).pipe(
+            flatMap4(
+              (current) => current.get(threadKey({ environmentId, threadId }))?.reconcilePendingWork() ?? void_3
+            )
+          );
+        }
+      )
+    });
+  })
+);
+
+// ../t3code-check/packages/client-runtime/src/state/threadHistoryHttp.ts
+var DEFAULT_THREAD_HISTORY_TIMEOUT_MS = 6e3;
+var fetchEnvironmentThreadHistoryPage = fn2(
+  "clientRuntime.state.fetchEnvironmentThreadHistoryPage"
+)(function* (input) {
+  const endpoint = {
+    params: { threadId: input.threadId },
+    query: {
+      cursor: input.cursor,
+      dedupeBodies: "1",
+      compactIds: "1",
+      compactItemBodies: "1",
+      ...input.view === void 0 ? { deferWork: "1", ...input.deferTurns === false ? {} : { deferTurns: "1" } } : {},
+      ...input.detach === true ? { detach: "1" } : {},
+      ...input.view === void 0 ? {} : { view: input.view },
+      ...input.throughEntryId === void 0 ? {} : { throughEntryId: input.throughEntryId }
+    }
+  };
+  return yield* executeAuthenticatedEnvironmentHttpRequest({
+    ...input,
+    group: "orchestration",
+    method: "GET",
+    url: (urls) => urls.threadHistoryPage(endpoint),
+    timeoutMs: input.timeoutMs ?? DEFAULT_THREAD_HISTORY_TIMEOUT_MS,
+    request: ({ client, headers }) => client.threadHistoryPage({ ...endpoint, headers: withOrchestrationProtocolHeader(headers) })
+  }).pipe(map7(restoreHistoryPageBodies));
+});
 
 // ../t3code-check/packages/client-runtime/src/state/threadSnapshotHttp.ts
 var ThreadSnapshotLoader = class extends Service()("@t3tools/client-runtime/state/threadSnapshotHttp/ThreadSnapshotLoader") {
@@ -97040,11 +97086,45 @@ function base64ToBytes(base64) {
   return Uint8Array.from(bytes2);
 }
 function makeResponse2(url, status2, headers, bodyText, bodyBase64) {
+  const normalizedPairs = [];
   const headerMap = /* @__PURE__ */ new Map();
-  for (const [name, value4] of headers) headerMap.set(name.toLowerCase(), value4);
+  const setCookies = [];
+  for (const [rawName, rawValue] of headers) {
+    const name = rawName.toLowerCase();
+    const value4 = String(rawValue);
+    normalizedPairs.push([name, value4]);
+    if (name === "set-cookie") {
+      setCookies.push(value4);
+    }
+    const existing = headerMap.get(name);
+    headerMap.set(name, existing === void 0 ? value4 : `${existing}, ${value4}`);
+  }
   const headerView = {
     get(name) {
       return headerMap.get(name.toLowerCase()) ?? null;
+    },
+    has(name) {
+      return headerMap.has(name.toLowerCase());
+    },
+    getSetCookie() {
+      return setCookies.slice();
+    },
+    entries() {
+      return normalizedPairs.values();
+    },
+    keys() {
+      return normalizedPairs.map(([name]) => name).values();
+    },
+    values() {
+      return normalizedPairs.map(([, value4]) => value4).values();
+    },
+    forEach(callback4) {
+      for (const [name, value4] of normalizedPairs) {
+        callback4(value4, name);
+      }
+    },
+    [Symbol.iterator]() {
+      return normalizedPairs.values();
     }
   };
   let used = false;
@@ -98089,8 +98169,8 @@ function abool3(title, value4) {
   if (typeof value4 !== "boolean")
     throw new Error(title + " boolean expected, got " + value4);
 }
-function numberToHexUnpadded(num2) {
-  const hex2 = num2.toString(16);
+function numberToHexUnpadded(num3) {
+  const hex2 = num3.toString(16);
   return hex2.length & 1 ? "0" + hex2 : hex2;
 }
 function hexToNumber(hex2) {
@@ -98206,7 +98286,7 @@ function bitLen(n2) {
 }
 var bitMask = (n2) => (_1n << BigInt(n2)) - _1n;
 var u8n = (len) => new Uint8Array(len);
-var u8fr = (arr) => Uint8Array.from(arr);
+var u8fr = (arr2) => Uint8Array.from(arr2);
 function createHmacDrbg(hashLen, qByteLen, hmacFn) {
   if (typeof hashLen !== "number" || hashLen < 2)
     throw new Error("hashLen must be a number");
@@ -98434,15 +98514,15 @@ function validateField(field) {
   }, initial2);
   return validateObject(field, opts);
 }
-function FpPow(Fp, num2, power) {
+function FpPow(Fp, num3, power) {
   if (power < _0n2)
     throw new Error("invalid exponent, negatives unsupported");
   if (power === _0n2)
     return Fp.ONE;
   if (power === _1n2)
-    return num2;
+    return num3;
   let p = Fp.ONE;
-  let d = num2;
+  let d = num3;
   while (power > _0n2) {
     if (power & _1n2)
       p = Fp.mul(p, d);
@@ -98453,18 +98533,18 @@ function FpPow(Fp, num2, power) {
 }
 function FpInvertBatch(Fp, nums, passZero = false) {
   const inverted = new Array(nums.length).fill(passZero ? Fp.ZERO : void 0);
-  const multipliedAcc = nums.reduce((acc, num2, i) => {
-    if (Fp.is0(num2))
+  const multipliedAcc = nums.reduce((acc, num3, i) => {
+    if (Fp.is0(num3))
       return acc;
     inverted[i] = acc;
-    return Fp.mul(acc, num2);
+    return Fp.mul(acc, num3);
   }, Fp.ONE);
   const invertedAcc = Fp.inv(multipliedAcc);
-  nums.reduceRight((acc, num2, i) => {
-    if (Fp.is0(num2))
+  nums.reduceRight((acc, num3, i) => {
+    if (Fp.is0(num3))
       return acc;
     inverted[i] = Fp.mul(acc, inverted[i]);
-    return Fp.mul(acc, num2);
+    return Fp.mul(acc, num3);
   }, invertedAcc);
   return inverted;
 }
@@ -98500,34 +98580,34 @@ function Field(ORDER, bitLen2, isLE2 = false, redef = {}) {
     MASK: bitMask(BITS),
     ZERO: _0n2,
     ONE: _1n2,
-    create: (num2) => mod(num2, ORDER),
-    isValid: (num2) => {
-      if (typeof num2 !== "bigint")
-        throw new Error("invalid field element: expected bigint, got " + typeof num2);
-      return _0n2 <= num2 && num2 < ORDER;
+    create: (num3) => mod(num3, ORDER),
+    isValid: (num3) => {
+      if (typeof num3 !== "bigint")
+        throw new Error("invalid field element: expected bigint, got " + typeof num3);
+      return _0n2 <= num3 && num3 < ORDER;
     },
-    is0: (num2) => num2 === _0n2,
-    isOdd: (num2) => (num2 & _1n2) === _1n2,
-    neg: (num2) => mod(-num2, ORDER),
+    is0: (num3) => num3 === _0n2,
+    isOdd: (num3) => (num3 & _1n2) === _1n2,
+    neg: (num3) => mod(-num3, ORDER),
     eql: (lhs, rhs) => lhs === rhs,
-    sqr: (num2) => mod(num2 * num2, ORDER),
+    sqr: (num3) => mod(num3 * num3, ORDER),
     add: (lhs, rhs) => mod(lhs + rhs, ORDER),
     sub: (lhs, rhs) => mod(lhs - rhs, ORDER),
     mul: (lhs, rhs) => mod(lhs * rhs, ORDER),
-    pow: (num2, power) => FpPow(f, num2, power),
+    pow: (num3, power) => FpPow(f, num3, power),
     div: (lhs, rhs) => mod(lhs * invert(rhs, ORDER), ORDER),
     // Same as above, but doesn't normalize
-    sqrN: (num2) => num2 * num2,
+    sqrN: (num3) => num3 * num3,
     addN: (lhs, rhs) => lhs + rhs,
     subN: (lhs, rhs) => lhs - rhs,
     mulN: (lhs, rhs) => lhs * rhs,
-    inv: (num2) => invert(num2, ORDER),
+    inv: (num3) => invert(num3, ORDER),
     sqrt: redef.sqrt || ((n2) => {
       if (!sqrtP)
         sqrtP = FpSqrt(ORDER);
       return sqrtP(f, n2);
     }),
-    toBytes: (num2) => isLE2 ? numberToBytesLE(num2, BYTES) : numberToBytesBE(num2, BYTES),
+    toBytes: (num3) => isLE2 ? numberToBytesLE(num3, BYTES) : numberToBytesBE(num3, BYTES),
     fromBytes: (bytes2) => {
       if (bytes2.length !== BYTES)
         throw new Error("Field.fromBytes: expected " + BYTES + " bytes, got " + bytes2.length);
@@ -98557,8 +98637,8 @@ function mapHashToField(key5, fieldOrder, isLE2 = false) {
   const minLen = getMinHashLength(fieldOrder);
   if (len < 16 || len < minLen || len > 1024)
     throw new Error("expected " + minLen + "-1024 bytes of input, got " + len);
-  const num2 = isLE2 ? bytesToNumberLE(key5) : bytesToNumberBE(key5);
-  const reduced = mod(num2, fieldOrder - _1n2) + _1n2;
+  const num3 = isLE2 ? bytesToNumberLE(key5) : bytesToNumberBE(key5);
+  const reduced = mod(num3, fieldOrder - _1n2) + _1n2;
   return isLE2 ? numberToBytesLE(reduced, fieldLen) : numberToBytesBE(reduced, fieldLen);
 }
 
@@ -98893,11 +98973,11 @@ var DER = {
   // - add zero byte if exists
   // - if next byte doesn't have a flag, leading zero is not allowed (minimal encoding)
   _int: {
-    encode(num2) {
+    encode(num3) {
       const { Err: E } = DER;
-      if (num2 < _0n4)
+      if (num3 < _0n4)
         throw new E("integer: negative integers are not allowed");
-      let hex2 = numberToHexUnpadded(num2);
+      let hex2 = numberToHexUnpadded(num3);
       if (Number.parseInt(hex2[0], 16) & 8)
         hex2 = "00" + hex2;
       if (hex2.length & 1)
@@ -98933,8 +99013,8 @@ var DER = {
     return tlv.encode(48, seq);
   }
 };
-function numToSizedHex(num2, size7) {
-  return bytesToHex2(numberToBytesBE(num2, size7));
+function numToSizedHex(num3, size7) {
+  return bytesToHex2(numberToBytesBE(num3, size7));
 }
 var _0n4 = BigInt(0);
 var _1n4 = BigInt(1);
@@ -98972,8 +99052,8 @@ function weierstrassPoints(opts) {
   const _27b2 = Fp.mul(Fp.sqr(CURVE.b), BigInt(27));
   if (Fp.is0(Fp.add(_4a3, _27b2)))
     throw new Error("bad curve params: a or b");
-  function isWithinCurveOrder(num2) {
-    return inRange(num2, _1n4, CURVE.n);
+  function isWithinCurveOrder(num3) {
+    return inRange(num3, _1n4, CURVE.n);
   }
   function normPrivateKeyToScalar(key5) {
     const { allowedPrivateKeyLengths: lengths, nByteLength, wrapPrivateKey, n: N } = CURVE;
@@ -98984,16 +99064,16 @@ function weierstrassPoints(opts) {
         throw new Error("invalid private key");
       key5 = key5.padStart(nByteLength * 2, "0");
     }
-    let num2;
+    let num3;
     try {
-      num2 = typeof key5 === "bigint" ? key5 : bytesToNumberBE(ensureBytes("private key", key5, nByteLength));
+      num3 = typeof key5 === "bigint" ? key5 : bytesToNumberBE(ensureBytes("private key", key5, nByteLength));
     } catch (error2) {
       throw new Error("invalid private key, expected hex or " + nByteLength + " bytes, got " + typeof key5);
     }
     if (wrapPrivateKey)
-      num2 = mod(num2, N);
-    aInRange("private key", num2, _1n4, N);
-    return num2;
+      num3 = mod(num3, N);
+    aInRange("private key", num3, _1n4, N);
+    return num3;
   }
   function aprjpoint(other) {
     if (!(other instanceof Point))
@@ -99453,14 +99533,14 @@ function weierstrass(curveDef) {
       return new Signature2(this.r, this.s, recovery);
     }
     recoverPublicKey(msgHash) {
-      const { r, s, recovery: rec } = this;
+      const { r, s, recovery: rec2 } = this;
       const h = bits2int_modN(ensureBytes("msgHash", msgHash));
-      if (rec == null || ![0, 1, 2, 3].includes(rec))
+      if (rec2 == null || ![0, 1, 2, 3].includes(rec2))
         throw new Error("recovery id invalid");
-      const radj = rec === 2 || rec === 3 ? r + CURVE.n : r;
+      const radj = rec2 === 2 || rec2 === 3 ? r + CURVE.n : r;
       if (radj >= Fp.ORDER)
         throw new Error("recovery id 2 or 3 invalid");
-      const prefix = (rec & 1) === 0 ? "02" : "03";
+      const prefix = (rec2 & 1) === 0 ? "02" : "03";
       const R = Point.fromHex(prefix + numToSizedHex(radj, Fp.BYTES));
       const ir = invN(radj);
       const u1 = modN(-h * ir);
@@ -99534,8 +99614,8 @@ function weierstrass(curveDef) {
       return false;
     if (item instanceof Point)
       return true;
-    const arr = ensureBytes("key", item);
-    const len = arr.length;
+    const arr2 = ensureBytes("key", item);
+    const len = arr2.length;
     const fpl = Fp.BYTES;
     const compLen = fpl + 1;
     const uncompLen = 2 * fpl + 1;
@@ -99556,17 +99636,17 @@ function weierstrass(curveDef) {
   const bits2int = CURVE.bits2int || function(bytes2) {
     if (bytes2.length > 8192)
       throw new Error("input is too large");
-    const num2 = bytesToNumberBE(bytes2);
+    const num3 = bytesToNumberBE(bytes2);
     const delta = bytes2.length * 8 - nBitLength;
-    return delta > 0 ? num2 >> BigInt(delta) : num2;
+    return delta > 0 ? num3 >> BigInt(delta) : num3;
   };
   const bits2int_modN = CURVE.bits2int_modN || function(bytes2) {
     return modN(bits2int(bytes2));
   };
   const ORDER_MASK = bitMask(nBitLength);
-  function int2octets(num2) {
-    aInRange("num < 2^" + nBitLength, num2, _0n4, ORDER_MASK);
-    return numberToBytesBE(num2, nByteLength);
+  function int2octets(num3) {
+    aInRange("num < 2^" + nBitLength, num3, _0n4, ORDER_MASK);
+    return numberToBytesBE(num3, nByteLength);
   }
   function prepSig(msgHash, privateKey3, opts = defaultSigOpts) {
     if (["recovered", "canonical"].some((k) => k in opts))
@@ -100221,13 +100301,17 @@ var layerHost = mergeAll2(
   ohosHttpLayer,
   ohosCryptoLayer,
   ohosStorageLayer,
-  ohosPlatformLayer
+  ohosPlatformLayer,
+  // Server enforces authorization authoritatively on every socket/RPC call; pass client-side guard.
+  succeed6(RpcPermissionGuard, { authorize: () => void_3 })
 );
 var layerHostWithRelay = ohosRelayLayer.pipe(provideMerge(layerHost));
-var layerConnection = mergeAll2(shellSnapshotHttp_exports.layer).pipe(
+var layerConnection = mergeAll2(
+  shellSnapshotHttp_exports.layer,
+  boundedThreadSnapshotHttp_exports.layer
+).pipe(
   provideMerge(
     layer_exports2.layerWithOptions({
-      // A phone/tablet uses the responsive route order; 2in1 could opt into "saved".
       routeOrder: "responsive",
       ...serverConfigOptions,
       // HarmonyOS sockets carry handshake headers natively, so skip the browser ticket exchange.
@@ -100238,6 +100322,521 @@ var layerConnection = mergeAll2(shellSnapshotHttp_exports.layer).pipe(
   provideMerge(layerHostWithRelay)
 );
 
+// runtime/src/projectors.ts
+function rec(value4) {
+  return value4 !== null && typeof value4 === "object" && !Array.isArray(value4) ? value4 : {};
+}
+function arr(value4) {
+  return Array.isArray(value4) ? value4 : [];
+}
+function str(value4, fallback = "") {
+  return typeof value4 === "string" ? value4 : fallback;
+}
+function num2(value4, fallback = 0) {
+  return typeof value4 === "number" && Number.isFinite(value4) ? value4 : fallback;
+}
+function isoTime(value4) {
+  if (typeof value4 === "string") return value4;
+  if (value4 !== null && typeof value4 === "object") {
+    const asObj = value4;
+    if (typeof asObj.epochMillis === "number") {
+      return new Date(asObj.epochMillis).toISOString();
+    }
+    if (typeof asObj.toString === "function") {
+      const s = asObj.toString();
+      if (s !== "[object Object]") return s;
+    }
+  }
+  return "";
+}
+function projectThreadView(projectionRaw, fallbackThreadId) {
+  const proj = rec(projectionRaw);
+  const thread = rec(proj["thread"]);
+  const id2 = str(thread["id"], fallbackThreadId);
+  const title = str(thread["title"], "Thread");
+  const projectId = str(thread["projectId"]);
+  const branch = str(thread["branch"]);
+  const worktreePath = str(thread["worktreePath"]);
+  let isRunning = false;
+  try {
+    isRunning = isOrchestrationV2WorkActive(projectionRaw);
+  } catch {
+    isRunning = false;
+  }
+  let activeRunId = "";
+  const runs = arr(proj["runs"]);
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const r = rec(runs[i]);
+    const st = str(r["status"]).toLowerCase();
+    if (st === "running" || st === "queued" || st === "waiting" || st === "preparing") {
+      isRunning = true;
+      activeRunId = str(r["id"]);
+      break;
+    }
+  }
+  const messagesById = /* @__PURE__ */ new Map();
+  const rawMessages = arr(proj["messages"]);
+  for (const m2 of rawMessages) {
+    const mr = rec(m2);
+    const mid = str(mr["id"]);
+    if (mid.length > 0) messagesById.set(mid, mr);
+  }
+  const plansById = /* @__PURE__ */ new Map();
+  for (const p of arr(proj["plans"])) {
+    const pr = rec(p);
+    const pid = str(pr["id"]);
+    if (pid.length > 0) plansById.set(pid, pr);
+  }
+  const pendingRequests = [];
+  const pendingByNodeId = /* @__PURE__ */ new Map();
+  for (const reqRaw of arr(proj["runtimeRequests"])) {
+    const rr = rec(reqRaw);
+    if (str(rr["status"]) !== "pending") continue;
+    const requestId = str(rr["id"]);
+    if (requestId.length === 0) continue;
+    const kind = str(rr["kind"], "approval");
+    const detailText = str(rr["detail"]) || str(rr["title"]) || str(rec(rr["payload"])["command"]) || str(rec(rr["payload"])["reason"]) || `${kind} approval requested`;
+    const view = {
+      requestId,
+      kind,
+      title: str(rr["title"], kind === "user_input" ? "Input requested" : "Approval needed"),
+      detail: detailText
+    };
+    pendingRequests.push(view);
+    const nodeId = str(rr["nodeId"]);
+    if (nodeId.length > 0) pendingByNodeId.set(nodeId, view);
+  }
+  const items = [];
+  const seenMessageIds = /* @__PURE__ */ new Set();
+  const turnRows = arr(proj["visibleTurnItems"]).length > 0 ? arr(proj["visibleTurnItems"]) : arr(proj["turnItems"]);
+  for (const row of turnRows) {
+    const outer = rec(row);
+    const item = outer["item"] !== void 0 && outer["item"] !== null ? rec(outer["item"]) : outer;
+    const type = str(item["type"]).toLowerCase();
+    const itemId = str(item["id"]) || str(outer["sourceItemId"]);
+    const nodeId = str(item["nodeId"]);
+    const pendingForNode = nodeId.length > 0 ? pendingByNodeId.get(nodeId) : void 0;
+    if (type === "user_message" || type === "assistant_message" || type === "system_message") {
+      const mid = str(item["messageId"]);
+      const msg2 = mid.length > 0 ? messagesById.get(mid) : void 0;
+      if (mid.length > 0) seenMessageIds.add(mid);
+      const role = str(msg2?.["role"]) || (type === "user_message" ? "user" : type === "assistant_message" ? "assistant" : "system");
+      const text7 = str(msg2?.["text"]) || str(item["text"]);
+      if (text7.length === 0 && msg2?.["streaming"] !== true) continue;
+      items.push({
+        id: itemId || mid || `msg-${items.length}`,
+        kind: role === "user" ? "user" : role === "assistant" ? "assistant" : "system",
+        title: role === "user" ? "You" : role === "assistant" ? "Assistant" : "System",
+        text: text7,
+        createdAt: isoTime(msg2?.["createdAt"] ?? item["updatedAt"]),
+        streaming: msg2?.["streaming"] === true,
+        awaitingInput: pendingForNode !== void 0,
+        requestId: pendingForNode?.requestId ?? "",
+        toolStatus: ""
+      });
+      continue;
+    }
+    if (type.includes("tool") || type === "command_execution" || type === "file_change" || type === "mcp_tool_call") {
+      const toolTitle = str(item["title"]) || str(item["toolName"]) || str(item["name"]) || str(item["command"]) || type;
+      const summary = str(item["detail"]) || str(item["summary"]) || str(item["command"]) || str(item["output"]) || toolTitle;
+      const toolStatus = str(item["status"]);
+      items.push({
+        id: itemId || `tool-${items.length}`,
+        kind: "tool",
+        title: toolTitle,
+        text: summary,
+        createdAt: isoTime(item["updatedAt"] ?? item["startedAt"]),
+        streaming: toolStatus === "running" || toolStatus === "in_progress",
+        awaitingInput: pendingForNode !== void 0,
+        requestId: pendingForNode?.requestId ?? "",
+        toolStatus
+      });
+      continue;
+    }
+    if (type.includes("plan")) {
+      const planId = str(item["planId"]);
+      const plan = planId.length > 0 ? plansById.get(planId) : void 0;
+      let planText = str(plan?.["markdown"]) || str(item["markdown"]) || str(item["text"]);
+      if (planText.length === 0 && Array.isArray(plan?.["steps"])) {
+        planText = plan["steps"].map((s) => {
+          const sr = rec(s);
+          const mark = str(sr["status"]) === "completed" ? "[x]" : "[ ]";
+          return `- ${mark} ${str(sr["step"] ?? sr["label"] ?? sr["title"])}`;
+        }).join("\n");
+      }
+      if (planText.length === 0) continue;
+      items.push({
+        id: itemId || planId || `plan-${items.length}`,
+        kind: "plan",
+        title: "Plan",
+        text: planText,
+        createdAt: isoTime(plan?.["updatedAt"] ?? item["updatedAt"]),
+        streaming: false,
+        awaitingInput: pendingForNode !== void 0,
+        requestId: pendingForNode?.requestId ?? "",
+        toolStatus: str(plan?.["status"])
+      });
+      continue;
+    }
+    if (type === "notification") {
+      const notifText = str(item["detail"]) || str(item["title"]) || str(item["message"]);
+      if (notifText.length === 0) continue;
+      items.push({
+        id: itemId || `notif-${items.length}`,
+        kind: "system",
+        title: str(item["title"], "Notice"),
+        text: notifText,
+        createdAt: isoTime(item["updatedAt"]),
+        streaming: false,
+        awaitingInput: false,
+        requestId: "",
+        toolStatus: ""
+      });
+    }
+  }
+  for (const m2 of rawMessages) {
+    const mr = rec(m2);
+    const mid = str(mr["id"]);
+    if (mid.length > 0 && seenMessageIds.has(mid)) continue;
+    const role = str(mr["role"], "assistant");
+    const text7 = str(mr["text"]);
+    if (text7.length === 0 && mr["streaming"] !== true) continue;
+    items.push({
+      id: mid || `fallback-msg-${items.length}`,
+      kind: role === "user" ? "user" : role === "assistant" ? "assistant" : "system",
+      title: role === "user" ? "You" : role === "assistant" ? "Assistant" : "System",
+      text: text7,
+      createdAt: isoTime(mr["createdAt"]),
+      streaming: mr["streaming"] === true,
+      awaitingInput: false,
+      requestId: "",
+      toolStatus: ""
+    });
+  }
+  return {
+    id: id2,
+    title,
+    projectId,
+    branch,
+    worktreePath,
+    isRunning,
+    activeRunId,
+    items,
+    pendingRequests
+  };
+}
+function projectServerOverview(configRaw) {
+  const cfg = rec(configRaw);
+  const providers = [];
+  const usage = [];
+  for (const pRaw of arr(cfg["providers"])) {
+    const p = rec(pRaw);
+    const instanceId = str(p["instanceId"]);
+    const driver = str(p["driver"]);
+    if (instanceId.length === 0) continue;
+    const displayName = str(p["displayName"], driver || instanceId);
+    const models = [];
+    for (const mRaw of arr(p["models"])) {
+      const m2 = rec(mRaw);
+      const id2 = str(m2["slug"] ?? m2["id"] ?? m2["model"]);
+      if (id2.length === 0) continue;
+      models.push({ id: id2, name: str(m2["name"] ?? m2["displayName"], id2) });
+    }
+    const defaultModel = str(p["defaultModel"]) || (models.length > 0 ? models[0].id : "");
+    providers.push({ instanceId, driver, displayName, defaultModel, models });
+  }
+  for (const srcRaw of arr(cfg["usageLimitSources"])) {
+    const s = rec(srcRaw);
+    const provider = str(s["label"] ?? s["displayName"] ?? s["driver"] ?? s["providerInstanceId"], "Provider");
+    const buckets = [];
+    for (const wRaw of arr(s["windows"] ?? s["buckets"])) {
+      const w = rec(wRaw);
+      const label = str(w["label"] ?? w["name"] ?? w["kind"], "Window");
+      const usedPercent = num2(w["usedPercent"] ?? w["percentUsed"], -1);
+      if (usedPercent >= 0) {
+        buckets.push({ label, used: Math.round(usedPercent), limit: 100, unit: "%" });
+      } else {
+        buckets.push({
+          label,
+          used: num2(w["used"]),
+          limit: Math.max(1, num2(w["limit"], 100)),
+          unit: str(w["unit"], "units")
+        });
+      }
+    }
+    if (buckets.length > 0) {
+      usage.push({ provider, model: str(s["planName"] ?? s["accountLabel"]), buckets });
+    }
+  }
+  return {
+    hostname: str(cfg["hostname"] ?? rec(cfg["environment"])["label"]),
+    cwd: str(cfg["cwd"]),
+    providers,
+    usage
+  };
+}
+function projectGitStatus(raw2) {
+  const r = rec(raw2);
+  const wt = rec(r["workingTree"]);
+  const files = [];
+  for (const fRaw of arr(wt["files"])) {
+    const f = rec(fRaw);
+    const path2 = str(f["path"]);
+    if (path2.length === 0) continue;
+    const rawKind = str(f["changeType"] ?? f["status"] ?? f["kind"]).toLowerCase();
+    let kind = "modified";
+    if (rawKind.includes("add") || rawKind.includes("untrack") || rawKind === "a") kind = "added";
+    else if (rawKind.includes("del") || rawKind === "d") kind = "deleted";
+    else if (rawKind.includes("ren") || rawKind === "r") kind = "renamed";
+    files.push({
+      path: path2,
+      oldPath: str(f["oldPath"]),
+      kind,
+      additions: num2(f["insertions"] ?? f["additions"]),
+      deletions: num2(f["deletions"])
+    });
+  }
+  return {
+    branch: str(r["refName"] ?? r["branch"]),
+    ahead: num2(r["aheadCount"]),
+    behind: num2(r["behindCount"]),
+    files,
+    clean: r["hasWorkingTreeChanges"] !== true && files.length === 0
+  };
+}
+function projectCommits(raw2) {
+  const r = rec(raw2);
+  const out = [];
+  for (const cRaw of arr(r["commits"])) {
+    const c = rec(cRaw);
+    const sha = str(c["sha"] ?? c["id"]);
+    if (sha.length === 0) continue;
+    out.push({
+      id: sha.slice(0, 8),
+      summary: str(c["subject"] ?? c["summary"], "(no message)"),
+      author: str(c["author"]),
+      timestamp: str(c["committedAt"] ?? c["timestamp"])
+    });
+  }
+  return out;
+}
+function projectFileEntries(raw2) {
+  const r = rec(raw2);
+  const out = [];
+  for (const eRaw of arr(r["entries"])) {
+    const e = rec(eRaw);
+    const p = str(e["path"]);
+    if (p.length === 0) continue;
+    const slash = p.lastIndexOf("/");
+    const name = slash >= 0 ? p.slice(slash + 1) : p;
+    out.push({
+      path: p,
+      name,
+      isDirectory: str(e["kind"]) === "directory"
+    });
+  }
+  out.sort((a, b) => {
+    if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+  return out;
+}
+function buildLineDiff(path2, oldContents, newContents) {
+  const oldLines = oldContents.length === 0 ? [] : oldContents.split("\n");
+  const newLines = newContents.length === 0 ? [] : newContents.split("\n");
+  const MAX_LINES = 600;
+  if (oldLines.length + newLines.length > MAX_LINES * 2) {
+    const lines2 = [
+      {
+        kind: "hunk",
+        oldNumber: 0,
+        newNumber: 0,
+        text: `@@ -1,${oldLines.length} +1,${newLines.length} @@ (large file preview)`
+      }
+    ];
+    for (let i2 = 0; i2 < Math.min(newLines.length, 120); i2++) {
+      lines2.push({ kind: "context", oldNumber: i2 + 1, newNumber: i2 + 1, text: newLines[i2] });
+    }
+    return { path: path2, lines: lines2 };
+  }
+  const m2 = oldLines.length;
+  const n2 = newLines.length;
+  const dp = new Int32Array((m2 + 1) * (n2 + 1));
+  const stride = n2 + 1;
+  for (let i2 = m2 - 1; i2 >= 0; i2--) {
+    for (let j2 = n2 - 1; j2 >= 0; j2--) {
+      if (oldLines[i2] === newLines[j2]) {
+        dp[i2 * stride + j2] = dp[(i2 + 1) * stride + (j2 + 1)] + 1;
+      } else {
+        const down = dp[(i2 + 1) * stride + j2];
+        const right = dp[i2 * stride + (j2 + 1)];
+        dp[i2 * stride + j2] = down >= right ? down : right;
+      }
+    }
+  }
+  const raw2 = [];
+  let i = 0;
+  let j = 0;
+  while (i < m2 && j < n2) {
+    if (oldLines[i] === newLines[j]) {
+      raw2.push({ kind: "context", oldNumber: i + 1, newNumber: j + 1, text: oldLines[i] });
+      i++;
+      j++;
+    } else if (dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)]) {
+      raw2.push({ kind: "deleted", oldNumber: i + 1, newNumber: 0, text: oldLines[i] });
+      i++;
+    } else {
+      raw2.push({ kind: "added", oldNumber: 0, newNumber: j + 1, text: newLines[j] });
+      j++;
+    }
+  }
+  while (i < m2) {
+    raw2.push({ kind: "deleted", oldNumber: i + 1, newNumber: 0, text: oldLines[i] });
+    i++;
+  }
+  while (j < n2) {
+    raw2.push({ kind: "added", oldNumber: 0, newNumber: j + 1, text: newLines[j] });
+    j++;
+  }
+  const CONTEXT = 3;
+  const changedIndices = [];
+  for (let idx = 0; idx < raw2.length; idx++) {
+    if (raw2[idx].kind !== "context") changedIndices.push(idx);
+  }
+  if (changedIndices.length === 0) {
+    return { path: path2, lines: raw2.slice(0, 80) };
+  }
+  const lines = [];
+  let rangeStart = Math.max(0, changedIndices[0] - CONTEXT);
+  let rangeEnd = Math.min(raw2.length - 1, changedIndices[0] + CONTEXT);
+  const emitHunk = (start, end3) => {
+    const first = raw2[start];
+    const oldStart = first.oldNumber || 1;
+    const newStart = first.newNumber || 1;
+    lines.push({
+      kind: "hunk",
+      oldNumber: 0,
+      newNumber: 0,
+      text: `@@ -${oldStart} +${newStart} @@`
+    });
+    for (let k = start; k <= end3; k++) lines.push(raw2[k]);
+  };
+  for (let c = 1; c < changedIndices.length; c++) {
+    const nextStart = Math.max(0, changedIndices[c] - CONTEXT);
+    const nextEnd = Math.min(raw2.length - 1, changedIndices[c] + CONTEXT);
+    if (nextStart <= rangeEnd + 1) {
+      rangeEnd = nextEnd;
+    } else {
+      emitHunk(rangeStart, rangeEnd);
+      rangeStart = nextStart;
+      rangeEnd = nextEnd;
+    }
+  }
+  emitHunk(rangeStart, rangeEnd);
+  return { path: path2, lines };
+}
+function projectPullRequests(raw2) {
+  const r = rec(raw2);
+  const list3 = arr(r["items"] ?? r["pullRequests"]);
+  const out = [];
+  for (const pRaw of list3) {
+    const p = rec(pRaw);
+    const number3 = num2(p["number"]);
+    const id2 = str(p["id"]) || `${str(p["repository"])}#${number3}`;
+    if (id2.length === 0) continue;
+    const rawState = str(p["state"]).toLowerCase();
+    let state2 = "open";
+    if (p["draft"] === true || rawState === "draft") state2 = "draft";
+    else if (rawState === "merged") state2 = "merged";
+    else if (rawState === "closed") state2 = "closed";
+    const checks = rec(p["checksSummary"] ?? p["checks"]);
+    const checksSummary = typeof p["checksSummary"] === "string" ? p["checksSummary"] : str(checks["state"] ?? checks["conclusion"] ?? p["reviewDecision"]);
+    out.push({
+      id: id2,
+      number: number3,
+      title: str(p["title"], `#${number3}`),
+      state: state2,
+      author: str(rec(p["author"])["login"] ?? rec(p["author"])["name"] ?? p["author"]),
+      branch: str(p["headBranch"] ?? p["headRefName"] ?? p["branch"]),
+      baseBranch: str(p["baseBranch"] ?? p["baseRefName"]),
+      checksSummary,
+      updatedAt: str(p["updatedAt"])
+    });
+  }
+  return out;
+}
+function projectIssues(raw2) {
+  const r = rec(raw2);
+  const list3 = arr(r["items"] ?? r["issues"]);
+  const out = [];
+  for (const iRaw of list3) {
+    const item = rec(iRaw);
+    const number3 = num2(item["number"]);
+    const id2 = str(item["id"] ?? item["key"] ?? item["issueKey"]) || `#${number3}`;
+    if (id2.length === 0) continue;
+    const labels2 = [];
+    for (const l of arr(item["labels"])) {
+      if (typeof l === "string") labels2.push(l);
+      else {
+        const name = str(rec(l)["name"]);
+        if (name.length > 0) labels2.push(name);
+      }
+    }
+    out.push({
+      id: id2,
+      number: number3,
+      title: str(item["title"], id2),
+      state: str(item["state"]).toLowerCase() === "closed" ? "closed" : "open",
+      author: str(rec(item["author"])["login"] ?? rec(item["author"])["name"] ?? item["author"]),
+      labels: labels2,
+      updatedAt: str(item["updatedAt"])
+    });
+  }
+  return out;
+}
+function projectWorkflows(raw2) {
+  const r = rec(raw2);
+  const list3 = arr(r["runs"] ?? r["items"]);
+  const out = [];
+  for (const wRaw of list3) {
+    const w = rec(wRaw);
+    const id2 = str(w["id"] ?? w["runId"]);
+    if (id2.length === 0) continue;
+    const st = str(w["status"]).toLowerCase();
+    let status2 = "queued";
+    if (st === "running" || st === "in_progress" || st === "waiting") status2 = "running";
+    else if (st === "completed" || st === "success" || st === "succeeded") status2 = "success";
+    else if (st === "failed" || st === "failure" || st === "error") status2 = "failure";
+    else if (st === "cancelled" || st === "canceled") status2 = "cancelled";
+    out.push({
+      id: id2,
+      name: str(w["title"] ?? w["name"] ?? w["workflowName"], id2),
+      branch: str(w["branch"] ?? w["workflowId"]),
+      status: status2,
+      startedAt: str(w["startedAt"] ?? w["createdAt"]),
+      durationMs: num2(w["durationMs"])
+    });
+  }
+  return out;
+}
+function projectPreviews(raw2) {
+  const r = rec(raw2);
+  const out = [];
+  for (const sRaw of arr(r["sessions"])) {
+    const s = rec(sRaw);
+    const id2 = str(s["id"] ?? s["tabId"]);
+    const url = str(s["url"]);
+    if (id2.length === 0 && url.length === 0) continue;
+    out.push({
+      id: id2 || url,
+      title: str(s["title"], url || "Preview"),
+      url,
+      kind: url.includes("localhost") || url.includes("127.0.0.1") ? "localhost" : "html"
+    });
+  }
+  return out;
+}
+
 // runtime/src/runtime.ts
 function safeStringify(value4) {
   try {
@@ -100246,7 +100845,7 @@ function safeStringify(value4) {
     return null;
   }
 }
-function newMessageId() {
+function newUuid() {
   const cryptoBag = globalThis.crypto;
   if (cryptoBag && typeof cryptoBag.randomUUID === "function") {
     return cryptoBag.randomUUID();
@@ -100285,7 +100884,6 @@ var T3Runtime = class _T3Runtime {
       throw new Error("T3Runtime has been disposed.");
     }
   }
-  /** Run an effect that requires the environment-scoped supervisor + RPC session. */
   runInEnvironment(environmentId, effect3) {
     this.assertLive();
     return this.managed.runPromise(
@@ -100307,7 +100905,7 @@ var T3Runtime = class _T3Runtime {
     this.shellStates.set(environmentId, state2);
     return state2;
   }
-  // ---- environments (pairing + catalog) ----
+  // ---- environments (pairing + catalog + connection phase) ----
   registerPairing(input) {
     this.assertLive();
     return this.managed.runPromise(
@@ -100325,7 +100923,18 @@ var T3Runtime = class _T3Runtime {
         const entries3 = yield* get14(registry.entries);
         const result3 = [];
         for (const [environmentId, entry2] of entries3) {
-          result3.push({ environmentId, label: environmentId, enabled: entry2?.enabled ?? true });
+          const state2 = yield* registry.state(environmentId).pipe(
+            catch_2(() => succeed7(void 0))
+          );
+          const stateRec = state2 ?? {};
+          const label = entry2?.label ?? entry2?.target?.label ?? environmentId;
+          result3.push({
+            environmentId,
+            label,
+            enabled: entry2?.enabled ?? true,
+            phase: stateRec.phase ?? "idle",
+            errorDetail: stateRec.error?.detail ?? stateRec.error?.message ?? ""
+          });
         }
         return result3;
       })
@@ -100340,6 +100949,9 @@ var T3Runtime = class _T3Runtime {
       if (!disposed) callback4(list3);
     };
     void push2();
+    const pollTimer = setInterval(() => {
+      if (!disposed) void push2();
+    }, 1500);
     fiber2 = this.managed.runFork(
       gen2(function* () {
         const registry = yield* registry_exports.EnvironmentRegistry;
@@ -100353,6 +100965,7 @@ var T3Runtime = class _T3Runtime {
     );
     return () => {
       disposed = true;
+      clearInterval(pollTimer);
       if (fiber2 !== void 0) {
         void this.managed.runPromise(interrupt5(fiber2)).catch(() => void 0);
       }
@@ -100412,7 +101025,7 @@ var T3Runtime = class _T3Runtime {
       }
     };
   }
-  // ---- thread snapshots ----
+  // ---- live incremental WebSocket thread streaming ----
   async getThreadSnapshot(environmentId, threadId) {
     this.assertLive();
     return this.runInEnvironment(
@@ -100432,25 +101045,78 @@ var T3Runtime = class _T3Runtime {
     );
   }
   /**
-   * Functional placeholder for the live chat timeline: re-fetches the bounded snapshot on an interval.
-   * Incremental WebSocket streaming (the 120Hz path) is a Phase 1 refinement layered on the shell's
-   * event pipeline; this keeps the UI functional in the meantime.
+   * Real-time incremental thread stream (`subscribeThread` + `applyThreadStreamItem`).
+   * Hydrates immediately from the server snapshot and streams every `text-delta` and turn event
+   * throttled at ~32ms so ArkUI renders live streaming replies at up to 120Hz without jank.
    */
-  watchThreadSnapshot(environmentId, threadId, callback4, pollMs = 1500) {
+  watchThread(environmentId, threadId, callback4) {
     this.assertLive();
     let disposed = false;
-    const poll3 = async () => {
-      const snapshot2 = await this.getThreadSnapshot(environmentId, threadId).catch(() => null);
-      if (!disposed && snapshot2 !== null) callback4(snapshot2);
+    let streamState = initialThreadStreamState;
+    let flushTimer;
+    const emitNow = () => {
+      if (disposed || streamState.projection === null) return;
+      callback4(projectThreadView(streamState.projection, threadId));
     };
-    void poll3();
-    const timer = setInterval(() => {
-      if (!disposed) void poll3();
-    }, pollMs);
+    const scheduleEmit = () => {
+      if (disposed || flushTimer !== void 0) return;
+      flushTimer = setTimeout(() => {
+        flushTimer = void 0;
+        emitNow();
+      }, 32);
+    };
+    void this.getThreadSnapshot(environmentId, threadId).then((snap) => {
+      if (disposed || snap === null || streamState.projection !== null) return;
+      try {
+        const parsed = JSON.parse(snap.snapshotJson);
+        if (parsed.projection !== void 0) {
+          callback4(projectThreadView(parsed.projection, threadId));
+        }
+      } catch {
+      }
+    }).catch(() => void 0);
+    const fiber2 = this.managed.runFork(
+      gen2(function* () {
+        const registry = yield* registry_exports.EnvironmentRegistry;
+        const stream3 = subscribe2(
+          ORCHESTRATION_V2_WS_METHODS.subscribeThread,
+          { threadId }
+        );
+        yield* registry.run(
+          environmentId,
+          runForEach2(
+            stream3,
+            (item) => sync3(() => {
+              if (disposed) return;
+              streamState = applyThreadStreamItem(streamState, item);
+              if (item.kind === "text-delta") {
+                scheduleEmit();
+              } else {
+                if (flushTimer !== void 0) {
+                  clearTimeout(flushTimer);
+                  flushTimer = void 0;
+                }
+                emitNow();
+              }
+            })
+          )
+        );
+      })
+    );
     return () => {
       disposed = true;
-      clearInterval(timer);
+      if (flushTimer !== void 0) {
+        clearTimeout(flushTimer);
+        flushTimer = void 0;
+      }
+      void this.managed.runPromise(interrupt5(fiber2)).catch(() => void 0);
     };
+  }
+  /** Retained for backwards compatibility; delegates to live `watchThread` stream. */
+  watchThreadSnapshot(environmentId, threadId, callback4) {
+    return this.watchThread(environmentId, threadId, (view) => {
+      callback4({ threadId, snapshotJson: JSON.stringify(view) });
+    });
   }
   // ---- commands ----
   sendMessage(environmentId, threadId, text7, options2 = {}) {
@@ -100458,7 +101124,7 @@ var T3Runtime = class _T3Runtime {
       ...options2,
       threadId,
       message: {
-        messageId: MessageId.make(newMessageId()),
+        messageId: MessageId.make(newUuid()),
         role: "user",
         text: text7,
         attachments: options2.attachments ?? [],
@@ -100472,12 +101138,46 @@ var T3Runtime = class _T3Runtime {
       environmentId,
       interruptThreadTurn({
         threadId,
-        ...runId === void 0 ? {} : { runId }
+        ...runId === void 0 || runId.length === 0 ? {} : { runId }
       })
     );
   }
-  createThread(environmentId, input) {
-    return this.runInEnvironment(environmentId, createThread(input));
+  async createThread(environmentId, options2) {
+    const threadId = ThreadId.make(newUuid());
+    const overview = await this.getServerOverview(environmentId).catch(() => null);
+    let providerInstanceId = options2.providerInstanceId ?? "";
+    let provider = "";
+    let model = options2.model ?? "";
+    if (overview !== null && overview.providers.length > 0) {
+      const picked = (providerInstanceId.length > 0 ? overview.providers.find((p) => p.instanceId === providerInstanceId) : void 0) ?? overview.providers[0];
+      providerInstanceId = picked.instanceId;
+      provider = picked.driver;
+      if (model.length === 0) {
+        model = picked.defaultModel || (picked.models[0]?.id ?? "Default");
+      }
+    }
+    if (provider.length === 0) provider = "claudeAgent";
+    if (model.length === 0) model = "Default";
+    const modelSelection = {
+      provider,
+      model,
+      ...providerInstanceId.length > 0 ? { providerInstanceId } : {}
+    };
+    const input = {
+      threadId,
+      projectId: options2.projectId,
+      title: options2.title && options2.title.trim().length > 0 ? options2.title.trim() : "New chat",
+      modelSelection,
+      runtimeMode: options2.runtimeMode ?? "full-access",
+      interactionMode: options2.interactionMode ?? "default",
+      branch: options2.branch && options2.branch.length > 0 ? options2.branch : null,
+      worktreePath: options2.worktreePath && options2.worktreePath.length > 0 ? options2.worktreePath : null
+    };
+    await this.runInEnvironment(
+      environmentId,
+      createThread(input)
+    );
+    return threadId;
   }
   respondToApproval(environmentId, input) {
     return this.runInEnvironment(
@@ -100503,6 +101203,183 @@ var T3Runtime = class _T3Runtime {
   }
   settleThread(environmentId, threadId) {
     return this.runInEnvironment(environmentId, settleThread({ threadId }));
+  }
+  // ---- Phase 2: Workspace (Git / Commits / Diff / Files) ----
+  async getGitStatus(environmentId, cwd2) {
+    const raw2 = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.vcsRefreshStatus, { cwd: cwd2, localOnly: true })
+    );
+    return projectGitStatus(raw2);
+  }
+  async getBranchCommits(environmentId, cwd2) {
+    const raw2 = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.reviewGetBranchCommits, { cwd: cwd2 })
+    );
+    return projectCommits(raw2);
+  }
+  async getFileDiff(environmentId, cwd2, filePath, changeType = "modified", oldPath) {
+    const raw2 = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.reviewGetDiffFileContents, {
+        cwd: cwd2,
+        sourceKind: "working-tree",
+        changeType,
+        baseRef: null,
+        headRef: null,
+        oldPath: oldPath && oldPath.length > 0 ? oldPath : filePath,
+        newPath: filePath
+      })
+    );
+    return buildLineDiff(filePath, raw2?.oldContents ?? "", raw2?.newContents ?? "");
+  }
+  async listFiles(environmentId, cwd2, directoryPath) {
+    const raw2 = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.projectsListEntries, {
+        cwd: cwd2,
+        ...directoryPath && directoryPath.length > 0 ? { directoryPath } : {}
+      })
+    );
+    return projectFileEntries(raw2);
+  }
+  async readFile(environmentId, cwd2, relativePath) {
+    const raw2 = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.projectsReadFile, {
+        cwd: cwd2,
+        relativePath,
+        allowMissing: true
+      })
+    );
+    return {
+      path: raw2?.relativePath ?? relativePath,
+      content: raw2?.content ?? "",
+      truncated: raw2?.truncated === true
+    };
+  }
+  async gitPull(environmentId, cwd2) {
+    await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.vcsPull, { cwd: cwd2 })
+    );
+  }
+  // ---- Phase 3: Terminal PTY & Previews ----
+  attachTerminal(environmentId, threadId, terminalId, cwd2, cols, rows, onOutput, onExit4) {
+    this.assertLive();
+    let disposed = false;
+    const fiber2 = this.managed.runFork(
+      gen2(function* () {
+        const registry = yield* registry_exports.EnvironmentRegistry;
+        const stream3 = subscribe2(
+          WS_METHODS.terminalAttach,
+          {
+            threadId,
+            terminalId,
+            cwd: cwd2,
+            cols,
+            rows,
+            restartIfNotRunning: true
+          }
+        );
+        yield* registry.run(
+          environmentId,
+          runForEach2(
+            stream3,
+            (eventRaw) => sync3(() => {
+              if (disposed || eventRaw === null || typeof eventRaw !== "object") return;
+              const ev = eventRaw;
+              const type = typeof ev["type"] === "string" ? ev["type"] : "";
+              if (type === "snapshot" || type === "attached") {
+                const snap = typeof ev["history"] === "string" ? ev["history"] : typeof ev["data"] === "string" ? ev["data"] : "";
+                onOutput(snap, true);
+              } else if (type === "output" && typeof ev["data"] === "string") {
+                onOutput(ev["data"], false);
+              } else if (type === "cleared") {
+                onOutput("", true);
+              } else if (type === "exited" && onExit4 !== void 0) {
+                onExit4(typeof ev["exitCode"] === "number" ? ev["exitCode"] : null);
+              }
+            })
+          )
+        );
+      })
+    );
+    return () => {
+      disposed = true;
+      void this.managed.runPromise(interrupt5(fiber2)).catch(() => void 0);
+    };
+  }
+  writeTerminal(environmentId, threadId, terminalId, data) {
+    return this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.terminalWrite, { threadId, terminalId, data })
+    );
+  }
+  resizeTerminal(environmentId, threadId, terminalId, cols, rows) {
+    return this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.terminalResize, { threadId, terminalId, cols, rows })
+    );
+  }
+  closeTerminal(environmentId, threadId, terminalId) {
+    return this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.terminalClose, { threadId, terminalId })
+    );
+  }
+  async listPreviews(environmentId, threadId) {
+    const raw2 = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.previewList, { threadId })
+    );
+    return projectPreviews(raw2);
+  }
+  // ---- Phase 4: Forge (PRs, Issues, Workflows, Server Overview / Usage) ----
+  async getServerOverview(environmentId) {
+    const config = await this.runInEnvironment(
+      environmentId,
+      getInitialServerConfig()
+    );
+    return projectServerOverview(config);
+  }
+  async listPullRequests(environmentId, state2 = "open") {
+    const raw2 = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.pullRequestsList, { state: state2, limit: 50 })
+    );
+    return projectPullRequests(raw2);
+  }
+  async listIssues(environmentId, state2 = "open") {
+    const raw2 = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.issuesList, { state: state2, limit: 50 })
+    );
+    return projectIssues(raw2);
+  }
+  watchWorkflows(environmentId, callback4) {
+    this.assertLive();
+    let disposed = false;
+    const fiber2 = this.managed.runFork(
+      gen2(function* () {
+        const registry = yield* registry_exports.EnvironmentRegistry;
+        const stream3 = subscribe2(WS_METHODS.workflowsSubscribe, {});
+        yield* registry.run(
+          environmentId,
+          runForEach2(
+            stream3,
+            (update4) => sync3(() => {
+              if (!disposed) callback4(projectWorkflows(update4));
+            })
+          )
+        );
+      })
+    );
+    return () => {
+      disposed = true;
+      void this.managed.runPromise(interrupt5(fiber2)).catch(() => void 0);
+    };
   }
   // ---- lifecycle ----
   async dispose() {

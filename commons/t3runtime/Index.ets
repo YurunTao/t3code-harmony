@@ -1,8 +1,5 @@
 /**
  * Public API of the `t3runtime` HAR.
- *
- * Pages import from here; the JS bundle and the HarmonyOS native host stay encapsulated behind this
- * surface. Also re-exports the reactive stores, theme tokens, and view-models the UI builds on.
  */
 
 export { T3RuntimeClient } from "./src/main/ets/T3RuntimeClient.ets";
@@ -22,23 +19,52 @@ export type {
   ParsedThread,
   ProjectRow,
   ThreadItem,
-  ThreadItemKind,
   ThreadRow,
   ThreadStatus,
 } from "./src/main/ets/store/Models.ets";
 
-// Facade + native-host types.
+// Facade + native-host + Phase 1-4 view-model types.
 export { T3Runtime } from "./src/main/js/t3runtime.js";
 export type {
+  ApprovalResponseInput,
+  CommitView,
+  CreateThreadOptions,
+  DiffFileKind,
+  DiffLineKind,
+  DiffLineView,
   Disposer,
   EnvironmentSummary,
+  EnvironmentsWatcher,
+  FileContentView,
+  FileDiffView,
+  FileEntryView,
+  GitChangedFileView,
+  GitStatusView,
+  IssueView,
   NativeDeviceInfo,
   NativeHost,
   NativeUrlProviders,
   PairingInput,
+  PendingRuntimeRequestView,
+  PreviewSessionView,
+  ProviderInfoView,
+  ProviderModelView,
+  PullRequestView,
+  SendMessageOptions,
+  ServerOverviewView,
   ShellSnapshot,
   ShellWatcher,
+  TerminalExitCallback,
+  TerminalOutputCallback,
+  ThreadItemKind,
   ThreadSnapshot,
+  ThreadTimelineItem,
+  ThreadView,
+  ThreadViewWatcher,
   ThreadWatcher,
-  EnvironmentsWatcher,
+  UsageBucketView,
+  UsageSummaryView,
+  UserInputResponseInput,
+  WorkflowRunView,
+  WorkflowsWatcher,
 } from "./src/main/js/t3runtime.js";

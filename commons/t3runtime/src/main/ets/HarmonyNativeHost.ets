@@ -67,10 +67,51 @@ function dirname(path: string): string {
 /** Maps a WebSocket onto the listener-based bridge the runtime's ported `Connection` drives. */
 class WebSocketBridge implements NativeSocketBridge {
   private readonly socket: webSocket.WebSocket;
+  private readonly url: string;
+  private readonly options: webSocket.WebSocketRequestOptions;
+  private readonly logError: (message: string) => void;
   private closed: boolean = false;
+  private connectStarted: boolean = false;
+  private errorListeners: ((message: string) => void)[] = [];
+  private closeListeners: ((code: number, reason: string) => void)[] = [];
 
-  constructor(socket: webSocket.WebSocket) {
+  constructor(
+    socket: webSocket.WebSocket,
+    url: string,
+    options: webSocket.WebSocketRequestOptions,
+    logError: (message: string) => void,
+  ) {
     this.socket = socket;
+    this.url = url;
+    this.options = options;
+    this.logError = logError;
+    // Defer connect() to the microtask turn so OhosWebSocketConnection & Effect attach all
+    // open/message/error/close listeners BEFORE HarmonyOS initiates the handshake.
+    Promise.resolve().then(() => {
+      this.startConnect();
+    });
+  }
+
+  private startConnect(): void {
+    if (this.closed || this.connectStarted) {
+      return;
+    }
+    this.connectStarted = true;
+    this.socket.connect(this.url, this.options).catch((error: BusinessError) => {
+      const message = error?.message ?? String(error);
+      this.logError(`WebSocket connect failed: ${message}`);
+      if (!this.closed) {
+        this.closed = true;
+        const errs = this.errorListeners.slice();
+        for (let i = 0; i < errs.length; i++) {
+          errs[i](message);
+        }
+        const closes = this.closeListeners.slice();
+        for (let i = 0; i < closes.length; i++) {
+          closes[i](1006, message);
+        }
+      }
+    });
   }
 
   async send(data: string | ArrayBuffer): Promise<void> {
@@ -131,7 +172,9 @@ class WebSocketBridge implements NativeSocketBridge {
   }
 
   addOnClosedListener(listener: (code: number, reason: string) => void): NativeSubscription {
+    this.closeListeners.push(listener);
     const wrapped = (err: BusinessError, value: webSocket.CloseResult): void => {
+      this.closed = true;
       if (!err && value !== undefined && value !== null) {
         listener(value.code, value.reason);
       } else {
@@ -141,6 +184,10 @@ class WebSocketBridge implements NativeSocketBridge {
     this.socket.on("close", wrapped);
     return {
       remove: (): void => {
+        const idx = this.closeListeners.indexOf(listener);
+        if (idx >= 0) {
+          this.closeListeners.splice(idx, 1);
+        }
         try {
           this.socket.off("close", wrapped);
         } catch {
@@ -151,12 +198,17 @@ class WebSocketBridge implements NativeSocketBridge {
   }
 
   addOnErrorListener(listener: (message: string) => void): NativeSubscription {
+    this.errorListeners.push(listener);
     const wrapped = (err: BusinessError): void => {
       listener(err?.message ?? String(err));
     };
     this.socket.on("error", wrapped);
     return {
       remove: (): void => {
+        const idx = this.errorListeners.indexOf(listener);
+        if (idx >= 0) {
+          this.errorListeners.splice(idx, 1);
+        }
         try {
           this.socket.off("error", wrapped);
         } catch {
@@ -229,11 +281,9 @@ export class HarmonyNativeHost implements NativeHost {
           const key = keys[i];
           const value = rawHeaders[key];
           if (Array.isArray(value)) {
-            const parts: string[] = [];
             for (let j = 0; j < value.length; j++) {
-              parts.push(String(value[j]));
+              headers.push([key, String(value[j])]);
             }
-            headers.push([key, parts.join(", ")]);
           } else if (value !== undefined && value !== null) {
             headers.push([key, String(value)]);
           }
@@ -294,10 +344,9 @@ export class HarmonyNativeHost implements NativeHost {
       header[pair[0]] = pair[1];
     }
     const options: webSocket.WebSocketRequestOptions = { header };
-    socket.connect(url, options).catch((error: BusinessError) => {
-      this.log("error", `WebSocket connect failed: ${error?.message ?? String(error)}`);
+    return new WebSocketBridge(socket, url, options, (message: string) => {
+      this.log("error", message);
     });
-    return new WebSocketBridge(socket);
   }
 
   // ---- Network status ----

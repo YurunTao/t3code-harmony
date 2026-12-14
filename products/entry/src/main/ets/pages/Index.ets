@@ -1,18 +1,13 @@
 /**
- * App root — integrates the feature HARs into the workspace shell.
+ * App root — full Phase 1–4 integration over `WorkspaceShell`, reactive `@ObservedV2` stores,
+ * and live `T3Runtime` Facade v3 RPC streams.
  *
- *   - sidebar:   chats `SessionList` (environments + threads + new-chat).
- *   - content:   `PairingScreen` when nothing is paired, else a prompt, else chats
- *                `ThreadTimeline` + `Composer`.
- *   - inspector: workspace `GitPanel` (Phase 2 data wiring is a documented facade extension).
- *   - settings / forge / new-chat: full-screen conditional pages (simpler and safer than
- *     bindSheet for a scaffold; swap to bindSheet once verified on device).
- *
- * Window-width → breakpoint and color-mode → theme wiring live in `EntryAbility`, not here. The
- * runtime is started there too; this page only binds the stores to it.
+ *   - Compact (<600vp, phone):  SessionList root -> tap thread to push chat; topBar has Back + Tools.
+ *   - Medium  (600–840vp, fold): SessionList + Content split; Tools toggles Inspector pane.
+ *   - Expanded (>=840vp, tablet/2in1): SessionList + Content + Tabbed Inspector side-by-side.
  */
 
-import { WorkspaceShell } from "uikit";
+import { WorkspaceShell, breakpointStore } from "uikit";
 import {
   EnvironmentStore,
   ShellStore,
@@ -20,14 +15,28 @@ import {
   T3Runtime,
   T3RuntimeClient,
   themeStore,
-  type EnvironmentSummary,
+  type CreateThreadOptions,
+  type PairingInput,
   type ProjectRow,
+  type ProviderInfoView,
   type ThreadRow,
 } from "t3runtime";
 import { Composer, NewChatSheet, SessionList, ThreadTimeline } from "chats";
 import { EnvironmentList, PairingScreen, ThemeSettings } from "settings";
-import { ForgeStore, PullRequestList, UsageDashboard } from "forge";
-import { GitPanel, WorkspaceStore } from "workspace";
+import { ForgeStore, IssueList, PullRequestList, UsageDashboard, WorkflowView } from "forge";
+import {
+  DiffReviewView,
+  FileBrowser,
+  GitPanel,
+  PreviewView,
+  TerminalView,
+  WorkspaceStore,
+  type PreviewTarget,
+} from "workspace";
+
+type InspectorTab = "git" | "diff" | "files" | "terminal" | "preview";
+type ForgeTab = "prs" | "issues" | "workflows" | "usage";
+type OverlayPage = "none" | "settings" | "forge" | "newChat" | "pair";
 
 @Entry
 @ComponentV2
@@ -39,14 +48,19 @@ struct Index {
   private forgeStore: ForgeStore = new ForgeStore();
 
   @Local selectedThreadId: string = "";
-  @Local showSettings: boolean = false;
-  @Local showForge: boolean = false;
-  @Local showNewChat: boolean = false;
+  @Local activeOverlay: OverlayPage = "none";
+  @Local inspectorTab: InspectorTab = "git";
+  @Local forgeTab: ForgeTab = "prs";
+  @Local showInspectorOverlay: boolean = false;
   @Local isBusy: boolean = false;
   @Local statusMessage: string = "";
 
   aboutToAppear(): void {
     this.envStore.bind(this.runtime());
+    // Auto-bind initial environment if one is already persisted in the catalog.
+    if (this.envStore.selectedId.length > 0) {
+      this.bindEnvironmentStores(this.envStore.selectedId);
+    }
   }
 
   aboutToDisappear(): void {
@@ -61,19 +75,31 @@ struct Index {
     return T3RuntimeClient.shared().getRuntime();
   }
 
+  private bindEnvironmentStores(environmentId: string): void {
+    if (environmentId.length === 0) {
+      return;
+    }
+    this.shellStore.bind(this.runtime(), environmentId);
+    this.forgeStore.bind(this.runtime(), environmentId);
+    const cwd = this.shellStore.workspaceRootFor("");
+    this.workspaceStore.bind(this.runtime(), environmentId, this.selectedThreadId, cwd);
+  }
+
   private selectEnvironment(environmentId: string): void {
     this.envStore.select(environmentId);
     this.threadStore.unbind();
     this.selectedThreadId = "";
-    this.shellStore.bind(this.runtime(), environmentId);
-    this.workspaceStore.bind(this.runtime(), environmentId, "");
-    this.forgeStore.bind(this.runtime(), environmentId);
+    this.showInspectorOverlay = false;
+    this.bindEnvironmentStores(environmentId);
   }
 
   private selectThread(row: ThreadRow): void {
+    const envId = this.envStore.selectedId;
     this.selectedThreadId = row.id;
-    this.threadStore.bind(this.runtime(), this.envStore.selectedId, row.id);
-    this.workspaceStore.bind(this.runtime(), this.envStore.selectedId, row.id);
+    this.showInspectorOverlay = false;
+    this.threadStore.bind(this.runtime(), envId, row.id);
+    const cwd = this.shellStore.workspaceRootFor(row.projectId);
+    this.workspaceStore.bind(this.runtime(), envId, row.id, cwd);
   }
 
   private send(text: string): void {
@@ -84,13 +110,14 @@ struct Index {
     this.threadStore.stop();
   }
 
-  private pair(url: string): void {
+  private pair(input: PairingInput): void {
     this.isBusy = true;
     this.statusMessage = "Pairing…";
     T3RuntimeClient.shared()
-      .registerPairing({ pairingUrl: url })
+      .registerPairing(input)
       .then((environmentId: string) => {
         this.statusMessage = `Paired: ${environmentId}`;
+        this.activeOverlay = "none";
         this.selectEnvironment(environmentId);
       })
       .catch((error: Error) => {
@@ -101,11 +128,21 @@ struct Index {
       });
   }
 
-  private createThread(projectId: string): void {
-    this.showNewChat = false;
-    // Fire-and-forget; the shell watch refreshes the thread list. Facade returns void.
+  private createThread(options: CreateThreadOptions): void {
+    const envId = this.envStore.selectedId;
+    if (envId.length === 0) {
+      this.statusMessage = "Pair an environment first";
+      return;
+    }
+    this.activeOverlay = "none";
     this.runtime()
-      .createThread(this.envStore.selectedId, { projectId })
+      .createThread(envId, options)
+      .then((threadId: string) => {
+        this.selectedThreadId = threadId;
+        this.threadStore.bind(this.runtime(), envId, threadId);
+        const cwd = this.shellStore.workspaceRootFor(options.projectId);
+        this.workspaceStore.bind(this.runtime(), envId, threadId, cwd);
+      })
       .catch((error: Error) => {
         this.statusMessage = `New chat failed: ${error instanceof Error ? error.message : String(error)}`;
       });
@@ -123,43 +160,130 @@ struct Index {
     return this.shellStore.projects;
   }
 
+  private providers(): ProviderInfoView[] {
+    return this.shellStore.overview !== null ? this.shellStore.overview.providers : [];
+  }
+
+  private currentThreadTitle(): string {
+    if (this.threadStore.view !== null && this.threadStore.view.title.length > 0) {
+      return this.threadStore.view.title;
+    }
+    for (let i = 0; i < this.shellStore.threads.length; i++) {
+      if (this.shellStore.threads[i].id === this.selectedThreadId) {
+        return this.shellStore.threads[i].title;
+      }
+    }
+    return "T3 Code";
+  }
+
+  private activeCwd(): string {
+    if (this.threadStore.view !== null) {
+      if (this.threadStore.view.worktreePath.length > 0) {
+        return this.threadStore.view.worktreePath;
+      }
+      if (this.threadStore.view.projectId.length > 0) {
+        return this.shellStore.workspaceRootFor(this.threadStore.view.projectId);
+      }
+    }
+    return this.shellStore.workspaceRootFor("");
+  }
+
+  private ensureWorkspaceBound(): void {
+    const envId = this.envStore.selectedId;
+    if (envId.length === 0) {
+      return;
+    }
+    this.workspaceStore.bind(this.runtime(), envId, this.selectedThreadId, this.activeCwd());
+  }
+
+  private showContentOnPhone(): boolean {
+    return this.envStore.environments.length === 0 || this.selectedThreadId.length > 0;
+  }
+
   @Builder
   topBar() {
-    Row({ space: 8 }) {
-      Text("T3 Code")
-        .fontSize(18)
+    Row({ space: 6 }) {
+      if (breakpointStore.isCompact && (this.selectedThreadId.length > 0 || this.showInspectorOverlay)) {
+        Button("←")
+          .fontSize(14)
+          .height(30)
+          .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
+          .fontColor(themeStore.text)
+          .onClick(() => {
+            if (this.showInspectorOverlay) {
+              this.showInspectorOverlay = false;
+            } else {
+              this.selectedThreadId = "";
+              this.threadStore.unbind();
+            }
+          })
+      }
+
+      Text(this.selectedThreadId.length > 0 ? this.currentThreadTitle() : "T3 Code")
+        .fontSize(16)
         .fontWeight(FontWeight.Bold)
         .fontColor(themeStore.text)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
+
+      if (!breakpointStore.isExpanded && this.envStore.environments.length > 0) {
+        Button(this.showInspectorOverlay ? "Chat" : "Tools")
+          .fontSize(12)
+          .height(30)
+          .backgroundColor(
+            this.showInspectorOverlay ? themeStore.accent : (themeStore.colors.secondary ?? themeStore.surface),
+          )
+          .fontColor(this.showInspectorOverlay ? "#ffffff" : themeStore.text)
+          .onClick(() => {
+            this.showInspectorOverlay = !this.showInspectorOverlay;
+            if (this.showInspectorOverlay) {
+              this.ensureWorkspaceBound();
+            }
+          })
+      }
+
       Button("New")
-        .fontSize(13)
+        .fontSize(12)
+        .height(30)
         .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
         .fontColor(themeStore.text)
         .onClick(() => {
-          this.showNewChat = true;
+          this.shellStore.refreshOverview();
+          this.activeOverlay = "newChat";
         })
+
       Button("Forge")
-        .fontSize(13)
+        .fontSize(12)
+        .height(30)
         .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
         .fontColor(themeStore.text)
         .onClick(() => {
-          this.showForge = true;
+          if (this.envStore.selectedId.length > 0) {
+            this.forgeStore.bind(this.runtime(), this.envStore.selectedId);
+            this.forgeStore.refresh();
+          }
+          this.activeOverlay = "forge";
         })
-      Button("Settings")
-        .fontSize(13)
+
+      Button("⚙")
+        .fontSize(14)
+        .height(30)
+        .width(34)
         .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
         .fontColor(themeStore.text)
         .onClick(() => {
-          this.showSettings = true;
+          this.activeOverlay = "settings";
         })
     }
     .width("100%")
-    .padding({ left: 16, right: 12, top: 10, bottom: 10 })
+    .padding({ left: 12, right: 10, top: 8, bottom: 8 })
+    .backgroundColor(themeStore.surface)
   }
 
   @Builder
   pageHeader(title: string) {
-    Row() {
+    Row({ space: 8 }) {
       Text(title)
         .fontSize(18)
         .fontWeight(FontWeight.Bold)
@@ -167,16 +291,16 @@ struct Index {
         .layoutWeight(1)
       Button("Close")
         .fontSize(13)
+        .height(32)
         .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
         .fontColor(themeStore.text)
         .onClick(() => {
-          this.showSettings = false;
-          this.showForge = false;
-          this.showNewChat = false;
+          this.activeOverlay = "none";
         })
     }
     .width("100%")
     .padding({ left: 16, right: 12, top: 10, bottom: 10 })
+    .backgroundColor(themeStore.surface)
   }
 
   @Builder
@@ -186,6 +310,7 @@ struct Index {
       threads: this.shellStore.threads,
       selectedEnvironmentId: this.envStore.selectedId,
       selectedThreadId: this.selectedThreadId,
+      status: this.shellStore.status,
       onSelectEnvironment: (id: string) => {
         this.selectEnvironment(id);
       },
@@ -193,7 +318,11 @@ struct Index {
         this.selectThread(row);
       },
       onNewChat: () => {
-        this.showNewChat = true;
+        this.shellStore.refreshOverview();
+        this.activeOverlay = "newChat";
+      },
+      onAddEnvironment: () => {
+        this.activeOverlay = "pair";
       },
     })
   }
@@ -201,39 +330,61 @@ struct Index {
   @Builder
   content() {
     if (this.envStore.environments.length === 0) {
-      PairingScreen({
-        onPair: (url: string) => {
-          this.pair(url);
-        },
-      })
-    } else if (this.selectedThreadId.length === 0) {
       Column() {
-        Text("Select a thread")
+        PairingScreen({
+          busy: this.isBusy,
+          externalStatus: this.statusMessage,
+          onPair: (input: PairingInput) => {
+            this.pair(input);
+          },
+        })
+      }
+      .width("100%")
+      .height("100%")
+      .justifyContent(FlexAlign.Center)
+    } else if (this.selectedThreadId.length === 0) {
+      Column({ space: 10 }) {
+        Text("Select a thread or start a new chat")
           .fontSize(16)
           .fontColor(themeStore.textMuted)
         if (this.statusMessage.length > 0) {
           Text(this.statusMessage)
             .fontSize(12)
             .fontColor(themeStore.textMuted)
-            .margin({ top: 8 })
         }
+        Button("New Chat")
+          .fontSize(14)
+          .backgroundColor(themeStore.accent)
+          .fontColor("#ffffff")
+          .onClick(() => {
+            this.shellStore.refreshOverview();
+            this.activeOverlay = "newChat";
+          })
       }
       .layoutWeight(1)
       .justifyContent(FlexAlign.Center)
       .width("100%")
     } else {
       Column() {
+        if (this.threadStore.error !== null && this.threadStore.error.length > 0) {
+          Text(this.threadStore.error)
+            .fontSize(12)
+            .fontColor(themeStore.error)
+            .width("100%")
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .backgroundColor(themeStore.colors.errorSurface ?? themeStore.surface)
+        }
         ThreadTimeline({
-          items: this.threadStore.thread === null ? [] : this.threadStore.thread.items,
-          onRespond: (item, decision) => {
-            // Phase 1: approval responses need the request id from the snapshot item, which the
-            // current ThreadItem model does not carry yet — a documented facade/model extension.
-            // runtime.respondToApproval(envId, { threadId, requestId, decision });
+          items: this.threadStore.view === null ? [] : this.threadStore.view.items,
+          pendingRequests: this.threadStore.pendingRequests,
+          isRunning: this.threadStore.isRunning,
+          onRespondApproval: (requestId: string, decision: string) => {
+            this.threadStore.respondApproval(requestId, decision);
           },
         })
         Divider()
         Composer({
-          isRunning: false,
+          isRunning: this.threadStore.isRunning,
           onSend: (text: string) => {
             this.send(text);
           },
@@ -242,36 +393,230 @@ struct Index {
           },
         })
       }
-      .layoutWeight(1)
       .width("100%")
+      .height("100%")
     }
   }
 
   @Builder
+  inspectorTabButton(tab: InspectorTab, label: string) {
+    Button(label)
+      .fontSize(11)
+      .height(28)
+      .layoutWeight(1)
+      .backgroundColor(
+        this.inspectorTab === tab ? themeStore.accent : (themeStore.colors.secondary ?? themeStore.surface),
+      )
+      .fontColor(this.inspectorTab === tab ? "#ffffff" : themeStore.text)
+      .onClick(() => {
+        this.inspectorTab = tab;
+        this.ensureWorkspaceBound();
+        if (tab === "terminal") {
+          this.workspaceStore.connectTerminal();
+        }
+      })
+  }
+
+  @Builder
   inspector() {
-    GitPanel({
-      gitStatus: this.workspaceStore.gitStatus,
-      commits: this.workspaceStore.commits,
-      onSelectFile: (path: string) => {
-        // Phase 2: open the file's diff via the facade once workspace diff APIs exist.
-      },
-    })
+    Column() {
+      Row({ space: 4 }) {
+        this.inspectorTabButton("git", "Git")
+        this.inspectorTabButton("diff", "Diff")
+        this.inspectorTabButton("files", "Files")
+        this.inspectorTabButton("terminal", "Term")
+        this.inspectorTabButton("preview", "Web")
+      }
+      .width("100%")
+      .padding(6)
+      .backgroundColor(themeStore.surface)
+
+      Divider()
+
+      if (this.inspectorTab === "git") {
+        Column() {
+          GitPanel({
+            gitStatus: this.workspaceStore.gitStatus,
+            commits: this.workspaceStore.commits,
+            loading: this.workspaceStore.loading,
+            onSelectFile: (path: string) => {
+              this.workspaceStore.openDiffByPath(path);
+              this.inspectorTab = "diff";
+            },
+            onRefresh: () => {
+              this.ensureWorkspaceBound();
+              this.workspaceStore.refresh();
+            },
+            onPull: () => {
+              this.workspaceStore.pull();
+            },
+          })
+        }
+        .layoutWeight(1)
+        .width("100%")
+      } else if (this.inspectorTab === "diff") {
+        Column() {
+          DiffReviewView({ diff: this.workspaceStore.selectedDiff })
+        }
+        .layoutWeight(1)
+        .width("100%")
+      } else if (this.inspectorTab === "files") {
+        Column() {
+          FileBrowser({
+            tree: this.workspaceStore.fileTree,
+            currentDirectory: this.workspaceStore.currentDirectory,
+            fileContent: this.workspaceStore.selectedFileContent,
+            onOpenDirectory: (dir: string) => {
+              this.workspaceStore.loadDirectory(dir);
+            },
+            onSelectFile: (path: string) => {
+              this.workspaceStore.openFile(path);
+            },
+            onCloseFile: () => {
+              this.workspaceStore.closeFile();
+            },
+          })
+        }
+        .layoutWeight(1)
+        .width("100%")
+      } else if (this.inspectorTab === "terminal") {
+        Column() {
+          TerminalView({
+            output: this.workspaceStore.terminalOutput,
+            connected: this.workspaceStore.terminalConnected,
+            onConnect: () => {
+              this.ensureWorkspaceBound();
+              this.workspaceStore.connectTerminal();
+            },
+            onSendInput: (data: string) => {
+              this.workspaceStore.sendTerminalInput(data);
+            },
+            onClear: () => {
+              this.workspaceStore.clearTerminalBuffer();
+            },
+          })
+        }
+        .layoutWeight(1)
+        .width("100%")
+      } else {
+        Column() {
+          PreviewView({
+            sessions: this.workspaceStore.previews,
+            target: this.workspaceStore.preview,
+            onSelectTarget: (target: PreviewTarget) => {
+              this.workspaceStore.openPreview(target);
+            },
+          })
+        }
+        .layoutWeight(1)
+        .width("100%")
+      }
+    }
+    .width("100%")
+    .height("100%")
+    .backgroundColor(themeStore.colors.sidebar ?? themeStore.surface)
+  }
+
+  @Builder
+  forgeTabButton(tab: ForgeTab, label: string) {
+    Button(label)
+      .fontSize(12)
+      .height(32)
+      .layoutWeight(1)
+      .backgroundColor(
+        this.forgeTab === tab ? themeStore.accent : (themeStore.colors.secondary ?? themeStore.surface),
+      )
+      .fontColor(this.forgeTab === tab ? "#ffffff" : themeStore.text)
+      .onClick(() => {
+        this.forgeTab = tab;
+      })
+  }
+
+  @Builder
+  forgePage() {
+    Column() {
+      this.pageHeader("Forge & Usage")
+      Row({ space: 6 }) {
+        this.forgeTabButton("prs", `PRs (${this.forgeStore.pullRequests.length})`)
+        this.forgeTabButton("issues", `Issues (${this.forgeStore.issues.length})`)
+        this.forgeTabButton("workflows", `Runs (${this.forgeStore.workflows.length})`)
+        this.forgeTabButton("usage", "Usage")
+      }
+      .width("100%")
+      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+
+      Divider()
+
+      if (this.forgeStore.error !== null && this.forgeStore.error.length > 0) {
+        Text(this.forgeStore.error)
+          .fontSize(12)
+          .fontColor(themeStore.error)
+          .width("100%")
+          .padding(10)
+      }
+
+      if (this.forgeTab === "prs") {
+        Column() {
+          PullRequestList({
+            pullRequests: this.forgeStore.pullRequests,
+            onSelect: (_id: string) => {
+              this.forgeStore.refresh();
+            },
+          })
+        }
+        .layoutWeight(1)
+        .width("100%")
+      } else if (this.forgeTab === "issues") {
+        Column() {
+          IssueList({
+            issues: this.forgeStore.issues,
+            onSelect: (_id: string) => {
+              this.forgeStore.refresh();
+            },
+          })
+        }
+        .layoutWeight(1)
+        .width("100%")
+      } else if (this.forgeTab === "workflows") {
+        Column() {
+          WorkflowView({ runs: this.forgeStore.workflows })
+        }
+        .layoutWeight(1)
+        .width("100%")
+      } else {
+        Column() {
+          UsageDashboard({ usage: this.forgeStore.usage, usageList: this.forgeStore.usageList })
+        }
+        .layoutWeight(1)
+        .width("100%")
+      }
+    }
+    .width("100%")
+    .height("100%")
+    .backgroundColor(themeStore.colors.canvas ?? themeStore.surface)
   }
 
   @Builder
   settingsPage() {
     Column() {
       this.pageHeader("Settings")
+      Divider()
       Scroll() {
         Column({ space: 16 }) {
-          ThemeSettings()
+          PairingScreen({
+            busy: this.isBusy,
+            externalStatus: this.statusMessage,
+            onPair: (input: PairingInput) => {
+              this.pair(input);
+            },
+          })
           Divider()
           EnvironmentList({
             environments: this.envStore.environments,
             selectedId: this.envStore.selectedId,
             onSelect: (id: string) => {
               this.selectEnvironment(id);
-              this.showSettings = false;
+              this.activeOverlay = "none";
             },
             onRemove: (id: string) => {
               this.removeEnvironment(id);
@@ -280,6 +625,8 @@ struct Index {
               this.retryEnvironment(id);
             },
           })
+          Divider()
+          ThemeSettings()
         }
         .width("100%")
       }
@@ -292,17 +639,17 @@ struct Index {
   }
 
   @Builder
-  forgePage() {
+  pairPage() {
     Column() {
-      this.pageHeader("Forge")
-      PullRequestList({
-        pullRequests: this.forgeStore.pullRequests,
-        onSelect: (id: string) => {
-          // Phase 4: open PR detail (checks, review) via the facade.
+      this.pageHeader("Pair New Environment")
+      Divider()
+      PairingScreen({
+        busy: this.isBusy,
+        externalStatus: this.statusMessage,
+        onPair: (input: PairingInput) => {
+          this.pair(input);
         },
       })
-      Divider()
-      UsageDashboard({ usage: this.forgeStore.usage })
     }
     .width("100%")
     .height("100%")
@@ -313,13 +660,15 @@ struct Index {
   newChatPage() {
     Column() {
       this.pageHeader("New Chat")
+      Divider()
       NewChatSheet({
         projects: this.projects(),
-        onCreate: (projectId: string) => {
-          this.createThread(projectId);
+        providers: this.providers(),
+        onCreate: (options: CreateThreadOptions) => {
+          this.createThread(options);
         },
         onDismiss: () => {
-          this.showNewChat = false;
+          this.activeOverlay = "none";
         },
       })
     }
@@ -329,30 +678,43 @@ struct Index {
   }
 
   build() {
-    if (this.showSettings) {
-      this.settingsPage()
-    } else if (this.showForge) {
-      this.forgePage()
-    } else if (this.showNewChat) {
-      this.newChatPage()
-    } else {
-      Column() {
-        this.topBar()
-        WorkspaceShell({
-          sidebar: (): void => {
-            this.sidebar();
-          },
-          content: (): void => {
-            this.content();
-          },
-          inspector: (): void => {
-            this.inspector();
-          },
-        })
+    Stack() {
+      if (this.activeOverlay === "settings") {
+        this.settingsPage()
+      } else if (this.activeOverlay === "forge") {
+        this.forgePage()
+      } else if (this.activeOverlay === "newChat") {
+        this.newChatPage()
+      } else if (this.activeOverlay === "pair") {
+        this.pairPage()
+      } else {
+        Column() {
+          this.topBar()
+          Divider()
+          Column() {
+            WorkspaceShell({
+              showContentInCompact: this.showContentOnPhone(),
+              showInspectorOverlay: this.showInspectorOverlay,
+              sidebar: (): void => {
+                this.sidebar();
+              },
+              content: (): void => {
+                this.content();
+              },
+              inspector: (): void => {
+                this.inspector();
+              },
+            })
+          }
+          .layoutWeight(1)
+          .width("100%")
+        }
+        .width("100%")
+        .height("100%")
       }
-      .width("100%")
-      .height("100%")
-      .backgroundColor(themeStore.colors.canvas ?? themeStore.surface)
     }
+    .width("100%")
+    .height("100%")
+    .backgroundColor(themeStore.colors.canvas ?? themeStore.surface)
   }
 }
