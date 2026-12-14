@@ -10,9 +10,9 @@
 
 import { breakpointStore } from "./Breakpoint.ets";
 
-const SIDEBAR_WIDTH_VP: number = 300;
-const SIDEBAR_WIDTH_MEDIUM_VP: number = 272;
-const INSPECTOR_WIDTH_VP: number = 340;
+const SIDEBAR_WIDTH_VP: number = 328;
+const SIDEBAR_WIDTH_MEDIUM_VP: number = 288;
+const INSPECTOR_WIDTH_VP: number = 356;
 
 @ComponentV2
 export struct WorkspaceShell {
@@ -26,6 +26,8 @@ export struct WorkspaceShell {
   @Param showContentInCompact: boolean = false;
   /** On compact/medium screens, true presents the inspector pane full-width over content. */
   @Param showInspectorOverlay: boolean = false;
+  /** Theme-matched vertical pane divider color. */
+  @Param dividerColor: ResourceColor = "#1F808080";
 
   private sidebarWidth(): number {
     return breakpointStore.isExpanded ? SIDEBAR_WIDTH_VP : SIDEBAR_WIDTH_MEDIUM_VP;
@@ -60,7 +62,7 @@ export struct WorkspaceShell {
         .width(this.sidebarWidth())
         .height("100%")
 
-        Divider().vertical(true).height("100%")
+        Divider().vertical(true).height("100%").color(this.dividerColor)
 
         if (breakpointStore.isMedium && this.showInspectorOverlay) {
           Column() {
@@ -77,7 +79,7 @@ export struct WorkspaceShell {
         }
 
         if (breakpointStore.isExpanded) {
-          Divider().vertical(true).height("100%")
+          Divider().vertical(true).height("100%").color(this.dividerColor)
 
           Column() {
             this.inspector();

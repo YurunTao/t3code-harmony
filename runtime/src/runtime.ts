@@ -1,23 +1,27 @@
 /**
- * The HarmonyOS runtime facade (v3) — the single boundary the ArkTS layer talks to.
+ * The HarmonyOS runtime facade (v4) — the single boundary the ArkTS layer talks to.
  *
- * Covers the full Phase 1–4 remote-client surface over real `@t3tools/client-runtime` RPCs:
- *  - Environments & Pairing (real labels, live connection phase, direct pairing, retry/remove)
+ * Covers the complete official T3 Code remote-client surface over `@t3tools/client-runtime`:
+ *  - T3 Connect (Clerk Google/GitHub/Email OAuth, `t3-relay` JWT, cloud machine discovery, connect, host requests, deregister)
+ *  - Local Pairing & Environments (direct pairing, live connection phase, retry/remove)
  *  - Shell (live projects + threads SubscriptionRef)
- *  - Thread timeline (real incremental WS `subscribeThread` + `applyThreadStreamItem` + bounded snapshot)
- *  - Commands (`createThread` with auto ModelSelection, `sendMessage`, `stopThread`, approvals, pin/archive/settle/delete)
- *  - Workspace (Phase 2: Git status, branch commits, file diff, file tree, file read, pull)
- *  - Terminal & Preview (Phase 3: `terminalAttach` PTY stream, write/resize/close, `previewList`)
- *  - Forge (Phase 4: Pull Requests, Issues, Workflows live subscription, Server overview & Usage)
+ *  - Thread timeline (real incremental WS `subscribeThread`, thinking blocks, grouped tool calls, proposed plans, approvals + user questions)
+ *  - Commands (`createThread`, `sendMessage` with model/mode/effort, `stopThread`, `setThreadModel`, `setThreadRuntimeMode`, `setThreadInteractionMode`, `approvePlan`, pin/settle/unsettle/archive/unarchive/rename/delete/visit)
+ *  - Workspace (Git status, commits, working-tree diff, `getFullThreadDiff`, file browser, file read, pull)
+ *  - Terminal & Preview (`terminalAttach` PTY stream, write/resize/close, `previewList`)
+ *  - Forge (Pull Requests, Issues, Workflows live subscription, Server overview & Usage)
+ *  - Native Utilities (`openExternalUrl`, `copyToClipboard`)
  */
 
 import {
   ConnectionOnboarding,
   EnvironmentRegistry,
   EnvironmentSupervisor,
+  RelayConnectionRegistration,
+  RelayConnectionTarget,
 } from "@t3tools/client-runtime/connection";
 import * as operations from "@t3tools/client-runtime/operations";
-import { ManagedRelay } from "@t3tools/client-runtime/relay";
+import { Discovery, ManagedRelay } from "@t3tools/client-runtime/relay";
 import {
   getInitialServerConfig,
   request,
@@ -47,9 +51,17 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { installGlobals } from "./globals.ts";
 import { getNativeHost, setNativeHost, type NativeHost } from "./nativeHost.ts";
+import {
+  CLERK_RELAY_JWT_TEMPLATE,
+  ohosClerk,
+  type CloudAccountView,
+  type EmailSignInChallengeView,
+  type OAuthStartResult,
+} from "./ohosClerk.ts";
 import { layerConnection } from "./ohosHostLayer.ts";
 import {
   buildLineDiff,
+  parseUnifiedDiff,
   projectCommits,
   projectFileEntries,
   projectGitStatus,
@@ -68,9 +80,16 @@ import {
   type PreviewSessionView,
   type PullRequestView,
   type ServerOverviewView,
+  type ThreadDiffBundleView,
   type ThreadView,
   type WorkflowRunView,
 } from "./projectors.ts";
+
+export type {
+  CloudAccountView,
+  EmailSignInChallengeView,
+  OAuthStartResult,
+} from "./ohosClerk.ts";
 
 export type {
   CommitView,
@@ -83,15 +102,21 @@ export type {
   GitChangedFileView,
   GitStatusView,
   IssueView,
+  PendingApprovalOptionView,
+  PendingQuestionOptionView,
   PendingRuntimeRequestView,
+  PendingUserQuestionView,
   PreviewSessionView,
   ProviderInfoView,
   ProviderModelView,
   PullRequestView,
   ServerOverviewView,
+  ThreadDiffBundleView,
   ThreadItemKind,
   ThreadTimelineItem,
   ThreadView,
+  ToolCallDetailView,
+  ToolCategoryIcon,
   UsageBucketView,
   UsageSummaryView,
   WorkflowRunView,
@@ -105,6 +130,25 @@ export interface EnvironmentSummary {
   readonly enabled: boolean;
   readonly phase: string;
   readonly errorDetail: string;
+  readonly isCloud: boolean;
+}
+
+export interface CloudEnvironmentView {
+  readonly environmentId: string;
+  readonly label: string;
+  readonly availability: "checking" | "online" | "offline" | "error";
+  readonly connected: boolean;
+  readonly providerKind: string;
+  readonly linkedAt: string;
+  readonly error: string;
+}
+
+export interface CloudHostRequestView {
+  readonly requestId: string;
+  readonly label: string;
+  readonly hostKeyThumbprint: string;
+  readonly status: string;
+  readonly createdAt: string;
 }
 
 export interface PairingInput {
@@ -131,22 +175,31 @@ export interface CreateThreadOptions {
   readonly title?: string;
   readonly providerInstanceId?: string;
   readonly model?: string;
+  readonly effort?: string;
   readonly branch?: string;
   readonly worktreePath?: string;
-  readonly runtimeMode?: "full-access" | "approval-required";
+  readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
   readonly interactionMode?: "default" | "plan";
+}
+
+export interface ModelSelectionInput {
+  readonly provider: string;
+  readonly providerInstanceId?: string;
+  readonly model: string;
+  readonly effort?: string;
 }
 
 export interface SendMessageOptions {
   readonly attachments?: readonly unknown[];
   readonly modelSelection?: unknown;
-  readonly runtimeMode?: unknown;
-  readonly interactionMode?: unknown;
-  readonly dispatchMode?: unknown;
+  readonly runtimeMode?: string;
+  readonly interactionMode?: string;
+  readonly dispatchMode?: string;
   readonly context?: unknown;
 }
 
 export type EnvironmentsWatcher = (environments: readonly EnvironmentSummary[]) => void;
+export type CloudAccountWatcher = (account: CloudAccountView | null) => void;
 export type ShellWatcher = (snapshot: ShellSnapshot) => void;
 export type ThreadWatcher = (snapshot: ThreadSnapshot) => void;
 export type ThreadViewWatcher = (view: ThreadView) => void;
@@ -183,6 +236,20 @@ function projectShellState(environmentId: string, state: EnvironmentShellState):
     snapshotJson: Option.isSome(state.snapshot) ? safeStringify(state.snapshot.value) : null,
     error: Option.isSome(state.error) ? (state.error.value as string) : null,
   };
+}
+
+function buildModelSelectionPayload(sel: ModelSelectionInput): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    provider: sel.provider,
+    model: sel.model,
+  };
+  if (sel.providerInstanceId && sel.providerInstanceId.length > 0) {
+    out["providerInstanceId"] = sel.providerInstanceId;
+  }
+  if (sel.effort && sel.effort.length > 0) {
+    out["options"] = { effort: sel.effort };
+  }
+  return out;
 }
 
 export class T3Runtime {
@@ -227,18 +294,260 @@ export class T3Runtime {
       Effect.gen(function* () {
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
         const scope = yield* Scope.make();
-        const state = yield* registry.run(
-          environmentId as never,
-          makeEnvironmentShellState().pipe(Scope.provide(scope)),
-        ).pipe(
-          Effect.onError(() => Scope.close(scope, Exit.void)),
-        );
+        const state = yield* registry
+          .run(environmentId as never, makeEnvironmentShellState().pipe(Scope.provide(scope)))
+          .pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
         return { scope, state };
-      }) as Effect.Effect<{ scope: Scope.Closeable; state: SubscriptionRef.SubscriptionRef<EnvironmentShellState> }, unknown, never>,
+      }) as Effect.Effect<
+        { scope: Scope.Closeable; state: SubscriptionRef.SubscriptionRef<EnvironmentShellState> },
+        unknown,
+        never
+      >,
     )) as { scope: Scope.Closeable; state: SubscriptionRef.SubscriptionRef<EnvironmentShellState> };
     this.shellScopes.set(environmentId, result.scope);
     this.shellStates.set(environmentId, result.state);
     return result.state;
+  }
+
+  // ---- native utilities ----
+
+  async openExternalUrl(url: string): Promise<void> {
+    const host = getNativeHost();
+    if (host.openExternalUrl) {
+      await host.openExternalUrl(url);
+    }
+  }
+
+  async copyToClipboard(text: string): Promise<void> {
+    const host = getNativeHost();
+    if (host.copyToClipboard) {
+      await host.copyToClipboard(text);
+    }
+  }
+
+  // ---- T3 Connect (Clerk OAuth + Email + Managed Relay) ----
+
+  async initCloudAccount(): Promise<CloudAccountView | null> {
+    this.assertLive();
+    const account = await ohosClerk.restoreSession();
+    if (account !== null) {
+      void this.refreshCloudEnvironments().catch(() => undefined);
+    }
+    return account;
+  }
+
+  getCloudAccount(): CloudAccountView | null {
+    return ohosClerk.getAccount();
+  }
+
+  watchCloudAccount(callback: CloudAccountWatcher): Disposer {
+    this.assertLive();
+    callback(ohosClerk.getAccount());
+    return ohosClerk.onChange(callback);
+  }
+
+  /** Starts Google or GitHub OAuth and opens the system browser. Returns the auth URL & redirect URL. */
+  async startCloudOAuth(
+    strategy: "oauth_google" | "oauth_github",
+    preferredRedirectUrl?: string,
+  ): Promise<OAuthStartResult> {
+    this.assertLive();
+    const res = await ohosClerk.beginOAuth(strategy, preferredRedirectUrl);
+    await this.openExternalUrl(res.authUrl);
+    return res;
+  }
+
+  /** Completes OAuth from the deep-link callback URL and triggers cloud environment discovery. */
+  async completeCloudOAuth(callbackUrl: string): Promise<CloudAccountView> {
+    this.assertLive();
+    const account = await ohosClerk.completeOAuthCallback(callbackUrl);
+    void this.refreshCloudEnvironments().catch(() => undefined);
+    return account;
+  }
+
+  async startCloudEmailSignIn(email: string): Promise<EmailSignInChallengeView> {
+    this.assertLive();
+    const challenge = await ohosClerk.startEmailSignIn(email);
+    if (challenge.completed) {
+      void this.refreshCloudEnvironments().catch(() => undefined);
+    }
+    return challenge;
+  }
+
+  async completeCloudEmailSignIn(
+    signInId: string,
+    strategy: string,
+    secret: string,
+  ): Promise<CloudAccountView> {
+    this.assertLive();
+    const account = await ohosClerk.attemptEmailFirstFactor(signInId, strategy, secret);
+    void this.refreshCloudEnvironments().catch(() => undefined);
+    return account;
+  }
+
+  async signOutCloud(): Promise<void> {
+    this.assertLive();
+    await this.managed
+      .runPromise(
+        Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          const relay = yield* ManagedRelay.ManagedRelayClient;
+          yield* registry.removeRelayEnvironments().pipe(Effect.catch(() => Effect.void));
+          yield* relay.resetTokenCache.pipe(Effect.catch(() => Effect.void));
+        }) as Effect.Effect<void, unknown, never>,
+      )
+      .catch(() => undefined);
+    await ohosClerk.signOut();
+  }
+
+  async refreshCloudEnvironments(): Promise<void> {
+    this.assertLive();
+    await this.managed.runPromise(
+      Effect.gen(function* () {
+        const discovery = yield* Discovery.RelayEnvironmentDiscovery;
+        yield* discovery.refresh;
+      }) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  async listCloudEnvironments(): Promise<CloudEnvironmentView[]> {
+    this.assertLive();
+    const token = await ohosClerk.getToken(CLERK_RELAY_JWT_TEMPLATE);
+    if (token === null) return [];
+
+    return this.managed.runPromise(
+      Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const discovery = yield* Discovery.RelayEnvironmentDiscovery;
+        const relay = yield* ManagedRelay.ManagedRelayClient;
+
+        const saved = yield* SubscriptionRef.get(registry.entries);
+        const discState = yield* SubscriptionRef.get(discovery.state);
+        const out: CloudEnvironmentView[] = [];
+        const seen = new Set<string>();
+
+        for (const entry of discState.environments.values()) {
+          const env = entry.environment;
+          seen.add(env.environmentId);
+          out.push({
+            environmentId: env.environmentId,
+            label: env.label,
+            availability: entry.availability,
+            connected: saved.has(env.environmentId),
+            providerKind: env.endpoint.providerKind,
+            linkedAt: env.linkedAt,
+            error: Option.isSome(entry.error) ? entry.error.value.message : "",
+          });
+        }
+
+        // If discovery hasn't populated yet, query the relay directly so the UI always lists servers.
+        if (out.length === 0) {
+          const records = yield* relay.listEnvironments({ clerkToken: token });
+          for (const env of records) {
+            if (seen.has(env.environmentId)) continue;
+            out.push({
+              environmentId: env.environmentId,
+              label: env.label,
+              availability: "checking",
+              connected: saved.has(env.environmentId),
+              providerKind: env.endpoint.providerKind,
+              linkedAt: env.linkedAt,
+              error: "",
+            });
+          }
+        }
+        return out;
+      }) as Effect.Effect<CloudEnvironmentView[], unknown, never>,
+    );
+  }
+
+  async connectCloudEnvironment(environmentId: string, label: string): Promise<void> {
+    this.assertLive();
+    await this.managed.runPromise(
+      Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.register(
+          new RelayConnectionRegistration({
+            target: new RelayConnectionTarget({
+              environmentId: environmentId as never,
+              label,
+            }),
+          }),
+        );
+      }) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  async deregisterCloudEnvironment(environmentId: string): Promise<void> {
+    this.assertLive();
+    const token = await ohosClerk.getToken(CLERK_RELAY_JWT_TEMPLATE);
+    if (token === null) {
+      throw new Error("Sign in to T3 Connect first.");
+    }
+    await this.managed.runPromise(
+      Effect.gen(function* () {
+        const relay = yield* ManagedRelay.ManagedRelayClient;
+        const discovery = yield* Discovery.RelayEnvironmentDiscovery;
+        yield* relay.unlinkEnvironment({
+          clerkToken: token,
+          environmentId: environmentId as never,
+        });
+        yield* discovery.refresh.pipe(Effect.catch(() => Effect.void));
+      }) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  async listCloudHostRequests(): Promise<CloudHostRequestView[]> {
+    this.assertLive();
+    const token = await ohosClerk.getToken(CLERK_RELAY_JWT_TEMPLATE);
+    if (token === null) return [];
+    return this.managed.runPromise(
+      Effect.gen(function* () {
+        const relay = yield* ManagedRelay.ManagedRelayClient;
+        const rows = yield* relay.listHostRequests({ clerkToken: token });
+        return rows.map((r) => {
+          const obj = r as unknown as Record<string, unknown>;
+          return {
+            requestId: String(obj["id"] ?? obj["requestId"] ?? ""),
+            label: String(obj["label"] ?? obj["hostname"] ?? "New machine"),
+            hostKeyThumbprint: String(obj["hostKeyThumbprint"] ?? ""),
+            status: String(obj["status"] ?? "pending"),
+            createdAt: String(obj["createdAt"] ?? ""),
+          };
+        });
+      }) as Effect.Effect<CloudHostRequestView[], unknown, never>,
+    );
+  }
+
+  async decideCloudHostRequest(
+    requestId: string,
+    approve: boolean,
+    hostKeyThumbprint: string = "",
+  ): Promise<void> {
+    this.assertLive();
+    const token = await ohosClerk.getToken(CLERK_RELAY_JWT_TEMPLATE);
+    if (token === null) {
+      throw new Error("Sign in to T3 Connect first.");
+    }
+    await this.managed.runPromise(
+      Effect.gen(function* () {
+        const relay = yield* ManagedRelay.ManagedRelayClient;
+        const discovery = yield* Discovery.RelayEnvironmentDiscovery;
+        if (approve) {
+          yield* relay.approveHostRequest({
+            clerkToken: token,
+            requestId: requestId as never,
+            hostKeyThumbprint,
+          });
+        } else {
+          yield* relay.rejectHostRequest({
+            clerkToken: token,
+            requestId: requestId as never,
+          });
+        }
+        yield* discovery.refresh.pipe(Effect.catch(() => Effect.void));
+      }) as Effect.Effect<void, unknown, never>,
+    );
   }
 
   // ---- environments (pairing + catalog + connection phase) ----
@@ -262,19 +571,23 @@ export class T3Runtime {
         const result: EnvironmentSummary[] = [];
         for (const [environmentId, entry] of entries as Map<
           string,
-          { enabled?: boolean; label?: string; target?: { label?: string } }
+          { enabled?: boolean; label?: string; target?: { label?: string; kind?: string }; routes?: Array<{ target?: { kind?: string } }> }
         >) {
           const state = yield* registry.state(environmentId as never).pipe(
             Effect.catch(() => Effect.succeed(undefined)),
           );
           const stateRec = (state ?? {}) as { phase?: string; error?: { detail?: string; message?: string } };
           const label = entry?.label ?? entry?.target?.label ?? environmentId;
+          const isCloud =
+            entry?.target?.kind === "relay" ||
+            (Array.isArray(entry?.routes) && entry.routes.some((r) => r?.target?.kind === "relay"));
           result.push({
             environmentId,
             label,
             enabled: entry?.enabled ?? true,
             phase: stateRec.phase ?? "idle",
             errorDetail: stateRec.error?.detail ?? stateRec.error?.message ?? "",
+            isCloud,
           });
         }
         return result;
@@ -291,7 +604,6 @@ export class T3Runtime {
       if (!disposed) callback(list);
     };
     void push();
-    // Refresh periodically as well so supervisor phase transitions (connecting -> connected) surface promptly.
     const pollTimer = setInterval(() => {
       if (!disposed) void push();
     }, 1500);
@@ -409,11 +721,6 @@ export class T3Runtime {
     );
   }
 
-  /**
-   * Real-time incremental thread stream (`subscribeThread` + `applyThreadStreamItem`).
-   * Hydrates immediately from the server snapshot and streams every `text-delta` and turn event
-   * throttled at ~32ms so ArkUI renders live streaming replies at up to 120Hz without jank.
-   */
   watchThread(environmentId: string, threadId: string, callback: ThreadViewWatcher): Disposer {
     this.assertLive();
     let disposed = false;
@@ -433,7 +740,6 @@ export class T3Runtime {
       }, 32);
     };
 
-    // Fast initial bounded snapshot so opening a thread paints immediately while WS subscribes.
     void this.getThreadSnapshot(environmentId, threadId)
       .then((snap) => {
         if (disposed || snap === null || streamState.projection !== null) return;
@@ -486,7 +792,6 @@ export class T3Runtime {
     };
   }
 
-  /** Retained for backwards compatibility; delegates to live `watchThread` stream. */
   watchThreadSnapshot(
     environmentId: string,
     threadId: string,
@@ -500,9 +805,10 @@ export class T3Runtime {
   // ---- commands ----
 
   sendMessage(environmentId: string, threadId: string, text: string, options: SendMessageOptions = {}): Promise<void> {
-    const input = {
-      ...(options as Record<string, unknown>),
+    const input: Record<string, unknown> = {
       threadId,
+      runtimeMode: options.runtimeMode ?? "full-access",
+      interactionMode: options.interactionMode ?? "default",
       message: {
         messageId: MessageId.make(newUuid()),
         role: "user",
@@ -511,7 +817,40 @@ export class T3Runtime {
         ...(options.context === undefined ? {} : { context: options.context }),
       },
     };
-    return this.runInEnvironment(environmentId, operations.startThreadTurn(input as never) as Effect.Effect<void, unknown, never>);
+    if (options.modelSelection !== undefined) {
+      input["modelSelection"] = options.modelSelection;
+    }
+    if (options.dispatchMode !== undefined) {
+      input["dispatchMode"] = options.dispatchMode;
+    }
+    return this.runInEnvironment(
+      environmentId,
+      operations.startThreadTurn(input as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  approvePlan(
+    environmentId: string,
+    threadId: string,
+    planId: string,
+    runtimeMode: string = "full-access",
+  ): Promise<void> {
+    const input: Record<string, unknown> = {
+      threadId,
+      runtimeMode,
+      interactionMode: "default",
+      sourceProposedPlan: { threadId, planId },
+      message: {
+        messageId: MessageId.make(newUuid()),
+        role: "user",
+        text: "Please implement the proposed plan.",
+        attachments: [],
+      },
+    };
+    return this.runInEnvironment(
+      environmentId,
+      operations.startThreadTurn(input as never) as Effect.Effect<void, unknown, never>,
+    );
   }
 
   stopThread(environmentId: string, threadId: string, runId?: string): Promise<void> {
@@ -545,11 +884,12 @@ export class T3Runtime {
     if (provider.length === 0) provider = "claudeAgent";
     if (model.length === 0) model = "Default";
 
-    const modelSelection: Record<string, unknown> = {
+    const modelSelection = buildModelSelectionPayload({
       provider,
+      providerInstanceId,
       model,
-      ...(providerInstanceId.length > 0 ? { providerInstanceId } : {}),
-    };
+      effort: options.effort,
+    });
 
     const input = {
       threadId,
@@ -567,6 +907,52 @@ export class T3Runtime {
       operations.createThread(input as never) as Effect.Effect<void, unknown, never>,
     );
     return threadId;
+  }
+
+  setThreadModel(environmentId: string, threadId: string, selection: ModelSelectionInput): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.updateThreadMetadata({
+        threadId,
+        modelSelection: buildModelSelectionPayload(selection),
+      } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  setThreadRuntimeMode(environmentId: string, threadId: string, runtimeMode: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.setThreadRuntimeMode({ threadId, runtimeMode } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  setThreadInteractionMode(environmentId: string, threadId: string, interactionMode: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.setThreadInteractionMode({ threadId, interactionMode } as never) as Effect.Effect<
+        void,
+        unknown,
+        never
+      >,
+    );
+  }
+
+  renameThread(environmentId: string, threadId: string, title: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.updateThreadMetadata({ threadId, title } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  visitThread(environmentId: string, threadId: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.visitThread({
+        threadId,
+        visitedAt: new Date().toISOString(),
+        opened: true,
+      } as never) as Effect.Effect<void, unknown, never>,
+    );
   }
 
   respondToApproval(
@@ -590,7 +976,10 @@ export class T3Runtime {
   }
 
   deleteThread(environmentId: string, threadId: string): Promise<void> {
-    return this.runInEnvironment(environmentId, operations.deleteThread({ threadId } as never) as Effect.Effect<void, unknown, never>);
+    return this.runInEnvironment(
+      environmentId,
+      operations.deleteThread({ threadId } as never) as Effect.Effect<void, unknown, never>,
+    );
   }
 
   pinThread(environmentId: string, threadId: string, pinned: boolean): Promise<void> {
@@ -599,14 +988,34 @@ export class T3Runtime {
   }
 
   archiveThread(environmentId: string, threadId: string): Promise<void> {
-    return this.runInEnvironment(environmentId, operations.archiveThread({ threadId } as never) as Effect.Effect<void, unknown, never>);
+    return this.runInEnvironment(
+      environmentId,
+      operations.archiveThread({ threadId } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  unarchiveThread(environmentId: string, threadId: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.unarchiveThread({ threadId } as never) as Effect.Effect<void, unknown, never>,
+    );
   }
 
   settleThread(environmentId: string, threadId: string): Promise<void> {
-    return this.runInEnvironment(environmentId, operations.settleThread({ threadId } as never) as Effect.Effect<void, unknown, never>);
+    return this.runInEnvironment(
+      environmentId,
+      operations.settleThread({ threadId } as never) as Effect.Effect<void, unknown, never>,
+    );
   }
 
-  // ---- Phase 2: Workspace (Git / Commits / Diff / Files) ----
+  unsettleThread(environmentId: string, threadId: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.unsettleThread({ threadId, reason: "user" } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  // ---- Phase 2: Workspace (Git / Commits / Diff / Thread Diff / Files) ----
 
   async getGitStatus(environmentId: string, cwd: string): Promise<GitStatusView> {
     const raw = await this.runInEnvironment(
@@ -622,6 +1031,18 @@ export class T3Runtime {
       request(WS_METHODS.reviewGetBranchCommits, { cwd } as never) as Effect.Effect<unknown, unknown, never>,
     );
     return projectCommits(raw);
+  }
+
+  async getThreadDiff(environmentId: string, threadId: string): Promise<ThreadDiffBundleView> {
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff, { threadId } as never) as Effect.Effect<
+        { diff?: string },
+        unknown,
+        never
+      >,
+    );
+    return parseUnifiedDiff(raw?.diff ?? "");
   }
 
   async getFileDiff(
@@ -716,7 +1137,12 @@ export class T3Runtime {
               const ev = eventRaw as Record<string, unknown>;
               const type = typeof ev["type"] === "string" ? ev["type"] : "";
               if (type === "snapshot" || type === "attached") {
-                const snap = typeof ev["history"] === "string" ? ev["history"] : typeof ev["data"] === "string" ? ev["data"] : "";
+                const snap =
+                  typeof ev["history"] === "string"
+                    ? ev["history"]
+                    : typeof ev["data"] === "string"
+                      ? ev["data"]
+                      : "";
                 onOutput(snap, true);
               } else if (type === "output" && typeof ev["data"] === "string") {
                 onOutput(ev["data"], false);

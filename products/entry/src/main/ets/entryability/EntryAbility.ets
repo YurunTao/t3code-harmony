@@ -1,7 +1,8 @@
 /**
  * Application entry. Owns the runtime lifecycle: starts the bundled client runtime against this
- * ability's el2 sandbox, syncs real window width & system dark mode into `breakpointStore` /
- * `themeStore`, drives foreground/background state into `AppStateManager`, and disposes on destroy.
+ * ability's el2 sandbox & UIAbilityContext (for system browser OAuth and clipboard), syncs real
+ * window width & system dark mode into `breakpointStore` / `themeStore`, routes incoming pairing
+ * and Clerk OAuth deep links, and disposes cleanly on destroy.
  */
 
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from "@kit.AbilityKit";
@@ -17,7 +18,7 @@ export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | undefined = undefined;
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
-    T3RuntimeClient.shared().start(this.context.cacheDir, this.context.filesDir);
+    T3RuntimeClient.shared().start(this.context.cacheDir, this.context.filesDir, this.context);
     AppStateManager.set("active");
     themeStore.initSystem(this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
     this.handleIncomingWant(want);
@@ -50,6 +51,9 @@ export default class EntryAbility extends UIAbility {
       if (err.code) {
         hilog.error(LOG_DOMAIN, LOG_TAG, "Failed to load content: %{public}s", JSON.stringify(err));
         return;
+      }
+      if (this.mainWindow !== undefined) {
+        this.syncWindowWidth(this.mainWindow);
       }
     });
   }
@@ -87,22 +91,48 @@ export default class EntryAbility extends UIAbility {
   }
 
   private updateBreakpointFromPx(win: window.Window, widthPx: number): void {
+    if (widthPx <= 0) {
+      return;
+    }
     try {
       const uiContext = win.getUIContext();
       const widthVp = uiContext.px2vp(widthPx);
-      breakpointStore.update(widthVp);
+      if (widthVp > 0) {
+        breakpointStore.update(widthVp);
+      }
     } catch {
-      // Fallback before UIContext is attached; typical 3x density approximation until first resize.
       breakpointStore.update(Math.round(widthPx / 3));
     }
   }
 
   private handleIncomingWant(want: Want): void {
     const uri = want.uri;
-    if (uri !== undefined && uri.startsWith("t3code://pair")) {
-      T3RuntimeClient.shared().registerPairing({ pairingUrl: uri }).catch((err: Error) => {
-        hilog.error(LOG_DOMAIN, LOG_TAG, "Deep-link pairing failed: %{public}s", err?.message ?? String(err));
-      });
+    if (uri === undefined || uri.length === 0) {
+      return;
+    }
+    hilog.info(LOG_DOMAIN, LOG_TAG, "Incoming Want URI: %{public}s", uri.slice(0, 140));
+    if (
+      uri.includes("rotating_token_nonce") ||
+      uri.includes("created_session_id") ||
+      uri.includes("://callback") ||
+      uri.includes("://oauth-callback")
+    ) {
+      T3RuntimeClient.shared()
+        .completeOAuthCallback(uri)
+        .then(() => {
+          hilog.info(LOG_DOMAIN, LOG_TAG, "T3 Connect OAuth callback completed successfully.");
+        })
+        .catch((err: Error) => {
+          hilog.error(LOG_DOMAIN, LOG_TAG, "T3 Connect OAuth callback failed: %{public}s", err?.message ?? String(err));
+        });
+      return;
+    }
+    if (uri.startsWith("t3code://pair")) {
+      T3RuntimeClient.shared()
+        .registerPairing({ pairingUrl: uri })
+        .catch((err: Error) => {
+          hilog.error(LOG_DOMAIN, LOG_TAG, "Deep-link pairing failed: %{public}s", err?.message ?? String(err));
+        });
     }
   }
 }

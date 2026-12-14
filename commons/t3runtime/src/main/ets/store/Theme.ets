@@ -1,38 +1,39 @@
 /**
- * Theme store — ArkUI V2 reactive design tokens.
+ * Theme store — ArkUI V2 reactive design tokens backed by the official T3 Code mobile theme engine.
  *
- * The palette lives in the bundle (synced from `shared/themePalettes`), so this store reads the
- * hex `t3-code` light/dark colors rather than duplicating them. ArkUI renders hex directly; the
- * five oklch built-in themes would need a color-conversion step before use here (Phase 4+).
- *
- * `preference` follows the plan's system/light/dark switch; `systemDark` is driven by the entry
- * ability from the system color-mode setting.
+ * Supports:
+ *  - Appearance mode: System / Light / Dark
+ *  - All 6 official T3 Code themes (`t3-code`, `t3-chat`, `grove`, `ocean`, `ember`, `iris`) with
+ *    exact OKLCH -> sRGB conversion from `@t3tools/shared/mobileTheme`
+ *  - Text size scaling (Compact 14 / Default 15 / Large 17)
  */
 
 import {
-  T3_CODE_DARK_THEME_COLORS,
-  T3_CODE_LIGHT_THEME_COLORS,
+  OHOS_THEME_OPTIONS,
+  resolveOhosTheme,
+  type OhosThemePalette,
   type ThemeAppearance,
   type ThemeColors,
+  type ThemeOptionView,
 } from "../../js/t3runtime.js";
 
-export type { ThemeAppearance, ThemeColors };
+export type { OhosThemePalette, ThemeAppearance, ThemeColors, ThemeOptionView };
 
 export type ColorSchemePreference = "system" | "light" | "dark";
+export type TextSizePreset = "compact" | "default" | "large";
 
 @ObservedV2
 export class ThemeStore {
-  /** The active role→color map components bind to. */
-  @Trace colors: ThemeColors = T3_CODE_LIGHT_THEME_COLORS;
-
-  /** The resolved appearance behind `colors` ("light" | "dark"). */
-  @Trace appearance: ThemeAppearance = "light";
-
-  /** User choice; "system" defers to `systemDark`. */
+  @Trace palette: OhosThemePalette = resolveOhosTheme("t3-code", "dark");
+  @Trace colors: ThemeColors = resolveOhosTheme("t3-code", "dark").colors;
+  @Trace appearance: ThemeAppearance = "dark";
   @Trace preference: ColorSchemePreference = "system";
+  @Trace themeId: string = "t3-code";
+  @Trace textSize: TextSizePreset = "default";
 
-  /** Mirrors the system color mode; set by the entry ability. */
   private systemDark: boolean = false;
+
+  readonly options: readonly ThemeOptionView[] = OHOS_THEME_OPTIONS;
 
   private resolveAppearance(): ThemeAppearance {
     if (this.preference === "light") {
@@ -46,11 +47,12 @@ export class ThemeStore {
 
   private apply(): void {
     const next = this.resolveAppearance();
+    const resolved = resolveOhosTheme(this.themeId, next);
     this.appearance = next;
-    this.colors = next === "dark" ? T3_CODE_DARK_THEME_COLORS : T3_CODE_LIGHT_THEME_COLORS;
+    this.palette = resolved;
+    this.colors = resolved.colors;
   }
 
-  /** Call once at startup to sync with the current system color mode. */
   initSystem(isDark: boolean): void {
     this.systemDark = isDark;
     this.apply();
@@ -74,35 +76,65 @@ export class ThemeStore {
     this.apply();
   }
 
-  /** Convenience accessors for the most common roles. */
+  setThemeId(id: string): void {
+    if (this.themeId === id) {
+      return;
+    }
+    this.themeId = id;
+    this.apply();
+  }
+
+  setTextSize(preset: TextSizePreset): void {
+    this.textSize = preset;
+  }
+
+  get bodyFontSize(): number {
+    if (this.textSize === "compact") {
+      return 14;
+    }
+    if (this.textSize === "large") {
+      return 17;
+    }
+    return 15;
+  }
+
+  get codeFontSize(): number {
+    return this.bodyFontSize - 2;
+  }
+
+  /** Shorthand for the official mobile theme token set. */
+  get p(): OhosThemePalette {
+    return this.palette;
+  }
+
+  /** Backwards-compatible role accessors mapped onto the active official palette. */
   get canvas(): string {
-    return this.colors.canvas;
+    return this.palette.screen;
   }
 
   get surface(): string {
-    return this.colors.surface;
+    return this.palette.card;
   }
 
   get text(): string {
-    return this.colors.text;
+    return this.palette.foreground;
   }
 
   get textMuted(): string {
-    return this.colors.textMuted;
+    return this.palette.muted;
   }
 
   get accent(): string {
-    return this.colors.accent;
+    return this.palette.primary;
   }
 
   get border(): string {
-    return this.colors.border;
+    return this.palette.border;
   }
 
   get error(): string {
-    return this.colors.error;
+    return this.palette.danger;
   }
 }
 
-/** App-wide singleton. */
 export const themeStore: ThemeStore = new ThemeStore();

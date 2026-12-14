@@ -1,26 +1,85 @@
 /**
- * Pure TypeScript projectors translating `@t3tools/contracts` wire shapes into compact, ArkTS-safe
- * view-models. Keeping this projection logic in the bundled TypeScript layer gives us full fidelity
- * against real contract fields (runs, messages, visibleTurnItems, runtimeRequests, plans, VCS, PRs,
- * issues, workflows, usage) without guessing field names inside ArkTS.
+ * Pure TypeScript projectors translating `@t3tools/contracts` wire shapes into rich, ArkTS-safe
+ * view-models matching the official T3 Code mobile client (`apps/mobile-nitro`).
+ *
+ * Key upgrades over v3:
+ *  - Collapsible Thinking / Reasoning blocks (`kind: "thinking"`)
+ *  - Grouped Tool Activity strips (`kind: "tool_group"` with expandable `ToolCallDetailView[]`)
+ *  - Proposed Plan cards with `planId` for 1-tap "Approve & Implement"
+ *  - Full `PendingRuntimeRequestView` supporting both Approval options AND structured User Input questions
+ *  - Thread model/effort/runtimeMode/interactionMode/activeToolLabel metadata for the official Composer
+ *  - Unified patch parser (`parseUnifiedDiff`) for `getFullThreadDiff` multi-repo diffs
  */
 
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 
 // ---- Shared plain view-model types (mirrored 1:1 in t3runtime.d.ts) ----
 
-export type ThreadItemKind = "user" | "assistant" | "tool" | "plan" | "system" | "unknown";
+export type ThreadItemKind =
+  | "user"
+  | "assistant"
+  | "thinking"
+  | "tool_group"
+  | "tool"
+  | "plan"
+  | "divider"
+  | "system"
+  | "unknown";
+
+export type ToolCategoryIcon =
+  | "command"
+  | "read"
+  | "edit"
+  | "search"
+  | "browser"
+  | "agent"
+  | "tool";
+
+export interface ToolCallDetailView {
+  readonly id: string;
+  readonly icon: ToolCategoryIcon;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly status: "running" | "success" | "failure" | "neutral";
+  readonly command: string;
+  readonly output: string;
+  readonly filePath: string;
+}
 
 export interface ThreadTimelineItem {
   readonly id: string;
   readonly kind: ThreadItemKind;
   readonly title: string;
+  readonly subtitle: string;
   readonly text: string;
   readonly createdAt: string;
+  readonly displayTime: string;
   readonly streaming: boolean;
   readonly awaitingInput: boolean;
   readonly requestId: string;
   readonly toolStatus: string;
+  readonly icon: ToolCategoryIcon;
+  readonly planId: string;
+  readonly toolCalls: ToolCallDetailView[];
+  readonly attachments: string[];
+}
+
+export interface PendingApprovalOptionView {
+  readonly decision: string;
+  readonly label: string;
+}
+
+export interface PendingQuestionOptionView {
+  readonly label: string;
+  readonly description: string;
+}
+
+export interface PendingUserQuestionView {
+  readonly id: string;
+  readonly header: string;
+  readonly question: string;
+  readonly multiSelect: boolean;
+  readonly options: PendingQuestionOptionView[];
 }
 
 export interface PendingRuntimeRequestView {
@@ -28,6 +87,9 @@ export interface PendingRuntimeRequestView {
   readonly kind: string;
   readonly title: string;
   readonly detail: string;
+  readonly reason: string;
+  readonly options: PendingApprovalOptionView[];
+  readonly questions: PendingUserQuestionView[];
 }
 
 export interface ThreadView {
@@ -38,6 +100,14 @@ export interface ThreadView {
   readonly worktreePath: string;
   readonly isRunning: boolean;
   readonly activeRunId: string;
+  readonly activeToolLabel: string;
+  readonly modelProvider: string;
+  readonly modelProviderInstanceId: string;
+  readonly modelId: string;
+  readonly modelDisplayName: string;
+  readonly effort: string;
+  readonly runtimeMode: string;
+  readonly interactionMode: string;
   readonly items: ThreadTimelineItem[];
   readonly pendingRequests: PendingRuntimeRequestView[];
 }
@@ -45,6 +115,7 @@ export interface ThreadView {
 export interface ProviderModelView {
   readonly id: string;
   readonly name: string;
+  readonly effortOptions: string[];
 }
 
 export interface ProviderInfoView {
@@ -114,6 +185,11 @@ export interface FileDiffView {
   readonly lines: DiffLineView[];
 }
 
+export interface ThreadDiffBundleView {
+  readonly files: GitChangedFileView[];
+  readonly diffs: FileDiffView[];
+}
+
 export interface FileEntryView {
   readonly path: string;
   readonly name: string;
@@ -143,6 +219,8 @@ export interface PullRequestView {
   readonly baseBranch: string;
   readonly checksSummary: string;
   readonly updatedAt: string;
+  readonly url: string;
+  readonly repository: string;
 }
 
 export interface IssueView {
@@ -153,6 +231,7 @@ export interface IssueView {
   readonly author: string;
   readonly labels: string[];
   readonly updatedAt: string;
+  readonly url: string;
 }
 
 export interface WorkflowRunView {
@@ -199,6 +278,247 @@ function isoTime(value: unknown): string {
   return "";
 }
 
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : `${n}`;
+}
+
+export function formatShortTimestamp(iso: string): string {
+  if (iso.length === 0) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const d = new Date(ms);
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  if (sameDay) return hm;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+}
+
+function baseName(filePath: string): string {
+  if (filePath.length === 0) return "";
+  const normalized = filePath.replace(/\\/g, "/");
+  const idx = normalized.lastIndexOf("/");
+  return idx >= 0 ? normalized.slice(idx + 1) : normalized;
+}
+
+function compactText(text: string, maxLen: number): string {
+  const oneLine = text.replace(/\s+/g, " ").trim();
+  if (oneLine.length <= maxLen) return oneLine;
+  return `${oneLine.slice(0, maxLen - 1)}…`;
+}
+
+function classifyTool(type: string, name: string, command: string, filePath: string): ToolCategoryIcon {
+  const lowType = type.toLowerCase();
+  const lowName = name.toLowerCase();
+  if (lowType === "command_execution" || lowName.includes("bash") || lowName.includes("shell") || lowName.includes("command") || lowName.includes("terminal") || command.length > 0) {
+    return "command";
+  }
+  if (lowType === "file_change" || lowName.includes("edit") || lowName.includes("write") || lowName.includes("patch") || lowName.includes("replace") || lowName.includes("multi_edit")) {
+    return "edit";
+  }
+  if (lowName.includes("read") || lowName.includes("view") || lowName.includes("cat") || lowName.includes("outline")) {
+    return "read";
+  }
+  if (lowName.includes("grep") || lowName.includes("search") || lowName.includes("find") || lowName.includes("glob") || lowName.includes("list")) {
+    return "search";
+  }
+  if (lowName.includes("browser") || lowName.includes("web") || lowName.includes("preview") || lowName.includes("fetch") || lowName.includes("url")) {
+    return "browser";
+  }
+  if (lowType.includes("subagent") || lowName.includes("agent") || lowName.includes("delegate") || lowName.includes("swarm")) {
+    return "agent";
+  }
+  if (filePath.length > 0) return "read";
+  return "tool";
+}
+
+function normalizeToolStatus(raw: string): "running" | "success" | "failure" | "neutral" {
+  const s = raw.toLowerCase();
+  if (s === "running" || s === "in_progress" || s === "pending" || s === "started" || s === "queued") {
+    return "running";
+  }
+  if (s === "failed" || s === "error" || s === "declined" || s === "cancelled" || s === "canceled") {
+    return "failure";
+  }
+  if (s === "completed" || s === "success" || s === "succeeded" || s === "done" || s === "ok") {
+    return "success";
+  }
+  return "neutral";
+}
+
+function buildToolCallDetail(item: Rec, itemId: string, fallbackIdx: number): ToolCallDetailView {
+  const type = str(item["type"]).toLowerCase();
+  const args = rec(item["args"] ?? item["input"] ?? item["arguments"] ?? item["payload"]);
+  const rawName = str(item["toolName"]) || str(item["name"]) || str(item["title"]) || type;
+  const command =
+    str(item["command"]) ||
+    str(args["command"]) ||
+    str(args["CommandLine"]) ||
+    str(args["cmd"]);
+  const filePath =
+    str(item["filePath"]) ||
+    str(item["path"]) ||
+    str(args["filePath"]) ||
+    str(args["path"]) ||
+    str(args["Path"]) ||
+    str(args["file_path"]) ||
+    str(args["TargetFile"]);
+  const changedPaths = arr(item["changedFiles"] ?? item["paths"])
+    .map((p) => (typeof p === "string" ? p : str(rec(p)["path"])))
+    .filter((p) => p.length > 0);
+  const effectivePath = filePath || (changedPaths.length > 0 ? changedPaths[0] : "");
+  const icon = classifyTool(type, rawName, command, effectivePath);
+  const status = normalizeToolStatus(str(item["status"]));
+
+  let title = str(item["title"]);
+  if (title.length === 0) {
+    if (icon === "command" && command.length > 0) {
+      title = `Run ${compactText(command, 48)}`;
+    } else if (icon === "edit" && effectivePath.length > 0) {
+      title = `Edit ${baseName(effectivePath)}`;
+    } else if (icon === "read" && effectivePath.length > 0) {
+      title = `Read ${baseName(effectivePath)}`;
+    } else if (icon === "search") {
+      const q = str(args["query"] ?? args["pattern"] ?? args["Query"] ?? item["query"]);
+      title = q.length > 0 ? `Search "${compactText(q, 36)}"` : rawName || "Search";
+    } else {
+      title = rawName || "Tool call";
+    }
+  } else {
+    title = compactText(title, 64);
+  }
+
+  const subtitle =
+    effectivePath.length > 0
+      ? effectivePath
+      : command.length > 0
+        ? compactText(command, 80)
+        : str(item["detail"]) || str(item["summary"]);
+
+  let output =
+    str(item["output"]) ||
+    str(item["result"]) ||
+    str(item["diffStr"]) ||
+    str(item["detail"]) ||
+    str(item["summary"]);
+  if (output.length > 4000) {
+    output = `${output.slice(0, 4000)}\n… (truncated)`;
+  }
+
+  return {
+    id: itemId || `tool-${fallbackIdx}`,
+    icon,
+    title,
+    subtitle: compactText(subtitle, 100),
+    status,
+    command,
+    output,
+    filePath: effectivePath,
+  };
+}
+
+function summarizeToolGroup(calls: ToolCallDetailView[]): {
+  title: string;
+  subtitle: string;
+  icon: ToolCategoryIcon;
+  status: string;
+  running: boolean;
+} {
+  let runningCall: ToolCallDetailView | undefined;
+  let failedCount = 0;
+  let reads = 0;
+  let edits = 0;
+  let cmds = 0;
+  let searches = 0;
+  let browsers = 0;
+  let agents = 0;
+  for (const c of calls) {
+    if (c.status === "running") runningCall = c;
+    if (c.status === "failure") failedCount++;
+    if (c.icon === "read") reads++;
+    else if (c.icon === "edit") edits++;
+    else if (c.icon === "command") cmds++;
+    else if (c.icon === "search") searches++;
+    else if (c.icon === "browser") browsers++;
+    else if (c.icon === "agent") agents++;
+  }
+
+  if (calls.length === 1) {
+    const only = calls[0];
+    return {
+      title: only.title,
+      subtitle: only.subtitle,
+      icon: only.icon,
+      status: only.status,
+      running: only.status === "running",
+    };
+  }
+
+  const parts: string[] = [];
+  if (reads > 0) parts.push(`${reads} ${reads === 1 ? "read" : "reads"}`);
+  if (edits > 0) parts.push(`${edits} ${edits === 1 ? "edit" : "edits"}`);
+  if (cmds > 0) parts.push(`${cmds} ${cmds === 1 ? "command" : "commands"}`);
+  if (searches > 0) parts.push(`${searches} ${searches === 1 ? "search" : "searches"}`);
+  if (browsers > 0) parts.push(`${browsers} browser`);
+  if (agents > 0) parts.push(`${agents} ${agents === 1 ? "agent" : "agents"}`);
+  const other = calls.length - (reads + edits + cmds + searches + browsers + agents);
+  if (other > 0) parts.push(`${other} ${other === 1 ? "tool" : "tools"}`);
+
+  let title = `Used ${calls.length} tools`;
+  let icon: ToolCategoryIcon = "tool";
+  if (reads === calls.length) {
+    title = `Read ${reads} files`;
+    icon = "read";
+  } else if (edits === calls.length) {
+    title = `Edited ${edits} files`;
+    icon = "edit";
+  } else if (cmds === calls.length) {
+    title = `Ran ${cmds} commands`;
+    icon = "command";
+  } else if (searches === calls.length) {
+    title = `Ran ${searches} searches`;
+    icon = "search";
+  } else if (browsers === calls.length) {
+    title = `Browser · ${browsers} actions`;
+    icon = "browser";
+  } else if (agents === calls.length) {
+    title = `${agents} subagents`;
+    icon = "agent";
+  } else if (edits > 0) {
+    icon = "edit";
+  } else if (cmds > 0) {
+    icon = "command";
+  } else if (reads > 0) {
+    icon = "read";
+  }
+
+  const subtitle = runningCall !== undefined ? runningCall.title : parts.join(" · ");
+  const status = runningCall !== undefined ? "running" : failedCount > 0 ? "failure" : "success";
+  return { title, subtitle, icon, status, running: runningCall !== undefined };
+}
+
+function extractPlanTitle(markdown: string, fallback: string): string {
+  const lines = markdown.split("\n");
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("#")) {
+      const heading = trimmed.replace(/^#+\s*/, "").trim();
+      if (heading.length > 0) return heading;
+    }
+  }
+  return fallback;
+}
+
+function extractShortModelName(modelId: string): string {
+  if (modelId.length === 0) return "";
+  const slash = modelId.lastIndexOf("/");
+  const clean = slash >= 0 ? modelId.slice(slash + 1) : modelId;
+  return clean.replace(/^claude-/, "Claude ").replace(/^gpt-/, "GPT-").replace(/^gemini-/, "Gemini ");
+}
+
 // ---- Thread projection ----
 
 export function projectThreadView(projectionRaw: unknown, fallbackThreadId: string): ThreadView {
@@ -209,6 +529,15 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
   const projectId = str(thread["projectId"]);
   const branch = str(thread["branch"]);
   const worktreePath = str(thread["worktreePath"]);
+
+  const modelSel = rec(thread["modelSelection"]);
+  const modelProvider = str(modelSel["provider"]);
+  const modelProviderInstanceId = str(modelSel["providerInstanceId"]);
+  const modelId = str(modelSel["model"]);
+  const modelOptions = rec(modelSel["options"]);
+  const effort = str(modelOptions["effort"] ?? modelSel["effort"]);
+  const runtimeMode = str(thread["runtimeMode"], "full-access");
+  const interactionMode = str(thread["interactionMode"], "default");
 
   let isRunning = false;
   try {
@@ -246,7 +575,7 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
     if (pid.length > 0) plansById.set(pid, pr);
   }
 
-  // Collect pending runtime requests (approvals / user input).
+  // Collect pending runtime requests (both tool approvals AND structured user_input questions).
   const pendingRequests: PendingRuntimeRequestView[] = [];
   const pendingByNodeId = new Map<string, PendingRuntimeRequestView>();
   for (const reqRaw of arr(proj["runtimeRequests"])) {
@@ -255,17 +584,63 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
     const requestId = str(rr["id"]);
     if (requestId.length === 0) continue;
     const kind = str(rr["kind"], "approval");
+    const payload = rec(rr["payload"]);
     const detailText =
       str(rr["detail"]) ||
+      str(payload["command"]) ||
+      str(payload["detail"]) ||
+      str(payload["description"]) ||
       str(rr["title"]) ||
-      str(rec(rr["payload"])["command"]) ||
-      str(rec(rr["payload"])["reason"]) ||
-      `${kind} approval requested`;
+      `${kind} requested`;
+
+    const options: PendingApprovalOptionView[] = [];
+    for (const optRaw of arr(rr["options"] ?? payload["options"])) {
+      const opt = rec(optRaw);
+      const decision = str(opt["decision"]);
+      const label = str(opt["label"]);
+      if (decision.length > 0 && label.length > 0) {
+        options.push({ decision, label });
+      }
+    }
+    if (options.length === 0 && kind !== "user_input") {
+      options.push(
+        { decision: "accept", label: "Allow once" },
+        { decision: "acceptForSession", label: "Allow session" },
+        { decision: "decline", label: "Decline" },
+      );
+    }
+
+    const questions: PendingUserQuestionView[] = [];
+    for (const qRaw of arr(rr["questions"] ?? payload["questions"])) {
+      const q = rec(qRaw);
+      const qid = str(q["id"], `q-${questions.length}`);
+      const qText = str(q["question"] ?? q["prompt"] ?? q["label"]);
+      if (qText.length === 0) continue;
+      const qOpts: PendingQuestionOptionView[] = [];
+      for (const qoRaw of arr(q["options"])) {
+        const qo = rec(qoRaw);
+        const label = str(qo["label"] ?? qo["value"]);
+        if (label.length > 0) {
+          qOpts.push({ label, description: str(qo["description"]) });
+        }
+      }
+      questions.push({
+        id: qid,
+        header: str(q["header"]),
+        question: qText,
+        multiSelect: q["multiSelect"] === true || q["isMultiSelect"] === true,
+        options: qOpts,
+      });
+    }
+
     const view: PendingRuntimeRequestView = {
       requestId,
       kind,
-      title: str(rr["title"], kind === "user_input" ? "Input requested" : "Approval needed"),
+      title: str(rr["title"], kind === "user_input" ? "Question from agent" : "Approval needed"),
       detail: detailText,
+      reason: str(rr["reason"] ?? payload["reason"]),
+      options,
+      questions,
     };
     pendingRequests.push(view);
     const nodeId = str(rr["nodeId"]);
@@ -274,10 +649,45 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
 
   const items: ThreadTimelineItem[] = [];
   const seenMessageIds = new Set<string>();
-  const turnRows = arr(proj["visibleTurnItems"]).length > 0 ? arr(proj["visibleTurnItems"]) : arr(proj["turnItems"]);
+  const turnRows =
+    arr(proj["visibleTurnItems"]).length > 0 ? arr(proj["visibleTurnItems"]) : arr(proj["turnItems"]);
 
-  for (const row of turnRows) {
-    const outer = rec(row);
+  let pendingTools: ToolCallDetailView[] = [];
+  let pendingToolsTime = "";
+  let pendingToolsRequestId = "";
+  let activeToolLabel = "";
+
+  const flushTools = (): void => {
+    if (pendingTools.length === 0) return;
+    const summary = summarizeToolGroup(pendingTools);
+    if (summary.running) {
+      activeToolLabel = summary.subtitle.length > 0 ? summary.subtitle : summary.title;
+    }
+    const firstId = pendingTools[0].id;
+    items.push({
+      id: `tg-${firstId}-${pendingTools.length}`,
+      kind: "tool_group",
+      title: summary.title,
+      subtitle: summary.subtitle,
+      text: "",
+      createdAt: pendingToolsTime,
+      displayTime: formatShortTimestamp(pendingToolsTime),
+      streaming: summary.running,
+      awaitingInput: pendingToolsRequestId.length > 0,
+      requestId: pendingToolsRequestId,
+      toolStatus: summary.status,
+      icon: summary.icon,
+      planId: "",
+      toolCalls: pendingTools,
+      attachments: [],
+    });
+    pendingTools = [];
+    pendingToolsTime = "";
+    pendingToolsRequestId = "";
+  };
+
+  for (let idx = 0; idx < turnRows.length; idx++) {
+    const outer = rec(turnRows[idx]);
     const item = outer["item"] !== undefined && outer["item"] !== null ? rec(outer["item"]) : outer;
     const type = str(item["type"]).toLowerCase();
     const itemId = str(item["id"]) || str(outer["sourceItemId"]);
@@ -285,55 +695,95 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
     const pendingForNode = nodeId.length > 0 ? pendingByNodeId.get(nodeId) : undefined;
 
     if (type === "user_message" || type === "assistant_message" || type === "system_message") {
+      flushTools();
       const mid = str(item["messageId"]);
       const msg = mid.length > 0 ? messagesById.get(mid) : undefined;
       if (mid.length > 0) seenMessageIds.add(mid);
-      const role = str(msg?.["role"]) || (type === "user_message" ? "user" : type === "assistant_message" ? "assistant" : "system");
+      const role =
+        str(msg?.["role"]) ||
+        (type === "user_message" ? "user" : type === "assistant_message" ? "assistant" : "system");
       const text = str(msg?.["text"]) || str(item["text"]);
-      if (text.length === 0 && msg?.["streaming"] !== true) continue;
+      const attachments: string[] = [];
+      for (const aRaw of arr(msg?.["attachments"] ?? item["attachments"])) {
+        const a = rec(aRaw);
+        const name = str(a["name"] ?? a["filename"] ?? a["path"]);
+        if (name.length > 0) attachments.push(name);
+      }
+      if (text.length === 0 && attachments.length === 0 && msg?.["streaming"] !== true) continue;
+      const createdAt = isoTime(msg?.["createdAt"] ?? item["updatedAt"]);
       items.push({
         id: itemId || mid || `msg-${items.length}`,
         kind: role === "user" ? "user" : role === "assistant" ? "assistant" : "system",
         title: role === "user" ? "You" : role === "assistant" ? "Assistant" : "System",
+        subtitle: "",
         text,
-        createdAt: isoTime(msg?.["createdAt"] ?? item["updatedAt"]),
+        createdAt,
+        displayTime: formatShortTimestamp(createdAt),
         streaming: msg?.["streaming"] === true,
         awaitingInput: pendingForNode !== undefined,
         requestId: pendingForNode?.requestId ?? "",
         toolStatus: "",
+        icon: "tool",
+        planId: "",
+        toolCalls: [],
+        attachments,
       });
       continue;
     }
 
-    if (type.includes("tool") || type === "command_execution" || type === "file_change" || type === "mcp_tool_call") {
-      const toolTitle =
-        str(item["title"]) ||
-        str(item["toolName"]) ||
-        str(item["name"]) ||
-        str(item["command"]) ||
-        type;
-      const summary =
-        str(item["detail"]) ||
+    if (type === "reasoning" || type === "thinking" || type === "thought" || type.includes("reason")) {
+      flushTools();
+      const thoughtText =
+        str(item["text"]) ||
+        str(item["preview"]) ||
         str(item["summary"]) ||
-        str(item["command"]) ||
-        str(item["output"]) ||
-        toolTitle;
-      const toolStatus = str(item["status"]);
+        str(item["reasoning"]);
+      const st = str(item["status"]).toLowerCase();
+      const streaming = st === "running" || st === "in_progress" || st === "streaming";
+      if (thoughtText.length === 0 && !streaming) continue;
+      if (streaming) activeToolLabel = "Thinking…";
+      const createdAt = isoTime(item["updatedAt"] ?? item["startedAt"]);
       items.push({
-        id: itemId || `tool-${items.length}`,
-        kind: "tool",
-        title: toolTitle,
-        text: summary,
-        createdAt: isoTime(item["updatedAt"] ?? item["startedAt"]),
-        streaming: toolStatus === "running" || toolStatus === "in_progress",
-        awaitingInput: pendingForNode !== undefined,
-        requestId: pendingForNode?.requestId ?? "",
-        toolStatus,
+        id: itemId || `think-${items.length}`,
+        kind: "thinking",
+        title: streaming ? "Thinking…" : "Thought",
+        subtitle: compactText(thoughtText, 72),
+        text: thoughtText,
+        createdAt,
+        displayTime: formatShortTimestamp(createdAt),
+        streaming,
+        awaitingInput: false,
+        requestId: "",
+        toolStatus: streaming ? "running" : "success",
+        icon: "tool",
+        planId: "",
+        toolCalls: [],
+        attachments: [],
       });
+      continue;
+    }
+
+    if (
+      type.includes("tool") ||
+      type === "command_execution" ||
+      type === "file_change" ||
+      type === "mcp_tool_call" ||
+      type === "web_search" ||
+      type === "subagent"
+    ) {
+      const detail = buildToolCallDetail(item, itemId, idx);
+      pendingTools.push(detail);
+      if (pendingToolsTime.length === 0) {
+        pendingToolsTime = isoTime(item["updatedAt"] ?? item["startedAt"]);
+      }
+      if (pendingForNode !== undefined) {
+        pendingToolsRequestId = pendingForNode.requestId;
+      }
       continue;
     }
 
     if (type.includes("plan")) {
+      flushTools();
       const planId = str(item["planId"]);
       const plan = planId.length > 0 ? plansById.get(planId) : undefined;
       let planText = str(plan?.["markdown"]) || str(item["markdown"]) || str(item["text"]);
@@ -347,38 +797,55 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
           .join("\n");
       }
       if (planText.length === 0) continue;
+      const createdAt = isoTime(plan?.["updatedAt"] ?? item["updatedAt"]);
       items.push({
         id: itemId || planId || `plan-${items.length}`,
         kind: "plan",
-        title: "Plan",
+        title: extractPlanTitle(planText, "Proposed Plan"),
+        subtitle: str(plan?.["status"]),
         text: planText,
-        createdAt: isoTime(plan?.["updatedAt"] ?? item["updatedAt"]),
+        createdAt,
+        displayTime: formatShortTimestamp(createdAt),
         streaming: false,
         awaitingInput: pendingForNode !== undefined,
         requestId: pendingForNode?.requestId ?? "",
         toolStatus: str(plan?.["status"]),
+        icon: "edit",
+        planId: planId || itemId,
+        toolCalls: [],
+        attachments: [],
       });
       continue;
     }
 
-    if (type === "notification") {
+    if (type === "notification" || type === "context_compaction" || type === "context_handoff") {
+      flushTools();
       const notifText = str(item["detail"]) || str(item["title"]) || str(item["message"]);
       if (notifText.length === 0) continue;
+      const createdAt = isoTime(item["updatedAt"]);
       items.push({
-        id: itemId || `notif-${items.length}`,
-        kind: "system",
-        title: str(item["title"], "Notice"),
+        id: itemId || `sys-${items.length}`,
+        kind: type === "notification" ? "system" : "divider",
+        title: str(item["title"], type === "context_compaction" ? "Context compacted" : "Notice"),
+        subtitle: "",
         text: notifText,
-        createdAt: isoTime(item["updatedAt"]),
+        createdAt,
+        displayTime: formatShortTimestamp(createdAt),
         streaming: false,
         awaitingInput: false,
         requestId: "",
         toolStatus: "",
+        icon: "tool",
+        planId: "",
+        toolCalls: [],
+        attachments: [],
       });
     }
   }
 
-  // Fallback: if turnItems were absent or missed any messages, append remaining messages in order.
+  flushTools();
+
+  // Fallback: append any messages not referenced by turnItems.
   for (const m of rawMessages) {
     const mr = rec(m);
     const mid = str(mr["id"]);
@@ -386,16 +853,23 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
     const role = str(mr["role"], "assistant");
     const text = str(mr["text"]);
     if (text.length === 0 && mr["streaming"] !== true) continue;
+    const createdAt = isoTime(mr["createdAt"]);
     items.push({
       id: mid || `fallback-msg-${items.length}`,
       kind: role === "user" ? "user" : role === "assistant" ? "assistant" : "system",
       title: role === "user" ? "You" : role === "assistant" ? "Assistant" : "System",
+      subtitle: "",
       text,
-      createdAt: isoTime(mr["createdAt"]),
+      createdAt,
+      displayTime: formatShortTimestamp(createdAt),
       streaming: mr["streaming"] === true,
       awaitingInput: false,
       requestId: "",
       toolStatus: "",
+      icon: "tool",
+      planId: "",
+      toolCalls: [],
+      attachments: [],
     });
   }
 
@@ -407,6 +881,14 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
     worktreePath,
     isRunning,
     activeRunId,
+    activeToolLabel,
+    modelProvider,
+    modelProviderInstanceId,
+    modelId,
+    modelDisplayName: extractShortModelName(modelId),
+    effort,
+    runtimeMode,
+    interactionMode,
     items,
     pendingRequests,
   };
@@ -430,7 +912,20 @@ export function projectServerOverview(configRaw: unknown): ServerOverviewView {
       const m = rec(mRaw);
       const id = str(m["slug"] ?? m["id"] ?? m["model"]);
       if (id.length === 0) continue;
-      models.push({ id, name: str(m["name"] ?? m["displayName"], id) });
+      const caps = rec(m["capabilities"]);
+      const effortLevels: string[] = [];
+      for (const lvl of arr(caps["reasoningEffortLevels"] ?? m["effortLevels"])) {
+        if (typeof lvl === "string" && lvl.length > 0) effortLevels.push(lvl);
+        else {
+          const val = str(rec(lvl)["value"] ?? rec(lvl)["id"]);
+          if (val.length > 0) effortLevels.push(val);
+        }
+      }
+      models.push({
+        id,
+        name: str(m["name"] ?? m["displayName"], id),
+        effortOptions: effortLevels,
+      });
     }
     const defaultModel = str(p["defaultModel"]) || (models.length > 0 ? models[0].id : "");
     providers.push({ instanceId, driver, displayName, defaultModel, models });
@@ -539,12 +1034,95 @@ export function projectFileEntries(raw: unknown): FileEntryView[] {
   return out;
 }
 
+/** Parse a unified git diff (`diff --git ...`) into file summaries + structured per-file hunks. */
+export function parseUnifiedDiff(patch: string): ThreadDiffBundleView {
+  if (!patch || patch.trim().length === 0) {
+    return { files: [], diffs: [] };
+  }
+  const rawLines = patch.split("\n");
+  const files: GitChangedFileView[] = [];
+  const diffs: FileDiffView[] = [];
+
+  let curPath = "";
+  let curOldPath = "";
+  let curKind: DiffFileKind = "modified";
+  let curAdds = 0;
+  let curDels = 0;
+  let curLines: DiffLineView[] = [];
+  let oldNum = 0;
+  let newNum = 0;
+
+  const flush = (): void => {
+    if (curPath.length === 0) return;
+    files.push({
+      path: curPath,
+      oldPath: curOldPath,
+      kind: curKind,
+      additions: curAdds,
+      deletions: curDels,
+    });
+    diffs.push({ path: curPath, lines: curLines });
+    curPath = "";
+    curOldPath = "";
+    curKind = "modified";
+    curAdds = 0;
+    curDels = 0;
+    curLines = [];
+  };
+
+  for (const line of rawLines) {
+    if (line.startsWith("diff --git ")) {
+      flush();
+      const match = /^diff --git a\/(.+) b\/(.+)$/.exec(line);
+      if (match) {
+        curOldPath = match[1];
+        curPath = match[2];
+        if (curOldPath !== curPath) curKind = "renamed";
+      }
+      continue;
+    }
+    if (line.startsWith("new file mode")) {
+      curKind = "added";
+      continue;
+    }
+    if (line.startsWith("deleted file mode")) {
+      curKind = "deleted";
+      continue;
+    }
+    if (line.startsWith("+++ b/") && curPath.length === 0) {
+      curPath = line.slice(6);
+      continue;
+    }
+    if (line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("index ")) {
+      continue;
+    }
+    if (line.startsWith("@@")) {
+      const hm = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      oldNum = hm ? Number(hm[1]) : 1;
+      newNum = hm ? Number(hm[2]) : 1;
+      curLines.push({ kind: "hunk", oldNumber: 0, newNumber: 0, text: line });
+      continue;
+    }
+    if (curPath.length === 0) continue;
+    if (line.startsWith("+")) {
+      curAdds++;
+      curLines.push({ kind: "added", oldNumber: 0, newNumber: newNum++, text: line.slice(1) });
+    } else if (line.startsWith("-")) {
+      curDels++;
+      curLines.push({ kind: "deleted", oldNumber: oldNum++, newNumber: 0, text: line.slice(1) });
+    } else if (line.startsWith(" ")) {
+      curLines.push({ kind: "context", oldNumber: oldNum++, newNumber: newNum++, text: line.slice(1) });
+    }
+  }
+  flush();
+  return { files, diffs };
+}
+
 /** Compact LCS line diff producing hunk headers + context/added/deleted rows for native DiffReviewView. */
 export function buildLineDiff(path: string, oldContents: string, newContents: string): FileDiffView {
   const oldLines = oldContents.length === 0 ? [] : oldContents.split("\n");
   const newLines = newContents.length === 0 ? [] : newContents.split("\n");
 
-  // Cap large files so mobile diffing stays sub-10ms.
   const MAX_LINES = 600;
   if (oldLines.length + newLines.length > MAX_LINES * 2) {
     const lines: DiffLineView[] = [
@@ -602,7 +1180,6 @@ export function buildLineDiff(path: string, oldContents: string, newContents: st
     j++;
   }
 
-  // Collapse long unchanged regions into standard 3-line context hunks.
   const CONTEXT = 3;
   const changedIndices: number[] = [];
   for (let idx = 0; idx < raw.length; idx++) {
@@ -674,6 +1251,8 @@ export function projectPullRequests(raw: unknown): PullRequestView[] {
       baseBranch: str(p["baseBranch"] ?? p["baseRefName"]),
       checksSummary,
       updatedAt: str(p["updatedAt"]),
+      url: str(p["url"] ?? p["htmlUrl"]),
+      repository: str(p["repository"] ?? p["repo"]),
     });
   }
   return out;
@@ -704,6 +1283,7 @@ export function projectIssues(raw: unknown): IssueView[] {
       author: str(rec(item["author"])["login"] ?? rec(item["author"])["name"] ?? item["author"]),
       labels,
       updatedAt: str(item["updatedAt"]),
+      url: str(item["url"] ?? item["htmlUrl"]),
     });
   }
   return out;

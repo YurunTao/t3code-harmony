@@ -2,17 +2,19 @@
  * Thin ArkTS facade over the bundled `T3Runtime`.
  *
  * Owns the app-lifecycle concerns the raw runtime leaves to the caller: build the `HarmonyNativeHost`
- * against a cache directory, create the runtime once, and hand the page layer a stable singleton. Pages
- * never touch the JS bundle directly — they go through this client so the host wiring stays in one place.
+ * against a cache directory + `UIAbilityContext`, create the runtime once, route incoming OAuth/pairing
+ * deep links, and hand the page layer a stable singleton.
  */
 
+import { common } from "@kit.AbilityKit";
 import { T3Runtime } from "../js/t3runtime.js";
-import type { EnvironmentSummary, PairingInput } from "../js/t3runtime.js";
+import type { CloudAccountView, EnvironmentSummary, PairingInput } from "../js/t3runtime.js";
 import { HarmonyNativeHost } from "./HarmonyNativeHost.ets";
 
 export class T3RuntimeClient {
   private static instance: T3RuntimeClient | undefined = undefined;
   private runtime: T3Runtime | undefined = undefined;
+  private host: HarmonyNativeHost | undefined = undefined;
 
   static shared(): T3RuntimeClient {
     if (T3RuntimeClient.instance === undefined) {
@@ -21,24 +23,36 @@ export class T3RuntimeClient {
     return T3RuntimeClient.instance;
   }
 
-  /** Create the runtime against `cacheDir` and `filesDir` (the ability's el2 sandbox). Idempotent. */
-  start(cacheDir: string, filesDir?: string): void {
+  /** Create the runtime against `cacheDir`, `filesDir`, and the ability context. Idempotent. */
+  start(cacheDir: string, filesDir?: string, abilityContext?: common.UIAbilityContext): void {
     if (this.runtime !== undefined) {
+      if (this.host !== undefined && abilityContext !== undefined) {
+        this.host.setAbilityContext(abilityContext);
+      }
       return;
     }
-    this.runtime = T3Runtime.create(new HarmonyNativeHost(cacheDir, filesDir));
+    this.host = new HarmonyNativeHost(cacheDir, filesDir, abilityContext);
+    this.runtime = T3Runtime.create(this.host);
   }
 
-  /**
-   * The raw runtime, for binding the reactive stores (EnvironmentStore/ShellStore/ThreadStore).
-   * Throws if `start()` has not run yet.
-   */
   getRuntime(): T3Runtime {
     return this.require();
   }
 
   registerPairing(input: PairingInput): Promise<string> {
     return this.require().registerPairing(input);
+  }
+
+  completeOAuthCallback(callbackUrl: string): Promise<CloudAccountView> {
+    return this.require().completeCloudOAuth(callbackUrl);
+  }
+
+  openExternalUrl(url: string): Promise<void> {
+    return this.require().openExternalUrl(url);
+  }
+
+  copyToClipboard(text: string): Promise<void> {
+    return this.require().copyToClipboard(text);
   }
 
   listEnvironments(): Promise<readonly EnvironmentSummary[]> {
@@ -54,6 +68,7 @@ export class T3RuntimeClient {
       await this.runtime.dispose();
       this.runtime = undefined;
     }
+    this.host = undefined;
   }
 
   private require(): T3Runtime {

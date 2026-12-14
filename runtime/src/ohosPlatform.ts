@@ -5,11 +5,7 @@
  * Answers the three questions the connection supervisor asks continuously:
  *  1. Is the network up, and did the transport family just change (Wi-Fi → cellular)?  → reconnect probe.
  *  2. Did the app just return from the background, and for how long?                   → probe vs. long reconnect.
- *  3. What can this client do (cloud session, SSH gateway, presentation metadata)?      → server gating.
- *
- * Every `getNativeHost()` call is deferred until a layer builds or an effect runs — never at module
- * evaluation — because the bundle is imported before the ArkTS layer registers the host. Phase 0 runs
- * without a T3 Connect session, so `CloudSession` reports "not signed in"; direct pairing ignores it.
+ *  3. What can this client do (T3 Connect Clerk CloudSession, presentation metadata)?  → server & relay gating.
  */
 
 import { ConnectionBlockedError, Connectivity, Wakeups } from "@t3tools/client-runtime/connection";
@@ -22,6 +18,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { getNativeHost, type NativeNetworkPath } from "./nativeHost.ts";
 import { ohosCacheLayer, ohosQueryStoreLayer } from "./ohosCache.ts";
+import { CLERK_RELAY_JWT_TEMPLATE, ohosClerk } from "./ohosClerk.ts";
 
 const LONG_BACKGROUND_AFTER_MS = 10_000;
 /** A process that becomes active this soon after it started is launching, not returning. */
@@ -57,7 +54,6 @@ export function resolveApplicationActiveWakeup(input: {
 const statusOf = (path: NativeNetworkPath) =>
   path.status === "online" || path.status === "offline" ? path.status : "unknown";
 
-// Stands in for "when the process started"; the bundle loads with the app.
 const processStartedAtMs = Date.now();
 
 const layerConnectivity = Connectivity.layer({
@@ -127,8 +123,25 @@ const applicationActiveChanges = Stream.callback<ApplicationActiveWakeup>((queue
   ).pipe(Effect.asVoid),
 );
 
+/** Wake RelayEnvironmentDiscovery and supervisors whenever T3 Connect signs in or out. */
+const cloudAuthChanges = Stream.callback<"credentials-changed">((queue) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      let lastUserId = ohosClerk.getAccount()?.userId ?? "";
+      return ohosClerk.onChange((account) => {
+        const nextUserId = account?.userId ?? "";
+        if (nextUserId !== lastUserId) {
+          lastUserId = nextUserId;
+          Queue.offerUnsafe(queue, "credentials-changed");
+        }
+      });
+    }),
+    (stop) => Effect.sync(stop),
+  ).pipe(Effect.asVoid),
+);
+
 const layerWakeups = Wakeups.layer({
-  changes: Stream.mergeAll([applicationActiveChanges, networkPathChanges], {
+  changes: Stream.mergeAll([applicationActiveChanges, networkPathChanges, cloudAuthChanges], {
     concurrency: "unbounded",
   }),
 });
@@ -143,13 +156,28 @@ const layerCapabilities = Layer.succeedContext(
   Context.make(
     ClientCapabilities.CloudSession,
     ClientCapabilities.CloudSession.of({
-      // Phase 0: no T3 Connect sign-in. Direct pairing does not consult this.
-      identity: Effect.sync(() => Option.none()),
-      clerkToken: Effect.fail(
-        new ConnectionBlockedError({
-          reason: "authentication",
-          detail: "Sign in to T3 Connect to connect this environment.",
-        }),
+      identity: Effect.sync(() => {
+        const account = ohosClerk.getAccount();
+        return account !== null ? Option.some({ accountId: account.userId }) : Option.none();
+      }),
+      clerkToken: Effect.tryPromise({
+        try: () => ohosClerk.getToken(CLERK_RELAY_JWT_TEMPLATE),
+        catch: (cause) =>
+          new ConnectionBlockedError({
+            reason: "authentication",
+            detail: cause instanceof Error ? cause.message : "Could not read T3 Connect session token.",
+          }),
+      }).pipe(
+        Effect.flatMap((token) =>
+          token !== null && token.length > 0
+            ? Effect.succeed(token)
+            : Effect.fail(
+                new ConnectionBlockedError({
+                  reason: "authentication",
+                  detail: "Sign in to T3 Connect to connect this environment.",
+                }),
+              ),
+        ),
       ),
     }),
   ).pipe(
@@ -166,8 +194,6 @@ const layerCapabilities = Layer.succeedContext(
       ClientCapabilities.ClientPresentation,
       ClientCapabilities.ClientPresentation.of({
         metadata: {
-          // Metadata is a plain object built when the layer is constructed, so it cannot read the host.
-          // Phase 0 reports a fixed HarmonyOS identity; the device label can be threaded through later.
           label: "T3 Code Harmony",
           deviceType: "mobile",
           os: "HarmonyOS",

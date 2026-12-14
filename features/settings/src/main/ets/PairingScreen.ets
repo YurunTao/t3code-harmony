@@ -1,6 +1,6 @@
 /**
- * Pairing screen: supports pasting a `t3 pair` URL, entering a host + pairing code directly,
- * or scanning a pairing QR code via `@kit.ScanKit` (zero camera permission prompt).
+ * Local Pairing screen styled in the official grouped-card design: supports pasting a `t3 pair` URL,
+ * entering host + pairing code, or scanning a QR code via `@kit.ScanKit`.
  */
 
 import { scanBarcode, scanCore } from "@kit.ScanKit";
@@ -81,105 +81,136 @@ export struct PairingScreen {
   }
 
   build() {
-    Column({ space: 12 }) {
-      Text("Pair with T3 Code Server")
-        .fontSize(20)
+    Column({ space: 8 }) {
+      Text("DIRECT LOCAL PAIRING")
+        .fontSize(11)
         .fontWeight(FontWeight.Bold)
-        .fontColor(themeStore.text)
+        .fontColor(themeStore.p.muted)
+        .width("100%")
+        .padding({ left: 4 })
+
+      Column({ space: 12 }) {
+        Text("Pair with a LAN or Tailscale computer")
+          .fontSize(16)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(themeStore.p.foreground)
+          .width("100%")
+
+        Text("Run `t3 pair` on your computer, then paste the URL, enter host + code, or scan its QR code.")
+          .fontSize(13)
+          .lineHeight(18)
+          .fontColor(themeStore.p.muted)
+          .width("100%")
+
+        Row({ space: 8 }) {
+          Button("Pairing URL")
+            .fontSize(12)
+            .height(32)
+            .borderRadius(10)
+            .layoutWeight(1)
+            .backgroundColor(this.mode === "url" ? themeStore.p.primary : themeStore.p.cardAlt)
+            .fontColor(this.mode === "url" ? themeStore.p.primaryForeground : themeStore.p.foreground)
+            .onClick(() => {
+              this.mode = "url";
+            })
+          Button("Host + Code")
+            .fontSize(12)
+            .height(32)
+            .borderRadius(10)
+            .layoutWeight(1)
+            .backgroundColor(this.mode === "manual" ? themeStore.p.primary : themeStore.p.cardAlt)
+            .fontColor(this.mode === "manual" ? themeStore.p.primaryForeground : themeStore.p.foreground)
+            .onClick(() => {
+              this.mode = "manual";
+            })
+        }
         .width("100%")
 
-      Text("Run `t3 pair` on your computer (or LAN / Tailscale host), then paste the URL, enter host + code, or scan its QR code.")
-        .fontSize(13)
-        .fontColor(themeStore.textMuted)
+        if (this.mode === "url") {
+          TextInput({ placeholder: "http://192.168.x.x:3773/pair#token=...", text: this.url })
+            .fontSize(14)
+            .height(44)
+            .borderRadius(14)
+            .width("100%")
+            .backgroundColor(themeStore.p.inputBackground)
+            .fontColor(themeStore.p.foreground)
+            .placeholderColor(themeStore.p.placeholder)
+            .onChange((value: string) => {
+              this.url = value;
+            })
+            .onSubmit(() => {
+              this.submit();
+            })
+        } else {
+          TextInput({ placeholder: "http://192.168.x.x:3773", text: this.host })
+            .fontSize(14)
+            .height(44)
+            .borderRadius(14)
+            .width("100%")
+            .backgroundColor(themeStore.p.inputBackground)
+            .fontColor(themeStore.p.foreground)
+            .placeholderColor(themeStore.p.placeholder)
+            .onChange((value: string) => {
+              this.host = value;
+            })
+          TextInput({ placeholder: "Pairing code / token", text: this.pairingCode })
+            .fontSize(14)
+            .height(44)
+            .borderRadius(14)
+            .width("100%")
+            .backgroundColor(themeStore.p.inputBackground)
+            .fontColor(themeStore.p.foreground)
+            .placeholderColor(themeStore.p.placeholder)
+            .onChange((value: string) => {
+              this.pairingCode = value;
+            })
+            .onSubmit(() => {
+              this.submit();
+            })
+        }
+
+        Row({ space: 10 }) {
+          Button(this.busy ? "Pairing…" : "Connect")
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .height(44)
+            .borderRadius(14)
+            .layoutWeight(1)
+            .enabled(!this.busy)
+            .backgroundColor(themeStore.p.primary)
+            .fontColor(themeStore.p.primaryForeground)
+            .onClick(() => {
+              this.submit();
+            })
+          Button("Scan QR")
+            .fontSize(14)
+            .height(44)
+            .borderRadius(14)
+            .layoutWeight(1)
+            .enabled(!this.busy)
+            .backgroundColor(themeStore.p.cardAlt)
+            .fontColor(themeStore.p.foreground)
+            .border({ width: 1, color: themeStore.p.border })
+            .onClick(() => {
+              this.launchQrScan();
+            })
+        }
         .width("100%")
 
-      Row({ space: 8 }) {
-        Button("Pairing URL")
-          .fontSize(12)
-          .height(30)
-          .backgroundColor(this.mode === "url" ? themeStore.accent : (themeStore.colors.secondary ?? themeStore.surface))
-          .fontColor(this.mode === "url" ? "#ffffff" : themeStore.text)
-          .onClick(() => {
-            this.mode = "url";
-          })
-        Button("Host + Code")
-          .fontSize(12)
-          .height(30)
-          .backgroundColor(this.mode === "manual" ? themeStore.accent : (themeStore.colors.secondary ?? themeStore.surface))
-          .fontColor(this.mode === "manual" ? "#ffffff" : themeStore.text)
-          .onClick(() => {
-            this.mode = "manual";
-          })
+        if (this.displayStatus().length > 0) {
+          Text(this.displayStatus())
+            .fontSize(12)
+            .fontColor(themeStore.p.muted)
+            .width("100%")
+        }
       }
       .width("100%")
-
-      if (this.mode === "url") {
-        TextInput({ placeholder: "https://app.t3.codes/pair?host=...#token=...", text: this.url })
-          .fontSize(14)
-          .width("100%")
-          .backgroundColor(themeStore.colors.input ?? themeStore.surface)
-          .fontColor(themeStore.text)
-          .placeholderColor(themeStore.textMuted)
-          .onChange((value: string) => {
-            this.url = value;
-          })
-          .onSubmit(() => {
-            this.submit();
-          })
-      } else {
-        TextInput({ placeholder: "http://10.0.2.2:3773 or http://192.168.x.x:3773", text: this.host })
-          .fontSize(14)
-          .width("100%")
-          .backgroundColor(themeStore.colors.input ?? themeStore.surface)
-          .fontColor(themeStore.text)
-          .placeholderColor(themeStore.textMuted)
-          .onChange((value: string) => {
-            this.host = value;
-          })
-        TextInput({ placeholder: "Pairing code / token", text: this.pairingCode })
-          .fontSize(14)
-          .width("100%")
-          .backgroundColor(themeStore.colors.input ?? themeStore.surface)
-          .fontColor(themeStore.text)
-          .placeholderColor(themeStore.textMuted)
-          .onChange((value: string) => {
-            this.pairingCode = value;
-          })
-          .onSubmit(() => {
-            this.submit();
-          })
-      }
-
-      Row({ space: 12 }) {
-        Button(this.busy ? "Pairing…" : "Connect")
-          .fontSize(14)
-          .layoutWeight(1)
-          .enabled(!this.busy)
-          .backgroundColor(themeStore.accent)
-          .fontColor("#ffffff")
-          .onClick(() => {
-            this.submit();
-          })
-        Button("Scan QR")
-          .fontSize(14)
-          .layoutWeight(1)
-          .enabled(!this.busy)
-          .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
-          .fontColor(themeStore.text)
-          .onClick(() => {
-            this.launchQrScan();
-          })
-      }
-      .width("100%")
-
-      if (this.displayStatus().length > 0) {
-        Text(this.displayStatus())
-          .fontSize(12)
-          .fontColor(themeStore.textMuted)
-          .width("100%")
-      }
+      .padding(16)
+      .borderRadius(20)
+      .backgroundColor(themeStore.p.groupedCard)
+      .border({ width: 1, color: themeStore.p.borderSubtle })
     }
     .width("100%")
-    .padding(16)
+    .padding({ left: 16, right: 16, top: 4, bottom: 8 })
   }
 }

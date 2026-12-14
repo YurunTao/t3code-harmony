@@ -1,42 +1,39 @@
 /**
- * Diff review: renders one file's unified diff lines with add/delete/hunk coloring,
- * gutter markers, and line numbers. Presentational; bound to WorkspaceStore.selectedDiff.
+ * Official-parity Diff Review view:
+ *  - Shows horizontal file-picker pills when multiple thread diffs exist (`getFullThreadDiff`)
+ *  - Light/dark aware add/delete/hunk highlighting with old/new line numbers
+ *  - Inline "Comment to Agent" composer at bottom so you can send targeted diff review feedback directly
  */
 
 import { themeStore } from "t3runtime";
 import type { DiffLine, FileDiff } from "./WorkspaceModels.ets";
 
-// Diff colors are semantic, not theme-role driven; fixed for visibility across the t3-code palettes.
-const ADD_COLOR = "#26a641";
-const ADD_BG = "#1a2e1f";
-const DEL_COLOR = "#f47174";
-const DEL_BG = "#2e1a1c";
-const HUNK_BG = "#1e2638";
-
 function lineColor(kind: string): string {
+  const isDark = themeStore.appearance === "dark";
   if (kind === "added") {
-    return ADD_COLOR;
+    return isDark ? "#5ee9b5" : "#116329";
   }
   if (kind === "deleted") {
-    return DEL_COLOR;
+    return isDark ? "#ff7b72" : "#cf222e";
   }
   if (kind === "hunk") {
-    return themeStore.accent;
+    return themeStore.p.working;
   }
-  return themeStore.text;
+  return themeStore.p.codeForeground;
 }
 
 function lineBackground(kind: string): string {
+  const isDark = themeStore.appearance === "dark";
   if (kind === "added") {
-    return ADD_BG;
+    return isDark ? "#122b1d" : "#dafbe1";
   }
   if (kind === "deleted") {
-    return DEL_BG;
+    return isDark ? "#31181a" : "#ffebe9";
   }
   if (kind === "hunk") {
-    return HUNK_BG;
+    return isDark ? "#1a2538" : "#ddf4ff";
   }
-  return themeStore.colors.codeBackground ?? themeStore.surface;
+  return themeStore.p.codeBackground;
 }
 
 function lineMarker(kind: string): string {
@@ -56,20 +53,72 @@ function formatLineNumber(num: number): string {
   return num > 0 ? `${num}` : "";
 }
 
+function shortFileName(path: string): string {
+  const slash = path.lastIndexOf("/");
+  return slash >= 0 ? path.slice(slash + 1) : path;
+}
+
 @ComponentV2
 export struct DiffReviewView {
   @Param diff: FileDiff | null = null;
+  @Param availableDiffs: FileDiff[] = [];
+  @Event onSelectDiff: (path: string) => void = (): void => {};
+  @Event onCommentToAgent: (comment: string) => void = (): void => {};
+
+  @Local reviewNote: string = "";
+
+  private sendReviewNote(): void {
+    const note = this.reviewNote.trim();
+    if (note.length === 0 || this.diff === null) {
+      return;
+    }
+    this.onCommentToAgent(`Regarding \`${this.diff.path}\`: ${note}`);
+    this.reviewNote = "";
+  }
 
   build() {
     Column() {
+      if (this.availableDiffs.length > 1) {
+        Scroll() {
+          Row({ space: 6 }) {
+            ForEach(this.availableDiffs, (d: FileDiff) => {
+              Button(shortFileName(d.path))
+                .fontSize(11)
+                .height(28)
+                .borderRadius(10)
+                .backgroundColor(
+                  this.diff !== null && this.diff.path === d.path
+                    ? themeStore.p.primary
+                    : themeStore.p.cardAlt,
+                )
+                .fontColor(
+                  this.diff !== null && this.diff.path === d.path
+                    ? themeStore.p.primaryForeground
+                    : themeStore.p.foreground,
+                )
+                .onClick(() => {
+                  this.onSelectDiff(d.path);
+                })
+            }, (d: FileDiff) => `${d.path}-${this.diff !== null && this.diff.path === d.path ? 1 : 0}`)
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .width("100%")
+        .padding({ left: 10, right: 10, top: 8, bottom: 6 })
+        .backgroundColor(themeStore.p.header)
+      }
+
       if (this.diff === null) {
-        Column({ space: 6 }) {
+        Column({ space: 8 }) {
           Text("No diff selected")
             .fontSize(15)
-            .fontColor(themeStore.text)
-          Text("Tap a changed file in the Git tab to inspect its line diff.")
+            .fontWeight(FontWeight.Medium)
+            .fontColor(themeStore.p.foreground)
+          Text("Thread diffs appear automatically when the agent edits files, or tap a file in the Git tab.")
             .fontSize(12)
-            .fontColor(themeStore.textMuted)
+            .fontColor(themeStore.p.muted)
+            .textAlign(TextAlign.Center)
         }
         .width("100%")
         .layoutWeight(1)
@@ -77,20 +126,21 @@ export struct DiffReviewView {
         .padding(24)
       } else {
         Text(this.diff.path)
-          .fontSize(13)
+          .fontSize(12)
           .fontWeight(FontWeight.Medium)
-          .fontColor(themeStore.text)
+          .fontColor(themeStore.p.secondary)
           .width("100%")
-          .padding(10)
+          .padding({ left: 12, right: 12, top: 8, bottom: 8 })
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Divider()
+          .backgroundColor(themeStore.p.groupedCard)
+        Divider().color(themeStore.p.borderSubtle)
 
         if (this.diff.lines.length === 0) {
           Column() {
             Text("No textual diff lines (binary file or empty change).")
               .fontSize(13)
-              .fontColor(themeStore.textMuted)
+              .fontColor(themeStore.p.muted)
           }
           .width("100%")
           .layoutWeight(1)
@@ -104,14 +154,14 @@ export struct DiffReviewView {
                   Text(formatLineNumber(line.oldNumber))
                     .fontSize(11)
                     .fontFamily("monospace")
-                    .fontColor(themeStore.textMuted)
-                    .width(34)
+                    .fontColor(themeStore.p.tertiary)
+                    .width(30)
                     .textAlign(TextAlign.End)
                   Text(formatLineNumber(line.newNumber))
                     .fontSize(11)
                     .fontFamily("monospace")
-                    .fontColor(themeStore.textMuted)
-                    .width(34)
+                    .fontColor(themeStore.p.tertiary)
+                    .width(30)
                     .textAlign(TextAlign.End)
                   Text(lineMarker(line.kind))
                     .fontSize(12)
@@ -127,7 +177,7 @@ export struct DiffReviewView {
                     .layoutWeight(1)
                 }
                 .width("100%")
-                .padding({ left: 4, right: 8, top: 1, bottom: 1 })
+                .padding({ left: 4, right: 8, top: 2, bottom: 2 })
                 .alignItems(VerticalAlign.Top)
                 .backgroundColor(lineBackground(line.kind))
               }
@@ -137,10 +187,42 @@ export struct DiffReviewView {
           .width("100%")
           .scrollBar(BarState.Auto)
         }
+
+        // Inline review comment bar
+        Row({ space: 8 }) {
+          TextInput({ placeholder: "Comment on this file to agent…", text: this.reviewNote })
+            .layoutWeight(1)
+            .height(38)
+            .fontSize(13)
+            .borderRadius(12)
+            .backgroundColor(themeStore.p.inputBackground)
+            .fontColor(themeStore.p.foreground)
+            .placeholderColor(themeStore.p.placeholder)
+            .onChange((v: string) => {
+              this.reviewNote = v;
+            })
+            .onSubmit(() => {
+              this.sendReviewNote();
+            })
+          Button("Send")
+            .fontSize(12)
+            .height(38)
+            .borderRadius(12)
+            .enabled(this.reviewNote.trim().length > 0)
+            .backgroundColor(themeStore.p.primary)
+            .fontColor(themeStore.p.primaryForeground)
+            .onClick(() => {
+              this.sendReviewNote();
+            })
+        }
+        .width("100%")
+        .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+        .backgroundColor(themeStore.p.groupedCard)
+        .border({ width: { top: 1 }, color: themeStore.p.borderSubtle })
       }
     }
     .width("100%")
     .height("100%")
-    .backgroundColor(themeStore.colors.codeBackground ?? themeStore.surface)
+    .backgroundColor(themeStore.p.codeBackground)
   }
 }

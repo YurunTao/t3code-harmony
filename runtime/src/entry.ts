@@ -5,12 +5,17 @@
 
 export { T3Runtime } from "./runtime.ts";
 export type {
+  CloudAccountView,
+  CloudAccountWatcher,
+  CloudEnvironmentView,
+  CloudHostRequestView,
   CommitView,
   CreateThreadOptions,
   DiffFileKind,
   DiffLineKind,
   DiffLineView,
   Disposer,
+  EmailSignInChallengeView,
   EnvironmentSummary,
   EnvironmentsWatcher,
   FileContentView,
@@ -19,8 +24,13 @@ export type {
   GitChangedFileView,
   GitStatusView,
   IssueView,
+  ModelSelectionInput,
+  OAuthStartResult,
   PairingInput,
+  PendingApprovalOptionView,
+  PendingQuestionOptionView,
   PendingRuntimeRequestView,
+  PendingUserQuestionView,
   PreviewSessionView,
   ProviderInfoView,
   ProviderModelView,
@@ -31,12 +41,15 @@ export type {
   ShellWatcher,
   TerminalExitCallback,
   TerminalOutputCallback,
+  ThreadDiffBundleView,
   ThreadItemKind,
   ThreadSnapshot,
   ThreadTimelineItem,
   ThreadView,
   ThreadViewWatcher,
   ThreadWatcher,
+  ToolCallDetailView,
+  ToolCategoryIcon,
   UsageBucketView,
   UsageSummaryView,
   WorkflowRunView,
@@ -58,6 +71,17 @@ export type {
   NativeSocketBridge,
   NativeSubscription,
 } from "./nativeHost.ts";
+
+export {
+  OHOS_THEME_OPTIONS,
+  projectMonogram,
+  resolveOhosTheme,
+} from "./ohosThemes.ts";
+export type {
+  OhosThemePalette,
+  ProjectMonogramView,
+  ThemeOptionView,
+} from "./ohosThemes.ts";
 
 export {
   T3_CODE_LIGHT_THEME_COLORS,

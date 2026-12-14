@@ -97,10 +97,28 @@ function createStubHost() {
       surface: "mobile",
       appVersion: "0.0.0",
     }),
+    async openExternalUrl() {},
+    async copyToClipboard() {},
   };
 }
 
 const FACADE_METHODS = [
+  "openExternalUrl",
+  "copyToClipboard",
+  "initCloudAccount",
+  "getCloudAccount",
+  "watchCloudAccount",
+  "startCloudOAuth",
+  "completeCloudOAuth",
+  "startCloudEmailSignIn",
+  "completeCloudEmailSignIn",
+  "signOutCloud",
+  "refreshCloudEnvironments",
+  "listCloudEnvironments",
+  "connectCloudEnvironment",
+  "deregisterCloudEnvironment",
+  "listCloudHostRequests",
+  "decideCloudHostRequest",
   "registerPairing",
   "listEnvironments",
   "watchEnvironments",
@@ -112,16 +130,25 @@ const FACADE_METHODS = [
   "watchThread",
   "watchThreadSnapshot",
   "sendMessage",
+  "approvePlan",
   "stopThread",
   "createThread",
+  "setThreadModel",
+  "setThreadRuntimeMode",
+  "setThreadInteractionMode",
+  "renameThread",
+  "visitThread",
   "respondToApproval",
   "respondToUserInput",
   "deleteThread",
   "pinThread",
   "archiveThread",
+  "unarchiveThread",
   "settleThread",
+  "unsettleThread",
   "getGitStatus",
   "getBranchCommits",
+  "getThreadDiff",
   "getFileDiff",
   "listFiles",
   "readFile",
@@ -155,6 +182,11 @@ async function main() {
   check("bundle exports setNativeHost", typeof bundle.setNativeHost === "function");
   check("bundle exports hasNativeHost", typeof bundle.hasNativeHost === "function");
   check("bundle exports installGlobals", typeof bundle.installGlobals === "function");
+  check("bundle exports all 6 official themes", Array.isArray(bundle.OHOS_THEME_OPTIONS) && bundle.OHOS_THEME_OPTIONS.length === 6);
+  const darkIris = bundle.resolveOhosTheme("iris", "dark");
+  check("OKLCH theme resolves to hex sRGB", typeof darkIris.screen === "string" && darkIris.screen.startsWith("#") && typeof darkIris.userBubble === "string" && darkIris.userBubble.startsWith("#"));
+  const mono = bundle.projectMonogram("t3code-harmony");
+  check("projectMonogram produces initial & color", mono.initial === "T" && mono.foreground.startsWith("#"));
 
   const { T3Runtime, hasNativeHost } = bundle;
   const runtime = T3Runtime.create(createStubHost());

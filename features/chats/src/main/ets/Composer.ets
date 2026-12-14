@@ -1,16 +1,37 @@
 /**
- * Message composer: text input, send, and stop-while-running. Attachment picking (Picker Kit) and the
- * `@`/`/` trigger menus are Gate 0 refinements; the send/stop contract here matches the facade.
+ * Official T3 Code floating Composer (`apps/mobile-nitro/src/features/thread/Composer.tsx`):
+ *  - Rounded-22 elevated surface with subtle hairline border
+ *  - Multiline auto-growing `TextArea`
+ *  - Bottom control row: Model+Effort pill, Plan/Build toggle pill, Permissions badge, and circular
+ *    Send (`↑`) / Stop (`■`) button (supports queueing/sending even while running if text is typed)
  */
 
 import { themeStore } from "t3runtime";
 
+function shortRuntimeLabel(mode: string): string {
+  if (mode === "approval-required") {
+    return "Ask";
+  }
+  if (mode === "auto-accept-edits") {
+    return "Edits";
+  }
+  if (mode === "auto") {
+    return "Auto";
+  }
+  return "Full";
+}
+
 @ComponentV2
 export struct Composer {
-  /** True while the thread has a running turn — swaps Send for Stop. */
   @Param isRunning: boolean = false;
+  @Param modelLabel: string = "";
+  @Param effortLabel: string = "";
+  @Param interactionMode: string = "default";
+  @Param runtimeMode: string = "full-access";
   @Event onSend: (text: string) => void = (): void => {};
   @Event onStop: () => void = (): void => {};
+  @Event onOpenModelPicker: () => void = (): void => {};
+  @Event onTogglePlanMode: () => void = (): void => {};
 
   @Local draft: string = "";
 
@@ -23,41 +44,133 @@ export struct Composer {
     this.draft = "";
   }
 
-  build() {
-    Row({ space: 8 }) {
-      TextInput({ placeholder: "Message…", text: this.draft })
-        .layoutWeight(1)
-        .fontSize(15)
-        .backgroundColor(themeStore.colors.input ?? themeStore.surface)
-        .fontColor(themeStore.text)
-        .placeholderColor(themeStore.textMuted)
-        .onChange((value: string) => {
-          this.draft = value;
-        })
-        .onSubmit(() => {
-          this.submit();
-        })
+  private hasDraft(): boolean {
+    return this.draft.trim().length > 0;
+  }
 
-      if (this.isRunning) {
-        Button("Stop")
-          .fontSize(14)
-          .backgroundColor(themeStore.error)
-          .fontColor("#ffffff")
-          .onClick(() => {
-            this.onStop();
+  private modelChipText(): string {
+    const base = this.modelLabel.length > 0 ? this.modelLabel : "Model";
+    return this.effortLabel.length > 0 ? `${base} · ${this.effortLabel}` : base;
+  }
+
+  build() {
+    Column() {
+      Column({ space: 6 }) {
+        TextArea({ placeholder: "Ask anything…", text: this.draft })
+          .width("100%")
+          .constraintSize({ minHeight: 40, maxHeight: 132 })
+          .fontSize(themeStore.bodyFontSize)
+          .lineHeight(themeStore.bodyFontSize + 6)
+          .backgroundColor("transparent")
+          .fontColor(themeStore.p.foreground)
+          .placeholderColor(themeStore.p.placeholder)
+          .padding({ left: 6, right: 6, top: 6, bottom: 2 })
+          .onChange((value: string) => {
+            this.draft = value;
           })
-      } else {
-        Button("Send")
-          .fontSize(14)
-          .backgroundColor(themeStore.accent)
-          .fontColor(themeStore.colors.accentForeground ?? "#ffffff")
+
+        Row({ space: 6 }) {
+          // Model & Effort Picker chip
+          Button() {
+            Row({ space: 4 }) {
+              Text(this.modelChipText())
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(themeStore.p.secondary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text("▾")
+                .fontSize(10)
+                .fontColor(themeStore.p.muted)
+            }
+          }
+          .height(30)
+          .padding({ left: 10, right: 9, top: 0, bottom: 0 })
+          .borderRadius(15)
+          .backgroundColor(themeStore.p.cardAlt)
+          .constraintSize({ maxWidth: 185 })
           .onClick(() => {
-            this.submit();
+            this.onOpenModelPicker();
           })
+
+          // Plan / Build toggle chip
+          Button(this.interactionMode === "plan" ? "Plan" : "Build")
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .height(30)
+            .padding({ left: 10, right: 10, top: 0, bottom: 0 })
+            .borderRadius(15)
+            .backgroundColor(
+              this.interactionMode === "plan" ? `${themeStore.p.input}26` : themeStore.p.cardAlt,
+            )
+            .fontColor(
+              this.interactionMode === "plan" ? themeStore.p.input : themeStore.p.secondary,
+            )
+            .onClick(() => {
+              this.onTogglePlanMode();
+            })
+
+          // Runtime mode indicator chip (also opens picker)
+          Button(shortRuntimeLabel(this.runtimeMode))
+            .fontSize(11)
+            .height(30)
+            .padding({ left: 9, right: 9, top: 0, bottom: 0 })
+            .borderRadius(15)
+            .backgroundColor(themeStore.p.cardAlt)
+            .fontColor(themeStore.p.muted)
+            .onClick(() => {
+              this.onOpenModelPicker();
+            })
+
+          Blank()
+
+          // Stop button when running
+          if (this.isRunning) {
+            Button("■")
+              .fontSize(13)
+              .width(34)
+              .height(34)
+              .padding(0)
+              .borderRadius(17)
+              .backgroundColor(themeStore.p.dangerBackground)
+              .fontColor(themeStore.p.danger)
+              .onClick(() => {
+                this.onStop();
+              })
+          }
+
+          // Send button (enabled when draft has text, or always visible when idle)
+          if (!this.isRunning || this.hasDraft()) {
+            Button("↑")
+              .fontSize(17)
+              .fontWeight(FontWeight.Bold)
+              .width(34)
+              .height(34)
+              .padding(0)
+              .borderRadius(17)
+              .enabled(this.hasDraft())
+              .backgroundColor(
+                this.hasDraft() ? themeStore.p.primary : themeStore.p.composerSendDisabled,
+              )
+              .fontColor(
+                this.hasDraft() ? themeStore.p.primaryForeground : themeStore.p.tertiary,
+              )
+              .onClick(() => {
+                this.submit();
+              })
+          }
+        }
+        .width("100%")
+        .alignItems(VerticalAlign.Center)
       }
+      .width("100%")
+      .padding({ left: 10, right: 10, top: 6, bottom: 8 })
+      .borderRadius(22)
+      .backgroundColor(themeStore.p.composerSurface)
+      .border({ width: 1, color: themeStore.p.composerBorder })
     }
     .width("100%")
-    .padding(8)
-    .alignItems(VerticalAlign.Center)
+    .padding({ left: 12, right: 12, top: 6, bottom: 10 })
+    .backgroundColor(themeStore.p.screen)
   }
 }

@@ -13611,8 +13611,8 @@ var parseLink = (input) => {
         }
       }
       if (name.length > 1 && name.endsWith("*")) {
-        const baseName = name.slice(0, -1);
-        if (!extended.has(baseName)) extended.set(baseName, decodeExtValue(paramValue));
+        const baseName2 = name.slice(0, -1);
+        if (!extended.has(baseName2)) extended.set(baseName2, decodeExtValue(paramValue));
       } else if (name !== "" && !plain.has(name)) {
         plain.set(name, paramValue);
       }
@@ -71846,6 +71846,14 @@ var PlatformConnectionSource = class extends Service()("@t3tools/client-runtime/
 };
 
 // ../t3code-check/packages/client-runtime/src/relay/discovery.ts
+var discovery_exports = {};
+__export(discovery_exports, {
+  EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE: () => EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+  RelayEnvironmentDiscovery: () => RelayEnvironmentDiscovery,
+  layer: () => layer13,
+  make: () => make68,
+  relayEnvironmentRegistration: () => relayEnvironmentRegistration
+});
 var RelayEnvironmentDiscovery = class extends Service()("@t3tools/client-runtime/relay/discovery/RelayEnvironmentDiscovery") {
 };
 var EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE = {
@@ -71855,6 +71863,10 @@ var EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE = {
   offline: false,
   error: none2()
 };
+function relayEnvironmentRegistration(state2, environmentId) {
+  if (state2.environments.has(environmentId)) return "registered";
+  return state2.listed ? "unregistered" : "unknown";
+}
 function validateStatus(environment, status2) {
   if (status2.environmentId !== environment.environmentId) {
     return fail7(
@@ -97331,6 +97343,463 @@ function tryHost() {
   }
 }
 
+// runtime/src/ohosClerk.ts
+var CLERK_PUBLISHABLE_KEY = "pk_live_Y2xlcmsudDMuY29kZXMk";
+var CLERK_RELAY_JWT_TEMPLATE = "t3-relay";
+var CLERK_FALLBACK_REDIRECT_URLS = [
+  "com.t3tools.t3code://callback",
+  "com.t3tools.t3code://oauth-callback",
+  "t3code://app/",
+  "https://app.t3.codes"
+];
+var CLERK_CLIENT_TOKEN_KEY = "t3code.clerk.client_token";
+var B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function decodeBase64Utf8(input) {
+  const normalized = input.replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+  const clean4 = normalized.replace(/=+$/, "");
+  const bytes2 = [];
+  let buffer4 = 0;
+  let bits = 0;
+  for (let i = 0; i < clean4.length; i++) {
+    const idx = B64_CHARS.indexOf(clean4[i]);
+    if (idx < 0) continue;
+    buffer4 = buffer4 << 6 | idx;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes2.push(buffer4 >> bits & 255);
+    }
+  }
+  return new TextDecoder("utf-8").decode(Uint8Array.from(bytes2));
+}
+function decodeClerkFrontendApiUrl(publishableKey) {
+  const prefix = publishableKey.startsWith("pk_live_") ? "pk_live_" : publishableKey.startsWith("pk_test_") ? "pk_test_" : "";
+  if (prefix.length === 0) {
+    throw new Error("Invalid Clerk publishable key.");
+  }
+  const encoded2 = publishableKey.slice(prefix.length);
+  const decoded = decodeBase64Utf8(encoded2).trim().replace(/\$$/, "");
+  if (decoded.length === 0) {
+    throw new Error("Could not decode Clerk frontend API host.");
+  }
+  return `https://${decoded}`;
+}
+function encodeForm(params2) {
+  return params2.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&");
+}
+function findHeader(headers, name) {
+  const target = name.toLowerCase();
+  for (const [k, v] of headers) {
+    if (k.toLowerCase() === target && v.trim().length > 0) {
+      return v.trim();
+    }
+  }
+  return null;
+}
+function extractClerkError(bodyText) {
+  try {
+    const parsed = JSON.parse(bodyText);
+    const first = parsed.errors?.[0];
+    if (!first) return null;
+    const message = (typeof first.long_message === "string" && first.long_message.length > 0 ? first.long_message : first.message) ?? "";
+    return {
+      code: typeof first.code === "string" ? first.code : "",
+      message
+    };
+  } catch {
+    return null;
+  }
+}
+function parseJwtExpMs(jwt) {
+  try {
+    const parts2 = jwt.split(".");
+    if (parts2.length < 2) return null;
+    const payload = JSON.parse(decodeBase64Utf8(parts2[1]));
+    return typeof payload.exp === "number" && payload.exp > 0 ? payload.exp * 1e3 : null;
+  } catch {
+    return null;
+  }
+}
+function parseQueryParams(url) {
+  const out = {};
+  const qIndex = url.indexOf("?");
+  if (qIndex < 0) return out;
+  const hashIndex = url.indexOf("#", qIndex);
+  const query2 = hashIndex >= 0 ? url.slice(qIndex + 1, hashIndex) : url.slice(qIndex + 1);
+  for (const part2 of query2.split("&")) {
+    if (part2.length === 0) continue;
+    const eq = part2.indexOf("=");
+    const rawKey = eq >= 0 ? part2.slice(0, eq) : part2;
+    const rawVal = eq >= 0 ? part2.slice(eq + 1) : "";
+    try {
+      out[decodeURIComponent(rawKey)] = decodeURIComponent(rawVal.replace(/\+/g, " "));
+    } catch {
+      out[rawKey] = rawVal;
+    }
+  }
+  return out;
+}
+var OhosClerkClient = class {
+  constructor(publishableKey) {
+    __publicField(this, "fapiBaseUrl");
+    __publicField(this, "clientToken", null);
+    __publicField(this, "sessionId", null);
+    __publicField(this, "account", null);
+    __publicField(this, "loaded", false);
+    __publicField(this, "initPromise", null);
+    __publicField(this, "tokenCache", /* @__PURE__ */ new Map());
+    __publicField(this, "listeners", /* @__PURE__ */ new Set());
+    this.fapiBaseUrl = decodeClerkFrontendApiUrl(publishableKey);
+  }
+  isLoaded() {
+    return this.loaded;
+  }
+  getAccount() {
+    return this.account;
+  }
+  onChange(listener) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  emitChange() {
+    const snapshot2 = this.account;
+    for (const listener of this.listeners) {
+      try {
+        listener(snapshot2);
+      } catch {
+      }
+    }
+  }
+  /** Restore a stored Clerk session on startup; safe to call multiple times. */
+  restoreSession() {
+    if (this.initPromise !== null) return this.initPromise;
+    this.initPromise = this.doRestoreSession().finally(() => {
+      this.loaded = true;
+      this.emitChange();
+    });
+    return this.initPromise;
+  }
+  async doRestoreSession() {
+    const host2 = getNativeHost();
+    try {
+      const stored = await host2.getSecureItem(CLERK_CLIENT_TOKEN_KEY);
+      if (stored !== void 0 && stored.trim().length > 0) {
+        this.clientToken = stored.trim();
+        await this.refreshClient();
+      } else {
+        this.clearMemory();
+      }
+    } catch (error2) {
+      host2.log("warn", `Clerk session restore failed (keeping token for offline retry): ${String(error2)}`);
+    }
+    return this.account;
+  }
+  /** Fetch a short-lived JWT for the requested template (default `"t3-relay"`). */
+  async getToken(template = CLERK_RELAY_JWT_TEMPLATE) {
+    if (!this.loaded) {
+      await this.restoreSession().catch(() => null);
+    }
+    if (this.sessionId === null) return null;
+    const now2 = Date.now();
+    const cached3 = this.tokenCache.get(template);
+    if (cached3 !== void 0 && cached3.expiresAtMs - 3e4 > now2) {
+      return cached3.jwt;
+    }
+    const path2 = template.trim().length === 0 ? `${this.fapiBaseUrl}/v1/client/sessions/${encodeURIComponent(this.sessionId)}/tokens?_is_native=true` : `${this.fapiBaseUrl}/v1/client/sessions/${encodeURIComponent(this.sessionId)}/tokens/${encodeURIComponent(template)}?_is_native=true`;
+    const resp = await this.sendRequest("POST", path2, "");
+    if (resp.status === 401 || resp.status === 404) {
+      await this.clearCompletely();
+      return null;
+    }
+    if (resp.status < 200 || resp.status >= 300) {
+      const err = extractClerkError(resp.bodyText);
+      throw new Error(err?.message || `Failed to fetch Clerk token (${resp.status})`);
+    }
+    const parsed = JSON.parse(resp.bodyText);
+    const jwt = typeof parsed.jwt === "string" && parsed.jwt.length > 0 ? parsed.jwt : null;
+    if (jwt === null) return null;
+    const expMs = parseJwtExpMs(jwt) ?? now2 + 55e3;
+    this.tokenCache.set(template, { jwt, expiresAtMs: expMs });
+    return jwt;
+  }
+  /**
+   * Initiate native OAuth (`oauth_google` or `oauth_github`).
+   * Tries the official registered T3 Code callback redirect URL first (`com.t3tools.t3code://callback`),
+   * gracefully falling back if Clerk's redirect allowlist differs.
+   */
+  async beginOAuth(strategy, preferredRedirectUrl) {
+    const candidates2 = preferredRedirectUrl && preferredRedirectUrl.trim().length > 0 ? [preferredRedirectUrl.trim()] : CLERK_FALLBACK_REDIRECT_URLS;
+    let lastError = "Could not start OAuth sign-in.";
+    for (const redirectUrl of candidates2) {
+      const form = encodeForm([
+        ["strategy", strategy],
+        ["redirect_url", redirectUrl],
+        ["action_complete_redirect_url", redirectUrl]
+      ]);
+      const resp = await this.sendRequest("POST", `${this.fapiBaseUrl}/v1/client/sign_ins?_is_native=true`, form);
+      if (resp.status >= 200 && resp.status < 300) {
+        const root2 = JSON.parse(resp.bodyText);
+        const responseObj = root2.response ?? root2;
+        const authUrl = responseObj.first_factor_verification?.external_verification_redirect_url ?? "";
+        if (authUrl.length > 0) {
+          return { authUrl, redirectUrl };
+        }
+        throw new Error("Clerk did not return an OAuth redirect URL.");
+      }
+      const err = extractClerkError(resp.bodyText);
+      lastError = err?.message || `OAuth start failed (${resp.status})`;
+      if (err?.code !== "resource_missmatch" && !lastError.toLowerCase().includes("redirect url")) {
+        throw new Error(lastError);
+      }
+    }
+    throw new Error(lastError);
+  }
+  /** Complete an OAuth deep-link callback URL returned by the browser. */
+  async completeOAuthCallback(callbackUrl) {
+    const params2 = parseQueryParams(callbackUrl);
+    const rotatingToken = params2["rotating_token_nonce"] ?? "";
+    const createdSessionId = params2["created_session_id"] ?? "";
+    if (rotatingToken.length > 0) {
+      const form = encodeForm([["rotating_token_nonce", rotatingToken]]);
+      await this.sendRequest("POST", `${this.fapiBaseUrl}/v1/client/sign_ins?_is_native=true`, form).catch(
+        () => void 0
+      );
+    }
+    await this.refreshClient();
+    if (this.sessionId === null && createdSessionId.length > 0) {
+      await this.sendRequest(
+        "POST",
+        `${this.fapiBaseUrl}/v1/client/sessions/${encodeURIComponent(createdSessionId)}/touch?_is_native=true`,
+        ""
+      ).catch(() => void 0);
+      await this.refreshClient();
+    }
+    if (this.sessionId === null) {
+      const resp = await this.sendRequest(
+        "POST",
+        `${this.fapiBaseUrl}/v1/client/sign_ups?_is_native=true`,
+        encodeForm([["transfer", "true"]])
+      ).catch(() => null);
+      if (resp !== null && resp.status >= 200 && resp.status < 300) {
+        try {
+          const parsed = JSON.parse(resp.bodyText);
+          if (parsed.client !== void 0) {
+            this.applyClientJson(parsed.client);
+          }
+        } catch {
+        }
+      }
+      if (this.sessionId === null) {
+        await this.refreshClient();
+      }
+    }
+    if (this.account === null) {
+      throw new Error("OAuth completed, but Clerk did not establish an active session.");
+    }
+    this.emitChange();
+    return this.account;
+  }
+  /** Start native email sign-in (prepares 6-digit email OTP or detects password factor). */
+  async startEmailSignIn(email) {
+    const trimmed = email.trim();
+    if (trimmed.length === 0) {
+      throw new Error("Enter your email address.");
+    }
+    const resp = await this.sendRequest(
+      "POST",
+      `${this.fapiBaseUrl}/v1/client/sign_ins?_is_native=true`,
+      encodeForm([["identifier", trimmed]])
+    );
+    if (resp.status < 200 || resp.status >= 300) {
+      const err = extractClerkError(resp.bodyText);
+      throw new Error(err?.message || `Email sign-in failed (${resp.status})`);
+    }
+    const root2 = JSON.parse(resp.bodyText);
+    if (root2.client !== void 0) {
+      this.applyClientJson(root2.client);
+    }
+    const responseObj = root2.response ?? {};
+    const signInId = responseObj.id ?? "";
+    if (responseObj.status === "complete") {
+      this.emitChange();
+      return { signInId, strategy: "complete", completed: true };
+    }
+    const factors = responseObj.supported_first_factors ?? [];
+    let emailAddressId = "";
+    let hasPassword = false;
+    for (const f of factors) {
+      if (f.strategy === "email_code" && typeof f.email_address_id === "string") {
+        emailAddressId = f.email_address_id;
+      } else if (f.strategy === "password") {
+        hasPassword = true;
+      }
+    }
+    if (emailAddressId.length > 0) {
+      const prepResp = await this.sendRequest(
+        "POST",
+        `${this.fapiBaseUrl}/v1/client/sign_ins/${encodeURIComponent(signInId)}/prepare_first_factor?_is_native=true`,
+        encodeForm([
+          ["strategy", "email_code"],
+          ["email_address_id", emailAddressId]
+        ])
+      );
+      if (prepResp.status < 200 || prepResp.status >= 300) {
+        const err = extractClerkError(prepResp.bodyText);
+        throw new Error(err?.message || "Could not send verification code.");
+      }
+      return { signInId, strategy: "email_code", completed: false };
+    }
+    if (hasPassword) {
+      return { signInId, strategy: "password", completed: false };
+    }
+    throw new Error("Please sign in with Google or GitHub for this account.");
+  }
+  /** Complete native email OTP or password sign-in. */
+  async attemptEmailFirstFactor(signInId, strategy, secret2) {
+    const trimmed = secret2.trim();
+    if (trimmed.length === 0) {
+      throw new Error(strategy === "password" ? "Enter your password." : "Enter the 6-digit verification code.");
+    }
+    const params2 = [
+      ["strategy", strategy],
+      [strategy === "password" ? "password" : "code", trimmed]
+    ];
+    const resp = await this.sendRequest(
+      "POST",
+      `${this.fapiBaseUrl}/v1/client/sign_ins/${encodeURIComponent(signInId)}/attempt_first_factor?_is_native=true`,
+      encodeForm(params2)
+    );
+    if (resp.status < 200 || resp.status >= 300) {
+      const err = extractClerkError(resp.bodyText);
+      throw new Error(err?.message || `Verification failed (${resp.status})`);
+    }
+    const root2 = JSON.parse(resp.bodyText);
+    if (root2.client !== void 0) {
+      this.applyClientJson(root2.client);
+    }
+    if (this.sessionId === null) {
+      await this.refreshClient();
+    }
+    if (this.account === null) {
+      throw new Error("Verification succeeded, but additional sign-in steps are required.");
+    }
+    this.emitChange();
+    return this.account;
+  }
+  /** End the remote Clerk session and purge local credentials. */
+  async signOut() {
+    const sid = this.sessionId;
+    if (sid !== null && this.clientToken !== null && this.clientToken.length > 0) {
+      await this.sendRequest(
+        "DELETE",
+        `${this.fapiBaseUrl}/v1/client/sessions/${encodeURIComponent(sid)}?_is_native=true`,
+        void 0
+      ).catch(() => void 0);
+    }
+    await this.clearCompletely();
+    this.emitChange();
+  }
+  async refreshClient() {
+    const resp = await this.sendRequest("GET", `${this.fapiBaseUrl}/v1/client?_is_native=true`, void 0);
+    if (resp.status === 401) {
+      await this.clearCompletely();
+      return;
+    }
+    if (resp.status < 200 || resp.status >= 300) {
+      return;
+    }
+    const root2 = JSON.parse(resp.bodyText);
+    this.applyClientJson(root2.response ?? root2);
+  }
+  applyClientJson(client) {
+    if (!client || typeof client !== "object") return;
+    const lastActiveId = typeof client["last_active_session_id"] === "string" ? client["last_active_session_id"] : "";
+    const sessions = Array.isArray(client["sessions"]) ? client["sessions"] : [];
+    let chosen = null;
+    for (const s of sessions) {
+      if (s["status"] !== "active") continue;
+      if (s["id"] === lastActiveId) {
+        chosen = s;
+        break;
+      }
+      if (chosen === null) chosen = s;
+    }
+    if (chosen === null) {
+      this.clearMemory();
+      return;
+    }
+    const sessionId = typeof chosen["id"] === "string" ? chosen["id"] : "";
+    const userObj = chosen["user"] !== null && typeof chosen["user"] === "object" ? chosen["user"] : null;
+    const userId = userObj !== null && typeof userObj["id"] === "string" ? userObj["id"] : "";
+    if (sessionId.length === 0 || userId.length === 0 || userObj === null) {
+      this.clearMemory();
+      return;
+    }
+    const primaryEmailId = typeof userObj["primary_email_address_id"] === "string" ? userObj["primary_email_address_id"] : "";
+    const emails = Array.isArray(userObj["email_addresses"]) ? userObj["email_addresses"] : [];
+    let email = "";
+    for (const item of emails) {
+      const addr = typeof item["email_address"] === "string" ? item["email_address"] : "";
+      if (addr.length === 0) continue;
+      if (item["id"] === primaryEmailId) {
+        email = addr;
+        break;
+      }
+      if (email.length === 0) email = addr;
+    }
+    const firstName = typeof userObj["first_name"] === "string" ? userObj["first_name"] : "";
+    const lastName = typeof userObj["last_name"] === "string" ? userObj["last_name"] : "";
+    const fullName = `${firstName} ${lastName}`.trim();
+    const username = typeof userObj["username"] === "string" ? userObj["username"] : "";
+    const imageUrl = typeof userObj["image_url"] === "string" ? userObj["image_url"] : "";
+    this.sessionId = sessionId;
+    this.account = {
+      userId,
+      email,
+      name: fullName.length > 0 ? fullName : username.length > 0 ? username : email,
+      imageUrl
+    };
+  }
+  async sendRequest(method, url, formBody) {
+    const host2 = getNativeHost();
+    const headers = [
+      ["Accept", "application/json"],
+      ["x-mobile", "1"]
+    ];
+    if (formBody !== void 0) {
+      headers.push(["Content-Type", "application/x-www-form-urlencoded"]);
+    }
+    if (this.clientToken !== null && this.clientToken.length > 0) {
+      headers.push(["Authorization", this.clientToken]);
+    }
+    const resp = await host2.request({
+      url,
+      method,
+      headers,
+      ...formBody !== void 0 ? { body: formBody } : {}
+    });
+    const nextAuth = findHeader(resp.headers, "authorization");
+    if (nextAuth !== null && nextAuth !== this.clientToken) {
+      this.clientToken = nextAuth;
+      await host2.setSecureItem(CLERK_CLIENT_TOKEN_KEY, nextAuth).catch(() => void 0);
+    }
+    return { status: resp.status, bodyText: resp.bodyText };
+  }
+  clearMemory() {
+    this.sessionId = null;
+    this.account = null;
+    this.tokenCache.clear();
+  }
+  async clearCompletely() {
+    this.clientToken = null;
+    this.clearMemory();
+    await getNativeHost().removeSecureItem(CLERK_CLIENT_TOKEN_KEY).catch(() => void 0);
+  }
+};
+var ohosClerk = new OhosClerkClient(CLERK_PUBLISHABLE_KEY);
+
 // runtime/src/ohosCrypto.ts
 var digest = (algorithm, data) => sync3(() => {
   const host2 = getNativeHost();
@@ -98358,8 +98827,23 @@ var applicationActiveChanges = callback3(
     (stop) => sync3(stop)
   ).pipe(asVoid2)
 );
+var cloudAuthChanges = callback3(
+  (queue) => acquireRelease2(
+    sync3(() => {
+      let lastUserId = ohosClerk.getAccount()?.userId ?? "";
+      return ohosClerk.onChange((account) => {
+        const nextUserId = account?.userId ?? "";
+        if (nextUserId !== lastUserId) {
+          lastUserId = nextUserId;
+          offerUnsafe(queue, "credentials-changed");
+        }
+      });
+    }),
+    (stop) => sync3(stop)
+  ).pipe(asVoid2)
+);
 var layerWakeups = wakeups_exports.layer({
-  changes: mergeAll4([applicationActiveChanges, networkPathChanges], {
+  changes: mergeAll4([applicationActiveChanges, networkPathChanges, cloudAuthChanges], {
     concurrency: "unbounded"
   })
 });
@@ -98371,13 +98855,25 @@ var layerCapabilities = succeedContext(
   make3(
     capabilities_exports.CloudSession,
     capabilities_exports.CloudSession.of({
-      // Phase 0: no T3 Connect sign-in. Direct pairing does not consult this.
-      identity: sync3(() => none2()),
-      clerkToken: fail7(
-        new ConnectionBlockedError({
+      identity: sync3(() => {
+        const account = ohosClerk.getAccount();
+        return account !== null ? some2({ accountId: account.userId }) : none2();
+      }),
+      clerkToken: tryPromise2({
+        try: () => ohosClerk.getToken(CLERK_RELAY_JWT_TEMPLATE),
+        catch: (cause2) => new ConnectionBlockedError({
           reason: "authentication",
-          detail: "Sign in to T3 Connect to connect this environment."
+          detail: cause2 instanceof Error ? cause2.message : "Could not read T3 Connect session token."
         })
+      }).pipe(
+        flatMap4(
+          (token2) => token2 !== null && token2.length > 0 ? succeed7(token2) : fail7(
+            new ConnectionBlockedError({
+              reason: "authentication",
+              detail: "Sign in to T3 Connect to connect this environment."
+            })
+          )
+        )
       )
     })
   ).pipe(
@@ -98394,8 +98890,6 @@ var layerCapabilities = succeedContext(
       capabilities_exports.ClientPresentation,
       capabilities_exports.ClientPresentation.of({
         metadata: {
-          // Metadata is a plain object built when the layer is constructed, so it cannot read the host.
-          // Phase 0 reports a fixed HarmonyOS identity; the device label can be threaded through later.
           label: "T3 Code Harmony",
           deviceType: "mobile",
           os: "HarmonyOS",
@@ -100699,6 +101193,198 @@ function isoTime(value4) {
   }
   return "";
 }
+function pad2(n2) {
+  return n2 < 10 ? `0${n2}` : `${n2}`;
+}
+function formatShortTimestamp(iso) {
+  if (iso.length === 0) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const d = new Date(ms);
+  const now2 = /* @__PURE__ */ new Date();
+  const sameDay = d.getFullYear() === now2.getFullYear() && d.getMonth() === now2.getMonth() && d.getDate() === now2.getDate();
+  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  if (sameDay) return hm;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+}
+function baseName(filePath) {
+  if (filePath.length === 0) return "";
+  const normalized = filePath.replace(/\\/g, "/");
+  const idx = normalized.lastIndexOf("/");
+  return idx >= 0 ? normalized.slice(idx + 1) : normalized;
+}
+function compactText(text7, maxLen) {
+  const oneLine = text7.replace(/\s+/g, " ").trim();
+  if (oneLine.length <= maxLen) return oneLine;
+  return `${oneLine.slice(0, maxLen - 1)}\u2026`;
+}
+function classifyTool(type, name, command, filePath) {
+  const lowType = type.toLowerCase();
+  const lowName = name.toLowerCase();
+  if (lowType === "command_execution" || lowName.includes("bash") || lowName.includes("shell") || lowName.includes("command") || lowName.includes("terminal") || command.length > 0) {
+    return "command";
+  }
+  if (lowType === "file_change" || lowName.includes("edit") || lowName.includes("write") || lowName.includes("patch") || lowName.includes("replace") || lowName.includes("multi_edit")) {
+    return "edit";
+  }
+  if (lowName.includes("read") || lowName.includes("view") || lowName.includes("cat") || lowName.includes("outline")) {
+    return "read";
+  }
+  if (lowName.includes("grep") || lowName.includes("search") || lowName.includes("find") || lowName.includes("glob") || lowName.includes("list")) {
+    return "search";
+  }
+  if (lowName.includes("browser") || lowName.includes("web") || lowName.includes("preview") || lowName.includes("fetch") || lowName.includes("url")) {
+    return "browser";
+  }
+  if (lowType.includes("subagent") || lowName.includes("agent") || lowName.includes("delegate") || lowName.includes("swarm")) {
+    return "agent";
+  }
+  if (filePath.length > 0) return "read";
+  return "tool";
+}
+function normalizeToolStatus(raw2) {
+  const s = raw2.toLowerCase();
+  if (s === "running" || s === "in_progress" || s === "pending" || s === "started" || s === "queued") {
+    return "running";
+  }
+  if (s === "failed" || s === "error" || s === "declined" || s === "cancelled" || s === "canceled") {
+    return "failure";
+  }
+  if (s === "completed" || s === "success" || s === "succeeded" || s === "done" || s === "ok") {
+    return "success";
+  }
+  return "neutral";
+}
+function buildToolCallDetail(item, itemId, fallbackIdx) {
+  const type = str(item["type"]).toLowerCase();
+  const args2 = rec(item["args"] ?? item["input"] ?? item["arguments"] ?? item["payload"]);
+  const rawName = str(item["toolName"]) || str(item["name"]) || str(item["title"]) || type;
+  const command = str(item["command"]) || str(args2["command"]) || str(args2["CommandLine"]) || str(args2["cmd"]);
+  const filePath = str(item["filePath"]) || str(item["path"]) || str(args2["filePath"]) || str(args2["path"]) || str(args2["Path"]) || str(args2["file_path"]) || str(args2["TargetFile"]);
+  const changedPaths = arr(item["changedFiles"] ?? item["paths"]).map((p) => typeof p === "string" ? p : str(rec(p)["path"])).filter((p) => p.length > 0);
+  const effectivePath = filePath || (changedPaths.length > 0 ? changedPaths[0] : "");
+  const icon9 = classifyTool(type, rawName, command, effectivePath);
+  const status2 = normalizeToolStatus(str(item["status"]));
+  let title = str(item["title"]);
+  if (title.length === 0) {
+    if (icon9 === "command" && command.length > 0) {
+      title = `Run ${compactText(command, 48)}`;
+    } else if (icon9 === "edit" && effectivePath.length > 0) {
+      title = `Edit ${baseName(effectivePath)}`;
+    } else if (icon9 === "read" && effectivePath.length > 0) {
+      title = `Read ${baseName(effectivePath)}`;
+    } else if (icon9 === "search") {
+      const q = str(args2["query"] ?? args2["pattern"] ?? args2["Query"] ?? item["query"]);
+      title = q.length > 0 ? `Search "${compactText(q, 36)}"` : rawName || "Search";
+    } else {
+      title = rawName || "Tool call";
+    }
+  } else {
+    title = compactText(title, 64);
+  }
+  const subtitle = effectivePath.length > 0 ? effectivePath : command.length > 0 ? compactText(command, 80) : str(item["detail"]) || str(item["summary"]);
+  let output = str(item["output"]) || str(item["result"]) || str(item["diffStr"]) || str(item["detail"]) || str(item["summary"]);
+  if (output.length > 4e3) {
+    output = `${output.slice(0, 4e3)}
+\u2026 (truncated)`;
+  }
+  return {
+    id: itemId || `tool-${fallbackIdx}`,
+    icon: icon9,
+    title,
+    subtitle: compactText(subtitle, 100),
+    status: status2,
+    command,
+    output,
+    filePath: effectivePath
+  };
+}
+function summarizeToolGroup(calls) {
+  let runningCall;
+  let failedCount = 0;
+  let reads = 0;
+  let edits = 0;
+  let cmds = 0;
+  let searches = 0;
+  let browsers = 0;
+  let agents = 0;
+  for (const c of calls) {
+    if (c.status === "running") runningCall = c;
+    if (c.status === "failure") failedCount++;
+    if (c.icon === "read") reads++;
+    else if (c.icon === "edit") edits++;
+    else if (c.icon === "command") cmds++;
+    else if (c.icon === "search") searches++;
+    else if (c.icon === "browser") browsers++;
+    else if (c.icon === "agent") agents++;
+  }
+  if (calls.length === 1) {
+    const only = calls[0];
+    return {
+      title: only.title,
+      subtitle: only.subtitle,
+      icon: only.icon,
+      status: only.status,
+      running: only.status === "running"
+    };
+  }
+  const parts2 = [];
+  if (reads > 0) parts2.push(`${reads} ${reads === 1 ? "read" : "reads"}`);
+  if (edits > 0) parts2.push(`${edits} ${edits === 1 ? "edit" : "edits"}`);
+  if (cmds > 0) parts2.push(`${cmds} ${cmds === 1 ? "command" : "commands"}`);
+  if (searches > 0) parts2.push(`${searches} ${searches === 1 ? "search" : "searches"}`);
+  if (browsers > 0) parts2.push(`${browsers} browser`);
+  if (agents > 0) parts2.push(`${agents} ${agents === 1 ? "agent" : "agents"}`);
+  const other = calls.length - (reads + edits + cmds + searches + browsers + agents);
+  if (other > 0) parts2.push(`${other} ${other === 1 ? "tool" : "tools"}`);
+  let title = `Used ${calls.length} tools`;
+  let icon9 = "tool";
+  if (reads === calls.length) {
+    title = `Read ${reads} files`;
+    icon9 = "read";
+  } else if (edits === calls.length) {
+    title = `Edited ${edits} files`;
+    icon9 = "edit";
+  } else if (cmds === calls.length) {
+    title = `Ran ${cmds} commands`;
+    icon9 = "command";
+  } else if (searches === calls.length) {
+    title = `Ran ${searches} searches`;
+    icon9 = "search";
+  } else if (browsers === calls.length) {
+    title = `Browser \xB7 ${browsers} actions`;
+    icon9 = "browser";
+  } else if (agents === calls.length) {
+    title = `${agents} subagents`;
+    icon9 = "agent";
+  } else if (edits > 0) {
+    icon9 = "edit";
+  } else if (cmds > 0) {
+    icon9 = "command";
+  } else if (reads > 0) {
+    icon9 = "read";
+  }
+  const subtitle = runningCall !== void 0 ? runningCall.title : parts2.join(" \xB7 ");
+  const status2 = runningCall !== void 0 ? "running" : failedCount > 0 ? "failure" : "success";
+  return { title, subtitle, icon: icon9, status: status2, running: runningCall !== void 0 };
+}
+function extractPlanTitle(markdown, fallback) {
+  const lines = markdown.split("\n");
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("#")) {
+      const heading2 = trimmed.replace(/^#+\s*/, "").trim();
+      if (heading2.length > 0) return heading2;
+    }
+  }
+  return fallback;
+}
+function extractShortModelName(modelId) {
+  if (modelId.length === 0) return "";
+  const slash = modelId.lastIndexOf("/");
+  const clean4 = slash >= 0 ? modelId.slice(slash + 1) : modelId;
+  return clean4.replace(/^claude-/, "Claude ").replace(/^gpt-/, "GPT-").replace(/^gemini-/, "Gemini ");
+}
 function projectThreadView(projectionRaw, fallbackThreadId) {
   const proj = rec(projectionRaw);
   const thread = rec(proj["thread"]);
@@ -100707,6 +101393,14 @@ function projectThreadView(projectionRaw, fallbackThreadId) {
   const projectId = str(thread["projectId"]);
   const branch = str(thread["branch"]);
   const worktreePath = str(thread["worktreePath"]);
+  const modelSel = rec(thread["modelSelection"]);
+  const modelProvider = str(modelSel["provider"]);
+  const modelProviderInstanceId = str(modelSel["providerInstanceId"]);
+  const modelId = str(modelSel["model"]);
+  const modelOptions = rec(modelSel["options"]);
+  const effort = str(modelOptions["effort"] ?? modelSel["effort"]);
+  const runtimeMode = str(thread["runtimeMode"], "full-access");
+  const interactionMode = str(thread["interactionMode"], "default");
   let isRunning = false;
   try {
     isRunning = isOrchestrationV2WorkActive(projectionRaw);
@@ -100745,12 +101439,54 @@ function projectThreadView(projectionRaw, fallbackThreadId) {
     const requestId = str(rr["id"]);
     if (requestId.length === 0) continue;
     const kind = str(rr["kind"], "approval");
-    const detailText = str(rr["detail"]) || str(rr["title"]) || str(rec(rr["payload"])["command"]) || str(rec(rr["payload"])["reason"]) || `${kind} approval requested`;
+    const payload = rec(rr["payload"]);
+    const detailText = str(rr["detail"]) || str(payload["command"]) || str(payload["detail"]) || str(payload["description"]) || str(rr["title"]) || `${kind} requested`;
+    const options2 = [];
+    for (const optRaw of arr(rr["options"] ?? payload["options"])) {
+      const opt = rec(optRaw);
+      const decision = str(opt["decision"]);
+      const label = str(opt["label"]);
+      if (decision.length > 0 && label.length > 0) {
+        options2.push({ decision, label });
+      }
+    }
+    if (options2.length === 0 && kind !== "user_input") {
+      options2.push(
+        { decision: "accept", label: "Allow once" },
+        { decision: "acceptForSession", label: "Allow session" },
+        { decision: "decline", label: "Decline" }
+      );
+    }
+    const questions = [];
+    for (const qRaw of arr(rr["questions"] ?? payload["questions"])) {
+      const q = rec(qRaw);
+      const qid = str(q["id"], `q-${questions.length}`);
+      const qText = str(q["question"] ?? q["prompt"] ?? q["label"]);
+      if (qText.length === 0) continue;
+      const qOpts = [];
+      for (const qoRaw of arr(q["options"])) {
+        const qo = rec(qoRaw);
+        const label = str(qo["label"] ?? qo["value"]);
+        if (label.length > 0) {
+          qOpts.push({ label, description: str(qo["description"]) });
+        }
+      }
+      questions.push({
+        id: qid,
+        header: str(q["header"]),
+        question: qText,
+        multiSelect: q["multiSelect"] === true || q["isMultiSelect"] === true,
+        options: qOpts
+      });
+    }
     const view = {
       requestId,
       kind,
-      title: str(rr["title"], kind === "user_input" ? "Input requested" : "Approval needed"),
-      detail: detailText
+      title: str(rr["title"], kind === "user_input" ? "Question from agent" : "Approval needed"),
+      detail: detailText,
+      reason: str(rr["reason"] ?? payload["reason"]),
+      options: options2,
+      questions
     };
     pendingRequests.push(view);
     const nodeId = str(rr["nodeId"]);
@@ -100759,51 +101495,119 @@ function projectThreadView(projectionRaw, fallbackThreadId) {
   const items = [];
   const seenMessageIds = /* @__PURE__ */ new Set();
   const turnRows = arr(proj["visibleTurnItems"]).length > 0 ? arr(proj["visibleTurnItems"]) : arr(proj["turnItems"]);
-  for (const row of turnRows) {
-    const outer = rec(row);
+  let pendingTools = [];
+  let pendingToolsTime = "";
+  let pendingToolsRequestId = "";
+  let activeToolLabel = "";
+  const flushTools = () => {
+    if (pendingTools.length === 0) return;
+    const summary = summarizeToolGroup(pendingTools);
+    if (summary.running) {
+      activeToolLabel = summary.subtitle.length > 0 ? summary.subtitle : summary.title;
+    }
+    const firstId = pendingTools[0].id;
+    items.push({
+      id: `tg-${firstId}-${pendingTools.length}`,
+      kind: "tool_group",
+      title: summary.title,
+      subtitle: summary.subtitle,
+      text: "",
+      createdAt: pendingToolsTime,
+      displayTime: formatShortTimestamp(pendingToolsTime),
+      streaming: summary.running,
+      awaitingInput: pendingToolsRequestId.length > 0,
+      requestId: pendingToolsRequestId,
+      toolStatus: summary.status,
+      icon: summary.icon,
+      planId: "",
+      toolCalls: pendingTools,
+      attachments: []
+    });
+    pendingTools = [];
+    pendingToolsTime = "";
+    pendingToolsRequestId = "";
+  };
+  for (let idx = 0; idx < turnRows.length; idx++) {
+    const outer = rec(turnRows[idx]);
     const item = outer["item"] !== void 0 && outer["item"] !== null ? rec(outer["item"]) : outer;
     const type = str(item["type"]).toLowerCase();
     const itemId = str(item["id"]) || str(outer["sourceItemId"]);
     const nodeId = str(item["nodeId"]);
     const pendingForNode = nodeId.length > 0 ? pendingByNodeId.get(nodeId) : void 0;
     if (type === "user_message" || type === "assistant_message" || type === "system_message") {
+      flushTools();
       const mid = str(item["messageId"]);
       const msg2 = mid.length > 0 ? messagesById.get(mid) : void 0;
       if (mid.length > 0) seenMessageIds.add(mid);
       const role = str(msg2?.["role"]) || (type === "user_message" ? "user" : type === "assistant_message" ? "assistant" : "system");
       const text7 = str(msg2?.["text"]) || str(item["text"]);
-      if (text7.length === 0 && msg2?.["streaming"] !== true) continue;
+      const attachments = [];
+      for (const aRaw of arr(msg2?.["attachments"] ?? item["attachments"])) {
+        const a = rec(aRaw);
+        const name = str(a["name"] ?? a["filename"] ?? a["path"]);
+        if (name.length > 0) attachments.push(name);
+      }
+      if (text7.length === 0 && attachments.length === 0 && msg2?.["streaming"] !== true) continue;
+      const createdAt = isoTime(msg2?.["createdAt"] ?? item["updatedAt"]);
       items.push({
         id: itemId || mid || `msg-${items.length}`,
         kind: role === "user" ? "user" : role === "assistant" ? "assistant" : "system",
         title: role === "user" ? "You" : role === "assistant" ? "Assistant" : "System",
+        subtitle: "",
         text: text7,
-        createdAt: isoTime(msg2?.["createdAt"] ?? item["updatedAt"]),
+        createdAt,
+        displayTime: formatShortTimestamp(createdAt),
         streaming: msg2?.["streaming"] === true,
         awaitingInput: pendingForNode !== void 0,
         requestId: pendingForNode?.requestId ?? "",
-        toolStatus: ""
+        toolStatus: "",
+        icon: "tool",
+        planId: "",
+        toolCalls: [],
+        attachments
       });
       continue;
     }
-    if (type.includes("tool") || type === "command_execution" || type === "file_change" || type === "mcp_tool_call") {
-      const toolTitle = str(item["title"]) || str(item["toolName"]) || str(item["name"]) || str(item["command"]) || type;
-      const summary = str(item["detail"]) || str(item["summary"]) || str(item["command"]) || str(item["output"]) || toolTitle;
-      const toolStatus = str(item["status"]);
+    if (type === "reasoning" || type === "thinking" || type === "thought" || type.includes("reason")) {
+      flushTools();
+      const thoughtText = str(item["text"]) || str(item["preview"]) || str(item["summary"]) || str(item["reasoning"]);
+      const st = str(item["status"]).toLowerCase();
+      const streaming = st === "running" || st === "in_progress" || st === "streaming";
+      if (thoughtText.length === 0 && !streaming) continue;
+      if (streaming) activeToolLabel = "Thinking\u2026";
+      const createdAt = isoTime(item["updatedAt"] ?? item["startedAt"]);
       items.push({
-        id: itemId || `tool-${items.length}`,
-        kind: "tool",
-        title: toolTitle,
-        text: summary,
-        createdAt: isoTime(item["updatedAt"] ?? item["startedAt"]),
-        streaming: toolStatus === "running" || toolStatus === "in_progress",
-        awaitingInput: pendingForNode !== void 0,
-        requestId: pendingForNode?.requestId ?? "",
-        toolStatus
+        id: itemId || `think-${items.length}`,
+        kind: "thinking",
+        title: streaming ? "Thinking\u2026" : "Thought",
+        subtitle: compactText(thoughtText, 72),
+        text: thoughtText,
+        createdAt,
+        displayTime: formatShortTimestamp(createdAt),
+        streaming,
+        awaitingInput: false,
+        requestId: "",
+        toolStatus: streaming ? "running" : "success",
+        icon: "tool",
+        planId: "",
+        toolCalls: [],
+        attachments: []
       });
+      continue;
+    }
+    if (type.includes("tool") || type === "command_execution" || type === "file_change" || type === "mcp_tool_call" || type === "web_search" || type === "subagent") {
+      const detail = buildToolCallDetail(item, itemId, idx);
+      pendingTools.push(detail);
+      if (pendingToolsTime.length === 0) {
+        pendingToolsTime = isoTime(item["updatedAt"] ?? item["startedAt"]);
+      }
+      if (pendingForNode !== void 0) {
+        pendingToolsRequestId = pendingForNode.requestId;
+      }
       continue;
     }
     if (type.includes("plan")) {
+      flushTools();
       const planId = str(item["planId"]);
       const plan = planId.length > 0 ? plansById.get(planId) : void 0;
       let planText = str(plan?.["markdown"]) || str(item["markdown"]) || str(item["text"]);
@@ -100815,35 +101619,51 @@ function projectThreadView(projectionRaw, fallbackThreadId) {
         }).join("\n");
       }
       if (planText.length === 0) continue;
+      const createdAt = isoTime(plan?.["updatedAt"] ?? item["updatedAt"]);
       items.push({
         id: itemId || planId || `plan-${items.length}`,
         kind: "plan",
-        title: "Plan",
+        title: extractPlanTitle(planText, "Proposed Plan"),
+        subtitle: str(plan?.["status"]),
         text: planText,
-        createdAt: isoTime(plan?.["updatedAt"] ?? item["updatedAt"]),
+        createdAt,
+        displayTime: formatShortTimestamp(createdAt),
         streaming: false,
         awaitingInput: pendingForNode !== void 0,
         requestId: pendingForNode?.requestId ?? "",
-        toolStatus: str(plan?.["status"])
+        toolStatus: str(plan?.["status"]),
+        icon: "edit",
+        planId: planId || itemId,
+        toolCalls: [],
+        attachments: []
       });
       continue;
     }
-    if (type === "notification") {
+    if (type === "notification" || type === "context_compaction" || type === "context_handoff") {
+      flushTools();
       const notifText = str(item["detail"]) || str(item["title"]) || str(item["message"]);
       if (notifText.length === 0) continue;
+      const createdAt = isoTime(item["updatedAt"]);
       items.push({
-        id: itemId || `notif-${items.length}`,
-        kind: "system",
-        title: str(item["title"], "Notice"),
+        id: itemId || `sys-${items.length}`,
+        kind: type === "notification" ? "system" : "divider",
+        title: str(item["title"], type === "context_compaction" ? "Context compacted" : "Notice"),
+        subtitle: "",
         text: notifText,
-        createdAt: isoTime(item["updatedAt"]),
+        createdAt,
+        displayTime: formatShortTimestamp(createdAt),
         streaming: false,
         awaitingInput: false,
         requestId: "",
-        toolStatus: ""
+        toolStatus: "",
+        icon: "tool",
+        planId: "",
+        toolCalls: [],
+        attachments: []
       });
     }
   }
+  flushTools();
   for (const m2 of rawMessages) {
     const mr = rec(m2);
     const mid = str(mr["id"]);
@@ -100851,16 +101671,23 @@ function projectThreadView(projectionRaw, fallbackThreadId) {
     const role = str(mr["role"], "assistant");
     const text7 = str(mr["text"]);
     if (text7.length === 0 && mr["streaming"] !== true) continue;
+    const createdAt = isoTime(mr["createdAt"]);
     items.push({
       id: mid || `fallback-msg-${items.length}`,
       kind: role === "user" ? "user" : role === "assistant" ? "assistant" : "system",
       title: role === "user" ? "You" : role === "assistant" ? "Assistant" : "System",
+      subtitle: "",
       text: text7,
-      createdAt: isoTime(mr["createdAt"]),
+      createdAt,
+      displayTime: formatShortTimestamp(createdAt),
       streaming: mr["streaming"] === true,
       awaitingInput: false,
       requestId: "",
-      toolStatus: ""
+      toolStatus: "",
+      icon: "tool",
+      planId: "",
+      toolCalls: [],
+      attachments: []
     });
   }
   return {
@@ -100871,6 +101698,14 @@ function projectThreadView(projectionRaw, fallbackThreadId) {
     worktreePath,
     isRunning,
     activeRunId,
+    activeToolLabel,
+    modelProvider,
+    modelProviderInstanceId,
+    modelId,
+    modelDisplayName: extractShortModelName(modelId),
+    effort,
+    runtimeMode,
+    interactionMode,
     items,
     pendingRequests
   };
@@ -100890,7 +101725,20 @@ function projectServerOverview(configRaw) {
       const m2 = rec(mRaw);
       const id2 = str(m2["slug"] ?? m2["id"] ?? m2["model"]);
       if (id2.length === 0) continue;
-      models.push({ id: id2, name: str(m2["name"] ?? m2["displayName"], id2) });
+      const caps = rec(m2["capabilities"]);
+      const effortLevels = [];
+      for (const lvl of arr(caps["reasoningEffortLevels"] ?? m2["effortLevels"])) {
+        if (typeof lvl === "string" && lvl.length > 0) effortLevels.push(lvl);
+        else {
+          const val = str(rec(lvl)["value"] ?? rec(lvl)["id"]);
+          if (val.length > 0) effortLevels.push(val);
+        }
+      }
+      models.push({
+        id: id2,
+        name: str(m2["name"] ?? m2["displayName"], id2),
+        effortOptions: effortLevels
+      });
     }
     const defaultModel = str(p["defaultModel"]) || (models.length > 0 ? models[0].id : "");
     providers.push({ instanceId, driver, displayName, defaultModel, models });
@@ -100990,6 +101838,85 @@ function projectFileEntries(raw2) {
     return a.name.localeCompare(b.name);
   });
   return out;
+}
+function parseUnifiedDiff(patch3) {
+  if (!patch3 || patch3.trim().length === 0) {
+    return { files: [], diffs: [] };
+  }
+  const rawLines = patch3.split("\n");
+  const files = [];
+  const diffs = [];
+  let curPath = "";
+  let curOldPath = "";
+  let curKind = "modified";
+  let curAdds = 0;
+  let curDels = 0;
+  let curLines = [];
+  let oldNum = 0;
+  let newNum = 0;
+  const flush = () => {
+    if (curPath.length === 0) return;
+    files.push({
+      path: curPath,
+      oldPath: curOldPath,
+      kind: curKind,
+      additions: curAdds,
+      deletions: curDels
+    });
+    diffs.push({ path: curPath, lines: curLines });
+    curPath = "";
+    curOldPath = "";
+    curKind = "modified";
+    curAdds = 0;
+    curDels = 0;
+    curLines = [];
+  };
+  for (const line of rawLines) {
+    if (line.startsWith("diff --git ")) {
+      flush();
+      const match10 = /^diff --git a\/(.+) b\/(.+)$/.exec(line);
+      if (match10) {
+        curOldPath = match10[1];
+        curPath = match10[2];
+        if (curOldPath !== curPath) curKind = "renamed";
+      }
+      continue;
+    }
+    if (line.startsWith("new file mode")) {
+      curKind = "added";
+      continue;
+    }
+    if (line.startsWith("deleted file mode")) {
+      curKind = "deleted";
+      continue;
+    }
+    if (line.startsWith("+++ b/") && curPath.length === 0) {
+      curPath = line.slice(6);
+      continue;
+    }
+    if (line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("index ")) {
+      continue;
+    }
+    if (line.startsWith("@@")) {
+      const hm = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      oldNum = hm ? Number(hm[1]) : 1;
+      newNum = hm ? Number(hm[2]) : 1;
+      curLines.push({ kind: "hunk", oldNumber: 0, newNumber: 0, text: line });
+      continue;
+    }
+    if (curPath.length === 0) continue;
+    if (line.startsWith("+")) {
+      curAdds++;
+      curLines.push({ kind: "added", oldNumber: 0, newNumber: newNum++, text: line.slice(1) });
+    } else if (line.startsWith("-")) {
+      curDels++;
+      curLines.push({ kind: "deleted", oldNumber: oldNum++, newNumber: 0, text: line.slice(1) });
+    } else if (line.startsWith(" ")) {
+      curLines.push({ kind: "context", oldNumber: oldNum++, newNumber: newNum++, text: line.slice(1) });
+    }
+  }
+  flush();
+  return { files, diffs };
 }
 function buildLineDiff(path2, oldContents, newContents) {
   const oldLines = oldContents.length === 0 ? [] : oldContents.split("\n");
@@ -101110,7 +102037,9 @@ function projectPullRequests(raw2) {
       branch: str(p["headBranch"] ?? p["headRefName"] ?? p["branch"]),
       baseBranch: str(p["baseBranch"] ?? p["baseRefName"]),
       checksSummary,
-      updatedAt: str(p["updatedAt"])
+      updatedAt: str(p["updatedAt"]),
+      url: str(p["url"] ?? p["htmlUrl"]),
+      repository: str(p["repository"] ?? p["repo"])
     });
   }
   return out;
@@ -101139,7 +102068,8 @@ function projectIssues(raw2) {
       state: str(item["state"]).toLowerCase() === "closed" ? "closed" : "open",
       author: str(rec(item["author"])["login"] ?? rec(item["author"])["name"] ?? item["author"]),
       labels: labels2,
-      updatedAt: str(item["updatedAt"])
+      updatedAt: str(item["updatedAt"]),
+      url: str(item["url"] ?? item["htmlUrl"])
     });
   }
   return out;
@@ -101215,6 +102145,19 @@ function projectShellState(environmentId, state2) {
     error: isSome2(state2.error) ? state2.error.value : null
   };
 }
+function buildModelSelectionPayload(sel) {
+  const out = {
+    provider: sel.provider,
+    model: sel.model
+  };
+  if (sel.providerInstanceId && sel.providerInstanceId.length > 0) {
+    out["providerInstanceId"] = sel.providerInstanceId;
+  }
+  if (sel.effort && sel.effort.length > 0) {
+    out["options"] = { effort: sel.effort };
+  }
+  return out;
+}
 var T3Runtime = class _T3Runtime {
   constructor(managed) {
     __publicField(this, "managed");
@@ -101251,18 +102194,218 @@ var T3Runtime = class _T3Runtime {
       gen2(function* () {
         const registry = yield* registry_exports.EnvironmentRegistry;
         const scope3 = yield* make7();
-        const state2 = yield* registry.run(
-          environmentId,
-          makeEnvironmentShellState().pipe(provide(scope3))
-        ).pipe(
-          onError2(() => close(scope3, void_2))
-        );
+        const state2 = yield* registry.run(environmentId, makeEnvironmentShellState().pipe(provide(scope3))).pipe(onError2(() => close(scope3, void_2)));
         return { scope: scope3, state: state2 };
       })
     );
     this.shellScopes.set(environmentId, result3.scope);
     this.shellStates.set(environmentId, result3.state);
     return result3.state;
+  }
+  // ---- native utilities ----
+  async openExternalUrl(url) {
+    const host2 = getNativeHost();
+    if (host2.openExternalUrl) {
+      await host2.openExternalUrl(url);
+    }
+  }
+  async copyToClipboard(text7) {
+    const host2 = getNativeHost();
+    if (host2.copyToClipboard) {
+      await host2.copyToClipboard(text7);
+    }
+  }
+  // ---- T3 Connect (Clerk OAuth + Email + Managed Relay) ----
+  async initCloudAccount() {
+    this.assertLive();
+    const account = await ohosClerk.restoreSession();
+    if (account !== null) {
+      void this.refreshCloudEnvironments().catch(() => void 0);
+    }
+    return account;
+  }
+  getCloudAccount() {
+    return ohosClerk.getAccount();
+  }
+  watchCloudAccount(callback4) {
+    this.assertLive();
+    callback4(ohosClerk.getAccount());
+    return ohosClerk.onChange(callback4);
+  }
+  /** Starts Google or GitHub OAuth and opens the system browser. Returns the auth URL & redirect URL. */
+  async startCloudOAuth(strategy, preferredRedirectUrl) {
+    this.assertLive();
+    const res = await ohosClerk.beginOAuth(strategy, preferredRedirectUrl);
+    await this.openExternalUrl(res.authUrl);
+    return res;
+  }
+  /** Completes OAuth from the deep-link callback URL and triggers cloud environment discovery. */
+  async completeCloudOAuth(callbackUrl) {
+    this.assertLive();
+    const account = await ohosClerk.completeOAuthCallback(callbackUrl);
+    void this.refreshCloudEnvironments().catch(() => void 0);
+    return account;
+  }
+  async startCloudEmailSignIn(email) {
+    this.assertLive();
+    const challenge = await ohosClerk.startEmailSignIn(email);
+    if (challenge.completed) {
+      void this.refreshCloudEnvironments().catch(() => void 0);
+    }
+    return challenge;
+  }
+  async completeCloudEmailSignIn(signInId, strategy, secret2) {
+    this.assertLive();
+    const account = await ohosClerk.attemptEmailFirstFactor(signInId, strategy, secret2);
+    void this.refreshCloudEnvironments().catch(() => void 0);
+    return account;
+  }
+  async signOutCloud() {
+    this.assertLive();
+    await this.managed.runPromise(
+      gen2(function* () {
+        const registry = yield* registry_exports.EnvironmentRegistry;
+        const relay = yield* managedRelay_exports.ManagedRelayClient;
+        yield* registry.removeRelayEnvironments().pipe(catch_2(() => void_3));
+        yield* relay.resetTokenCache.pipe(catch_2(() => void_3));
+      })
+    ).catch(() => void 0);
+    await ohosClerk.signOut();
+  }
+  async refreshCloudEnvironments() {
+    this.assertLive();
+    await this.managed.runPromise(
+      gen2(function* () {
+        const discovery = yield* discovery_exports.RelayEnvironmentDiscovery;
+        yield* discovery.refresh;
+      })
+    );
+  }
+  async listCloudEnvironments() {
+    this.assertLive();
+    const token2 = await ohosClerk.getToken(CLERK_RELAY_JWT_TEMPLATE);
+    if (token2 === null) return [];
+    return this.managed.runPromise(
+      gen2(function* () {
+        const registry = yield* registry_exports.EnvironmentRegistry;
+        const discovery = yield* discovery_exports.RelayEnvironmentDiscovery;
+        const relay = yield* managedRelay_exports.ManagedRelayClient;
+        const saved = yield* get14(registry.entries);
+        const discState = yield* get14(discovery.state);
+        const out = [];
+        const seen2 = /* @__PURE__ */ new Set();
+        for (const entry2 of discState.environments.values()) {
+          const env = entry2.environment;
+          seen2.add(env.environmentId);
+          out.push({
+            environmentId: env.environmentId,
+            label: env.label,
+            availability: entry2.availability,
+            connected: saved.has(env.environmentId),
+            providerKind: env.endpoint.providerKind,
+            linkedAt: env.linkedAt,
+            error: isSome2(entry2.error) ? entry2.error.value.message : ""
+          });
+        }
+        if (out.length === 0) {
+          const records = yield* relay.listEnvironments({ clerkToken: token2 });
+          for (const env of records) {
+            if (seen2.has(env.environmentId)) continue;
+            out.push({
+              environmentId: env.environmentId,
+              label: env.label,
+              availability: "checking",
+              connected: saved.has(env.environmentId),
+              providerKind: env.endpoint.providerKind,
+              linkedAt: env.linkedAt,
+              error: ""
+            });
+          }
+        }
+        return out;
+      })
+    );
+  }
+  async connectCloudEnvironment(environmentId, label) {
+    this.assertLive();
+    await this.managed.runPromise(
+      gen2(function* () {
+        const registry = yield* registry_exports.EnvironmentRegistry;
+        yield* registry.register(
+          new RelayConnectionRegistration({
+            target: new RelayConnectionTarget({
+              environmentId,
+              label
+            })
+          })
+        );
+      })
+    );
+  }
+  async deregisterCloudEnvironment(environmentId) {
+    this.assertLive();
+    const token2 = await ohosClerk.getToken(CLERK_RELAY_JWT_TEMPLATE);
+    if (token2 === null) {
+      throw new Error("Sign in to T3 Connect first.");
+    }
+    await this.managed.runPromise(
+      gen2(function* () {
+        const relay = yield* managedRelay_exports.ManagedRelayClient;
+        const discovery = yield* discovery_exports.RelayEnvironmentDiscovery;
+        yield* relay.unlinkEnvironment({
+          clerkToken: token2,
+          environmentId
+        });
+        yield* discovery.refresh.pipe(catch_2(() => void_3));
+      })
+    );
+  }
+  async listCloudHostRequests() {
+    this.assertLive();
+    const token2 = await ohosClerk.getToken(CLERK_RELAY_JWT_TEMPLATE);
+    if (token2 === null) return [];
+    return this.managed.runPromise(
+      gen2(function* () {
+        const relay = yield* managedRelay_exports.ManagedRelayClient;
+        const rows = yield* relay.listHostRequests({ clerkToken: token2 });
+        return rows.map((r) => {
+          const obj = r;
+          return {
+            requestId: String(obj["id"] ?? obj["requestId"] ?? ""),
+            label: String(obj["label"] ?? obj["hostname"] ?? "New machine"),
+            hostKeyThumbprint: String(obj["hostKeyThumbprint"] ?? ""),
+            status: String(obj["status"] ?? "pending"),
+            createdAt: String(obj["createdAt"] ?? "")
+          };
+        });
+      })
+    );
+  }
+  async decideCloudHostRequest(requestId, approve, hostKeyThumbprint2 = "") {
+    this.assertLive();
+    const token2 = await ohosClerk.getToken(CLERK_RELAY_JWT_TEMPLATE);
+    if (token2 === null) {
+      throw new Error("Sign in to T3 Connect first.");
+    }
+    await this.managed.runPromise(
+      gen2(function* () {
+        const relay = yield* managedRelay_exports.ManagedRelayClient;
+        const discovery = yield* discovery_exports.RelayEnvironmentDiscovery;
+        if (approve) {
+          yield* relay.approveHostRequest({
+            clerkToken: token2,
+            requestId,
+            hostKeyThumbprint: hostKeyThumbprint2
+          });
+        } else {
+          yield* relay.rejectHostRequest({
+            clerkToken: token2,
+            requestId
+          });
+        }
+        yield* discovery.refresh.pipe(catch_2(() => void_3));
+      })
+    );
   }
   // ---- environments (pairing + catalog + connection phase) ----
   registerPairing(input) {
@@ -101287,12 +102430,14 @@ var T3Runtime = class _T3Runtime {
           );
           const stateRec = state2 ?? {};
           const label = entry2?.label ?? entry2?.target?.label ?? environmentId;
+          const isCloud = entry2?.target?.kind === "relay" || Array.isArray(entry2?.routes) && entry2.routes.some((r) => r?.target?.kind === "relay");
           result3.push({
             environmentId,
             label,
             enabled: entry2?.enabled ?? true,
             phase: stateRec.phase ?? "idle",
-            errorDetail: stateRec.error?.detail ?? stateRec.error?.message ?? ""
+            errorDetail: stateRec.error?.detail ?? stateRec.error?.message ?? "",
+            isCloud
           });
         }
         return result3;
@@ -101418,11 +102563,6 @@ var T3Runtime = class _T3Runtime {
       })
     );
   }
-  /**
-   * Real-time incremental thread stream (`subscribeThread` + `applyThreadStreamItem`).
-   * Hydrates immediately from the server snapshot and streams every `text-delta` and turn event
-   * throttled at ~32ms so ArkUI renders live streaming replies at up to 120Hz without jank.
-   */
   watchThread(environmentId, threadId, callback4) {
     this.assertLive();
     let disposed = false;
@@ -101486,7 +102626,6 @@ var T3Runtime = class _T3Runtime {
       void this.managed.runPromise(interrupt5(fiber2)).catch(() => void 0);
     };
   }
-  /** Retained for backwards compatibility; delegates to live `watchThread` stream. */
   watchThreadSnapshot(environmentId, threadId, callback4) {
     return this.watchThread(environmentId, threadId, (view) => {
       callback4({ threadId, snapshotJson: JSON.stringify(view) });
@@ -101495,8 +102634,9 @@ var T3Runtime = class _T3Runtime {
   // ---- commands ----
   sendMessage(environmentId, threadId, text7, options2 = {}) {
     const input = {
-      ...options2,
       threadId,
+      runtimeMode: options2.runtimeMode ?? "full-access",
+      interactionMode: options2.interactionMode ?? "default",
       message: {
         messageId: MessageId.make(newUuid()),
         role: "user",
@@ -101505,7 +102645,34 @@ var T3Runtime = class _T3Runtime {
         ...options2.context === void 0 ? {} : { context: options2.context }
       }
     };
-    return this.runInEnvironment(environmentId, startThreadTurn(input));
+    if (options2.modelSelection !== void 0) {
+      input["modelSelection"] = options2.modelSelection;
+    }
+    if (options2.dispatchMode !== void 0) {
+      input["dispatchMode"] = options2.dispatchMode;
+    }
+    return this.runInEnvironment(
+      environmentId,
+      startThreadTurn(input)
+    );
+  }
+  approvePlan(environmentId, threadId, planId, runtimeMode = "full-access") {
+    const input = {
+      threadId,
+      runtimeMode,
+      interactionMode: "default",
+      sourceProposedPlan: { threadId, planId },
+      message: {
+        messageId: MessageId.make(newUuid()),
+        role: "user",
+        text: "Please implement the proposed plan.",
+        attachments: []
+      }
+    };
+    return this.runInEnvironment(
+      environmentId,
+      startThreadTurn(input)
+    );
   }
   stopThread(environmentId, threadId, runId) {
     return this.runInEnvironment(
@@ -101532,11 +102699,12 @@ var T3Runtime = class _T3Runtime {
     }
     if (provider.length === 0) provider = "claudeAgent";
     if (model.length === 0) model = "Default";
-    const modelSelection = {
+    const modelSelection = buildModelSelectionPayload({
       provider,
+      providerInstanceId,
       model,
-      ...providerInstanceId.length > 0 ? { providerInstanceId } : {}
-    };
+      effort: options2.effort
+    });
     const input = {
       threadId,
       projectId: options2.projectId,
@@ -101553,6 +102721,43 @@ var T3Runtime = class _T3Runtime {
     );
     return threadId;
   }
+  setThreadModel(environmentId, threadId, selection) {
+    return this.runInEnvironment(
+      environmentId,
+      updateThreadMetadata({
+        threadId,
+        modelSelection: buildModelSelectionPayload(selection)
+      })
+    );
+  }
+  setThreadRuntimeMode(environmentId, threadId, runtimeMode) {
+    return this.runInEnvironment(
+      environmentId,
+      setThreadRuntimeMode({ threadId, runtimeMode })
+    );
+  }
+  setThreadInteractionMode(environmentId, threadId, interactionMode) {
+    return this.runInEnvironment(
+      environmentId,
+      setThreadInteractionMode({ threadId, interactionMode })
+    );
+  }
+  renameThread(environmentId, threadId, title) {
+    return this.runInEnvironment(
+      environmentId,
+      updateThreadMetadata({ threadId, title })
+    );
+  }
+  visitThread(environmentId, threadId) {
+    return this.runInEnvironment(
+      environmentId,
+      visitThread({
+        threadId,
+        visitedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        opened: true
+      })
+    );
+  }
   respondToApproval(environmentId, input) {
     return this.runInEnvironment(
       environmentId,
@@ -101566,19 +102771,40 @@ var T3Runtime = class _T3Runtime {
     );
   }
   deleteThread(environmentId, threadId) {
-    return this.runInEnvironment(environmentId, deleteThread({ threadId }));
+    return this.runInEnvironment(
+      environmentId,
+      deleteThread({ threadId })
+    );
   }
   pinThread(environmentId, threadId, pinned) {
     const command = pinned ? pinThread : unpinThread;
     return this.runInEnvironment(environmentId, command({ threadId }));
   }
   archiveThread(environmentId, threadId) {
-    return this.runInEnvironment(environmentId, archiveThread({ threadId }));
+    return this.runInEnvironment(
+      environmentId,
+      archiveThread({ threadId })
+    );
+  }
+  unarchiveThread(environmentId, threadId) {
+    return this.runInEnvironment(
+      environmentId,
+      unarchiveThread({ threadId })
+    );
   }
   settleThread(environmentId, threadId) {
-    return this.runInEnvironment(environmentId, settleThread({ threadId }));
+    return this.runInEnvironment(
+      environmentId,
+      settleThread({ threadId })
+    );
   }
-  // ---- Phase 2: Workspace (Git / Commits / Diff / Files) ----
+  unsettleThread(environmentId, threadId) {
+    return this.runInEnvironment(
+      environmentId,
+      unsettleThread({ threadId, reason: "user" })
+    );
+  }
+  // ---- Phase 2: Workspace (Git / Commits / Diff / Thread Diff / Files) ----
   async getGitStatus(environmentId, cwd2) {
     const raw2 = await this.runInEnvironment(
       environmentId,
@@ -101592,6 +102818,13 @@ var T3Runtime = class _T3Runtime {
       request(WS_METHODS.reviewGetBranchCommits, { cwd: cwd2 })
     );
     return projectCommits(raw2);
+  }
+  async getThreadDiff(environmentId, threadId) {
+    const raw2 = await this.runInEnvironment(
+      environmentId,
+      request(ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff, { threadId })
+    );
+    return parseUnifiedDiff(raw2?.diff ?? "");
   }
   async getFileDiff(environmentId, cwd2, filePath, changeType = "modified", oldPath) {
     const raw2 = await this.runInEnvironment(
@@ -101914,19 +103147,1138 @@ var T3_CODE_DARK_THEME_COLORS = {
   terminalScrollbar: "#222222",
   terminalScrollbarHover: "#363636"
 };
+var T3_CHAT_THEME = {
+  id: "t3-chat",
+  label: "T3 Chat",
+  appearance: "light",
+  colors: {
+    canvas: "oklch(0.982446 0.010114 325.653)",
+    chrome: "oklch(0.982446 0.010114 325.653)",
+    toolbar: "oklch(0.982446 0.010114 325.653)",
+    toolbarForeground: "oklch(0.325698 0.116116 325.037)",
+    toolbarBorder: "oklch(0.856784 0.082879 328.911)",
+    toolbarControl: "oklch(0.939552 0.024286 321.664)",
+    toolbarControlForeground: "oklch(0.325698 0.116116 325.037)",
+    toolbarControlHover: "oklch(0.884525 0.041658 337.177)",
+    surface: "oklch(0.971835 0.012884 321.894)",
+    surfaceRaised: "oklch(0.988235 0.005049 325.615)",
+    surfaceOverlay: "oklch(1 0 0)",
+    text: "oklch(0.325698 0.116116 325.037)",
+    textMuted: "oklch(0.494754 0.190937 354.544)",
+    border: "oklch(0.923531 0.021247 328.096)",
+    input: "oklch(0.851713 0.055822 336.6)",
+    focus: "oklch(0.591646 0.217985 0.584)",
+    accent: "oklch(0.591646 0.217985 0.584)",
+    accentForeground: "oklch(1 0 0)",
+    secondary: "oklch(0.869588 0.06751 334.899)",
+    secondaryForeground: "oklch(0.444777 0.134061 324.799)",
+    muted: "oklch(0.802407 0.090963 345.892)",
+    mutedForeground: "oklch(0.428932 0.163929 354.332)",
+    placeholder: "oklch(0.549927 0.090215 323.149)",
+    secondaryLabel: "oklch(0.494754 0.190937 354.544)",
+    iconMuted: "oklch(0.494754 0.190937 354.544)",
+    error: "oklch(0.627117 0.248974 7.734)",
+    errorForeground: "oklch(0.458704 0.169677 3.815)",
+    errorSurface: "oklch(0.942787 0.032076 344.963)",
+    warning: "oklch(0.76859 0.164659 70.08)",
+    warningForeground: "oklch(0.54612 0.143036 48.949)",
+    warningSurface: "oklch(0.962901 0.015297 48.56)",
+    update: "oklch(0.591646 0.217985 0.584)",
+    updateForeground: "oklch(0.494754 0.190937 354.544)",
+    updateSurface: "oklch(0.930264 0.036194 341.45)",
+    accentSurface: "oklch(0.939552 0.024286 321.664)",
+    accentSurfaceForeground: "oklch(0.396296 0.025134 285.196)",
+    messageSurface: "oklch(0.926746 0.037898 332.6)",
+    messageForeground: "oklch(0.354591 0.093575 307.568)",
+    messageAction: "oklch(0.591646 0.217985 0.584)",
+    messageActionForeground: "oklch(1 0 0)",
+    messageActionHover: "oklch(0.539042 0.197866 0.305)",
+    codeBackground: "oklch(0.953855 0.019695 315.668)",
+    codeForeground: "oklch(0.445128 0.13005 307.026)",
+    searchMatchBackground: "oklch(0.915 0.11 85)",
+    searchMatchForeground: "oklch(0.216164 0.028283 77.423)",
+    searchMatchActiveBackground: "oklch(0.774202 0.151946 74.331)",
+    searchMatchActiveForeground: "oklch(0.216164 0.028283 77.423)",
+    sidebar: "oklch(0.928886 0.031178 322.592)",
+    sidebarForeground: "oklch(0.396296 0.025134 285.196)",
+    sidebarMutedForeground: "oklch(0.494754 0.190937 354.544)",
+    sidebarControlSurface: "oklch(0.978851 0.001321 106.424)",
+    sidebarRowHover: "oklch(0.978851 0.001321 106.424)",
+    sidebarRowActive: "oklch(0.978851 0.001321 106.424)",
+    sidebarRowSelected: "oklch(0.978851 0.001321 106.424)",
+    sidebarBorder: "oklch(0.938313 0.002552 48.717)",
+    terminalBackground: "oklch(0.982446 0.010114 325.653)",
+    terminalForeground: "oklch(0.325698 0.116116 325.037)",
+    terminalCursor: "oklch(0.591646 0.217985 0.584)",
+    terminalSelection: "oklch(0.869588 0.06751 334.899)",
+    terminalScrollbar: "oklch(0.851713 0.055822 336.6)",
+    terminalScrollbarHover: "oklch(0.802407 0.090963 345.892)"
+  },
+  variants: {
+    dark: {
+      canvas: "oklch(0.22813 0.020366 307.469)",
+      chrome: "oklch(0.22813 0.020366 307.469)",
+      toolbar: "oklch(0.22813 0.020366 307.469)",
+      toolbarForeground: "oklch(0.980735 0.004092 301.426)",
+      toolbarBorder: "oklch(0.266943 0.015262 302.425)",
+      toolbarControl: "oklch(0.313674 0.030572 310.061)",
+      toolbarControlForeground: "oklch(0.848252 0.038248 307.961)",
+      toolbarControlHover: "oklch(0.364912 0.050794 308.491)",
+      surface: "oklch(0.267101 0.02016 311.799)",
+      surfaceRaised: "oklch(0.279864 0.021572 309.532)",
+      surfaceOverlay: "oklch(0.154761 0.01316 338.901)",
+      text: "oklch(0.980735 0.004092 301.426)",
+      textMuted: "oklch(0.880303 0.03077 342.696)",
+      border: "oklch(0.266943 0.015262 302.425)",
+      input: "oklch(0.266817 0.02897 344.461)",
+      focus: "oklch(0.591646 0.217985 0.584)",
+      accent: "oklch(0.460685 0.185347 4.099)",
+      accentForeground: "oklch(0.901233 0.057189 343.694)",
+      secondary: "oklch(0.313674 0.030572 310.061)",
+      secondaryForeground: "oklch(0.848252 0.038248 307.961)",
+      muted: "oklch(0.360924 0.021469 316.83)",
+      mutedForeground: "oklch(0.880303 0.03077 342.696)",
+      placeholder: "oklch(0.657087 0.028226 307.985)",
+      secondaryLabel: "oklch(0.880303 0.03077 342.696)",
+      iconMuted: "oklch(0.848252 0.038248 307.961)",
+      error: "oklch(0.458704 0.169677 3.815)",
+      errorForeground: "oklch(0.901233 0.057189 343.694)",
+      errorSurface: "oklch(0.259022 0.04799 340.062)",
+      warning: "oklch(0.76859 0.164659 70.08)",
+      warningForeground: "oklch(0.836861 0.164422 84.429)",
+      warningSurface: "oklch(0.321706 0.036256 60.806)",
+      update: "oklch(0.460685 0.185347 4.099)",
+      updateForeground: "oklch(0.901233 0.057189 343.694)",
+      updateSurface: "oklch(0.256077 0.063004 342.914)",
+      accentSurface: "oklch(0.364912 0.050794 308.491)",
+      accentSurfaceForeground: "oklch(0.964695 0.009139 341.803)",
+      messageSurface: "oklch(0.273791 0.025541 309.079)",
+      messageForeground: "oklch(0.949872 0.021269 306.838)",
+      messageAction: "oklch(0.460685 0.185347 4.099)",
+      messageActionForeground: "oklch(0.901233 0.057189 343.694)",
+      messageActionHover: "oklch(0.458754 0.184639 3.857)",
+      codeBackground: "oklch(0.22813 0.020366 307.469)",
+      codeForeground: "oklch(0.848703 0.064239 306.645)",
+      searchMatchBackground: "oklch(0.55 0.1 85)",
+      searchMatchForeground: "oklch(0.970151 0 0)",
+      searchMatchActiveBackground: "oklch(0.774202 0.151946 74.331)",
+      searchMatchActiveForeground: "oklch(0.216164 0.028283 77.423)",
+      sidebar: "oklch(0.185778 0.019368 322.159)",
+      sidebarForeground: "oklch(0.967434 0.001326 286.375)",
+      sidebarMutedForeground: "oklch(0.880303 0.03077 342.696)",
+      sidebarControlSurface: "oklch(0.23366 0.026081 338.196)",
+      sidebarRowHover: "oklch(0.23366 0.026081 338.196)",
+      sidebarRowActive: "oklch(0.23366 0.026081 338.196)",
+      sidebarRowSelected: "oklch(0.23366 0.026081 338.196)",
+      sidebarBorder: "oklch(0.269132 0.030766 351.067)",
+      terminalBackground: "oklch(0.22813 0.020366 307.469)",
+      terminalForeground: "oklch(0.980735 0.004092 301.426)",
+      terminalCursor: "oklch(0.591646 0.217985 0.584)",
+      terminalSelection: "oklch(0.313674 0.030572 310.061)",
+      terminalScrollbar: "oklch(0.266817 0.02897 344.461)",
+      terminalScrollbarHover: "oklch(0.360924 0.021469 316.83)"
+    }
+  },
+  sidebarArtwork: true
+};
+var GROVE_THEME = {
+  id: "grove",
+  label: "Grove",
+  appearance: "light",
+  colors: {
+    canvas: "oklch(0.972369 0.005497 157.15)",
+    chrome: "oklch(0.972369 0.005497 157.15)",
+    toolbar: "oklch(0.972369 0.005497 157.15)",
+    toolbarForeground: "oklch(0.222003 0.03479 328.979)",
+    toolbarBorder: "oklch(0.909438 0.021521 164.612)",
+    toolbarControl: "oklch(0.936464 0.014601 163.554)",
+    toolbarControlForeground: "oklch(0.222003 0.03479 328.979)",
+    toolbarControlHover: "oklch(0.909438 0.021521 164.612)",
+    surface: "oklch(0.972369 0.005497 157.15)",
+    surfaceRaised: "oklch(0.949276 0.004496 159.002)",
+    surfaceOverlay: "oklch(0.932695 0.003778 160.944)",
+    text: "oklch(0.222003 0.03479 328.979)",
+    textMuted: "oklch(0.540472 0.014944 326.176)",
+    border: "oklch(0.864831 0.01312 167.255)",
+    input: "oklch(0.829746 0.016084 168.234)",
+    focus: "oklch(0.523295 0.112292 158.089)",
+    accent: "oklch(0.523295 0.112292 158.089)",
+    accentForeground: "oklch(0.990339 0.008411 325.64)",
+    secondary: "oklch(0.936464 0.014601 163.554)",
+    secondaryForeground: "oklch(0.222003 0.03479 328.979)",
+    muted: "oklch(0.945455 0.012308 162.879)",
+    mutedForeground: "oklch(0.527266 0.012309 320.683)",
+    placeholder: "oklch(0.529681 0.01551 326.299)",
+    secondaryLabel: "oklch(0.540472 0.014944 326.176)",
+    iconMuted: "oklch(0.540472 0.014944 326.176)",
+    error: "oklch(0.637823 0.237287 25.436)",
+    errorForeground: "oklch(0.509494 0.208583 28.513)",
+    errorSurface: "oklch(0.936968 0.014243 26.295)",
+    warning: "oklch(0.772406 0.172798 65.367)",
+    warningForeground: "oklch(0.545036 0.155019 45.359)",
+    warningSurface: "oklch(0.953175 0.02009 93.379)",
+    update: "oklch(0.523295 0.112292 158.089)",
+    updateForeground: "oklch(0.388012 0.080082 158.768)",
+    updateSurface: "oklch(0.900411 0.02384 164.795)",
+    accentSurface: "oklch(0.909438 0.021521 164.612)",
+    accentSurfaceForeground: "oklch(0.222003 0.03479 328.979)",
+    messageSurface: "oklch(0.891377 0.026164 164.929)",
+    messageForeground: "oklch(0.222003 0.03479 328.979)",
+    messageAction: "oklch(0.535028 0.106403 77.549)",
+    messageActionForeground: "oklch(0.990339 0.008411 325.64)",
+    messageActionHover: "oklch(0.488753 0.096536 77.829)",
+    codeBackground: "oklch(0.955888 0.004783 158.391)",
+    codeForeground: "oklch(0.222003 0.03479 328.979)",
+    searchMatchBackground: "oklch(0.915 0.11 85)",
+    searchMatchForeground: "oklch(0.216164 0.028283 77.423)",
+    searchMatchActiveBackground: "oklch(0.774202 0.151946 74.331)",
+    searchMatchActiveForeground: "oklch(0.216164 0.028283 77.423)",
+    sidebar: "oklch(0.936464 0.014601 163.554)",
+    sidebarForeground: "oklch(0.222003 0.03479 328.979)",
+    sidebarMutedForeground: "oklch(0.515606 0.011938 318.897)",
+    sidebarControlSurface: "oklch(0.88585 0.011734 166.331)",
+    sidebarRowHover: "oklch(0.886676 0.027374 164.983)",
+    sidebarRowActive: "oklch(0.85335 0.03597 165.158)",
+    sidebarRowSelected: "oklch(0.836654 0.040284 165.149)",
+    sidebarBorder: "oklch(0.860274 0.010287 168.339)",
+    terminalBackground: "oklch(0.972369 0.005497 157.15)",
+    terminalForeground: "oklch(0.222003 0.03479 328.979)",
+    terminalCursor: "oklch(0.523295 0.112292 158.089)",
+    terminalSelection: "oklch(0.891377 0.026164 164.929)",
+    terminalScrollbar: "oklch(0.824752 0.001392 294.641)",
+    terminalScrollbarHover: "oklch(0.755495 0.004415 318.776)"
+  },
+  variants: {
+    dark: {
+      canvas: "oklch(0.260865 0.02152 162.75)",
+      chrome: "oklch(0.260865 0.02152 162.75)",
+      toolbar: "oklch(0.260865 0.02152 162.75)",
+      toolbarForeground: "oklch(0.990339 0.008411 325.64)",
+      toolbarBorder: "oklch(0.464636 0.066083 158.72)",
+      toolbarControl: "oklch(0.380487 0.048313 159.608)",
+      toolbarControlForeground: "oklch(0.990339 0.008411 325.64)",
+      toolbarControlHover: "oklch(0.437021 0.060312 158.962)",
+      surface: "oklch(0.260865 0.02152 162.75)",
+      surfaceRaised: "oklch(0.363192 0.016572 165.32)",
+      surfaceOverlay: "oklch(0.411828 0.014378 166.627)",
+      text: "oklch(0.990339 0.008411 325.64)",
+      textMuted: "oklch(0.666747 0.004239 187.292)",
+      border: "oklch(0.457475 0.044046 160.971)",
+      input: "oklch(0.519849 0.049896 160.863)",
+      focus: "oklch(0.796228 0.133058 157.319)",
+      accent: "oklch(0.796228 0.133058 157.319)",
+      accentForeground: "oklch(0.222003 0.03479 328.979)",
+      secondary: "oklch(0.380487 0.048313 159.608)",
+      secondaryForeground: "oklch(0.990339 0.008411 325.64)",
+      muted: "oklch(0.339728 0.039456 160.274)",
+      mutedForeground: "oklch(0.715427 0.010896 171.428)",
+      placeholder: "oklch(0.739243 0.002222 223.225)",
+      secondaryLabel: "oklch(0.666747 0.004239 187.292)",
+      iconMuted: "oklch(0.666747 0.004239 187.292)",
+      error: "oklch(0.655108 0.221148 23.473)",
+      errorForeground: "oklch(0.704237 0.187511 22.228)",
+      errorSurface: "oklch(0.312773 0.02923 32.121)",
+      warning: "oklch(0.772406 0.172798 65.367)",
+      warningForeground: "oklch(0.829017 0.171221 81.038)",
+      warningSurface: "oklch(0.345524 0.046882 99.736)",
+      update: "oklch(0.796228 0.133058 157.319)",
+      updateForeground: "oklch(0.86276 0.089288 159.704)",
+      updateSurface: "oklch(0.448116 0.062637 158.86)",
+      accentSurface: "oklch(0.437021 0.060312 158.962)",
+      accentSurfaceForeground: "oklch(0.990339 0.008411 325.64)",
+      messageSurface: "oklch(0.470111 0.067221 158.676)",
+      messageForeground: "oklch(0.990339 0.008411 325.64)",
+      messageAction: "oklch(0.791603 0.129713 83.299)",
+      messageActionForeground: "oklch(0.222003 0.03479 328.979)",
+      messageActionHover: "oklch(0.815227 0.117902 84.21)",
+      codeBackground: "oklch(0.312979 0.018942 164.082)",
+      codeForeground: "oklch(0.990339 0.008411 325.64)",
+      searchMatchBackground: "oklch(0.55 0.1 85)",
+      searchMatchForeground: "oklch(0.970151 0 0)",
+      searchMatchActiveBackground: "oklch(0.774202 0.151946 74.331)",
+      searchMatchActiveForeground: "oklch(0.216164 0.028283 77.423)",
+      sidebar: "oklch(0.309925 0.032827 160.944)",
+      sidebarForeground: "oklch(0.990339 0.008411 325.64)",
+      sidebarMutedForeground: "oklch(0.711387 0.007643 175.89)",
+      sidebarControlSurface: "oklch(0.432727 0.024549 163.654)",
+      sidebarRowHover: "oklch(0.374959 0.047124 159.686)",
+      sidebarRowActive: "oklch(0.41688 0.056069 159.165)",
+      sidebarRowSelected: "oklch(0.437466 0.060406 158.958)",
+      sidebarBorder: "oklch(0.569253 0.015933 167.062)",
+      terminalBackground: "oklch(0.260865 0.02152 162.75)",
+      terminalForeground: "oklch(0.990339 0.008411 325.64)",
+      terminalCursor: "oklch(0.796228 0.133058 157.319)",
+      terminalSelection: "oklch(0.464636 0.066083 158.72)",
+      terminalScrollbar: "oklch(0.594692 0.006862 176.022)",
+      terminalScrollbarHover: "oklch(0.687968 0.00354 193.55)"
+    }
+  },
+  sidebarArtwork: true
+};
+var OCEAN_THEME = {
+  id: "ocean",
+  label: "Ocean",
+  appearance: "light",
+  colors: {
+    canvas: "oklch(0.974199 0.002856 241.597)",
+    chrome: "oklch(0.974199 0.002856 241.597)",
+    toolbar: "oklch(0.974199 0.002856 241.597)",
+    toolbarForeground: "oklch(0.222003 0.03479 328.979)",
+    toolbarBorder: "oklch(0.91295 0.018827 241.836)",
+    toolbarControl: "oklch(0.939254 0.01193 241.729)",
+    toolbarControlForeground: "oklch(0.222003 0.03479 328.979)",
+    toolbarControlHover: "oklch(0.91295 0.018827 241.836)",
+    surface: "oklch(0.974199 0.002856 241.597)",
+    surfaceRaised: "oklch(0.951058 0.002962 258.339)",
+    surfaceOverlay: "oklch(0.934442 0.003181 269.1)",
+    text: "oklch(0.222003 0.03479 328.979)",
+    textMuted: "oklch(0.541555 0.017468 323.531)",
+    border: "oklch(0.867646 0.013482 252.362)",
+    input: "oklch(0.832939 0.017389 252.598)",
+    focus: "oklch(0.536684 0.120219 247.01)",
+    accent: "oklch(0.536684 0.120219 247.01)",
+    accentForeground: "oklch(0.990339 0.008411 325.64)",
+    secondary: "oklch(0.939254 0.01193 241.729)",
+    secondaryForeground: "oklch(0.222003 0.03479 328.979)",
+    muted: "oklch(0.948004 0.009649 241.695)",
+    mutedForeground: "oklch(0.528741 0.01828 313.823)",
+    placeholder: "oklch(0.530733 0.01795 323.79)",
+    secondaryLabel: "oklch(0.541555 0.017468 323.531)",
+    iconMuted: "oklch(0.541555 0.017468 323.531)",
+    error: "oklch(0.637823 0.237287 25.436)",
+    errorForeground: "oklch(0.509494 0.208583 28.513)",
+    errorSurface: "oklch(0.938747 0.016377 7.186)",
+    warning: "oklch(0.772406 0.172798 65.367)",
+    warningForeground: "oklch(0.546927 0.155556 45.359)",
+    warningSurface: "oklch(0.954846 0.016009 81.731)",
+    update: "oklch(0.536684 0.120219 247.01)",
+    updateForeground: "oklch(0.397497 0.084999 246.523)",
+    updateSurface: "oklch(0.904165 0.021144 241.874)",
+    accentSurface: "oklch(0.91295 0.018827 241.836)",
+    accentSurfaceForeground: "oklch(0.222003 0.03479 328.979)",
+    messageSurface: "oklch(0.895373 0.023469 241.913)",
+    messageForeground: "oklch(0.222003 0.03479 328.979)",
+    messageAction: "oklch(0.493961 0.08175 201.584)",
+    messageActionForeground: "oklch(0.990339 0.008411 325.64)",
+    messageActionHover: "oklch(0.45151 0.074407 201.516)",
+    codeBackground: "oklch(0.957684 0.002906 253.68)",
+    codeForeground: "oklch(0.222003 0.03479 328.979)",
+    searchMatchBackground: "oklch(0.915 0.11 85)",
+    searchMatchForeground: "oklch(0.216164 0.028283 77.423)",
+    searchMatchActiveBackground: "oklch(0.774202 0.151946 74.331)",
+    searchMatchActiveForeground: "oklch(0.216164 0.028283 77.423)",
+    sidebar: "oklch(0.939254 0.01193 241.729)",
+    sidebarForeground: "oklch(0.222003 0.03479 328.979)",
+    sidebarMutedForeground: "oklch(0.517366 0.018944 311.433)",
+    sidebarControlSurface: "oklch(0.888479 0.011475 251.638)",
+    sidebarRowHover: "oklch(0.890798 0.024681 241.933)",
+    sidebarRowActive: "oklch(0.858363 0.033325 242.089)",
+    sidebarRowSelected: "oklch(0.842113 0.037689 242.174)",
+    sidebarBorder: "oklch(0.862823 0.011384 256.926)",
+    terminalBackground: "oklch(0.974199 0.002856 241.597)",
+    terminalForeground: "oklch(0.222003 0.03479 328.979)",
+    terminalCursor: "oklch(0.536684 0.120219 247.01)",
+    terminalSelection: "oklch(0.895373 0.023469 241.913)",
+    terminalScrollbar: "oklch(0.826271 0.006191 305.456)",
+    terminalScrollbarHover: "oklch(0.756866 0.008685 313.721)"
+  },
+  variants: {
+    dark: {
+      canvas: "oklch(0.242641 0.024125 250.573)",
+      chrome: "oklch(0.242641 0.024125 250.573)",
+      toolbar: "oklch(0.242641 0.024125 250.573)",
+      toolbarForeground: "oklch(0.990339 0.008411 325.64)",
+      toolbarBorder: "oklch(0.439946 0.0561 243.479)",
+      toolbarControl: "oklch(0.358725 0.043145 244.911)",
+      toolbarControlForeground: "oklch(0.990339 0.008411 325.64)",
+      toolbarControlHover: "oklch(0.413315 0.051874 243.855)",
+      surface: "oklch(0.242641 0.024125 250.573)",
+      surfaceRaised: "oklch(0.348439 0.019942 253.696)",
+      surfaceOverlay: "oklch(0.398517 0.018232 255.72)",
+      text: "oklch(0.990339 0.008411 325.64)",
+      textMuted: "oklch(0.652227 0.01149 273.31)",
+      border: "oklch(0.438653 0.039496 245.44)",
+      input: "oklch(0.500905 0.043574 244.781)",
+      focus: "oklch(0.758933 0.105833 241.548)",
+      accent: "oklch(0.758933 0.105833 241.548)",
+      accentForeground: "oklch(0.222003 0.03479 328.979)",
+      secondary: "oklch(0.358725 0.043145 244.911)",
+      secondaryForeground: "oklch(0.990339 0.008411 325.64)",
+      muted: "oklch(0.319287 0.036766 246.065)",
+      mutedForeground: "oklch(0.691936 0.016294 261.588)",
+      placeholder: "oklch(0.721641 0.010192 281.271)",
+      secondaryLabel: "oklch(0.652227 0.01149 273.31)",
+      iconMuted: "oklch(0.652227 0.01149 273.31)",
+      error: "oklch(0.655108 0.221148 23.473)",
+      errorForeground: "oklch(0.702184 0.189226 22.228)",
+      errorSurface: "oklch(0.298933 0.036443 350.094)",
+      warning: "oklch(0.772406 0.172798 65.367)",
+      warningForeground: "oklch(0.829017 0.171221 81.038)",
+      warningSurface: "oklch(0.329449 0.028712 84.495)",
+      update: "oklch(0.758933 0.105833 241.548)",
+      updateForeground: "oklch(0.840844 0.069217 240.151)",
+      updateSurface: "oklch(0.424017 0.053575 243.695)",
+      accentSurface: "oklch(0.413315 0.051874 243.855)",
+      accentSurfaceForeground: "oklch(0.990339 0.008411 325.64)",
+      messageSurface: "oklch(0.445224 0.056936 243.413)",
+      messageForeground: "oklch(0.990339 0.008411 325.64)",
+      messageAction: "oklch(0.793363 0.105022 199.893)",
+      messageActionForeground: "oklch(0.222003 0.03479 328.979)",
+      messageActionHover: "oklch(0.815308 0.096174 199.862)",
+      codeBackground: "oklch(0.29661 0.021883 251.968)",
+      codeForeground: "oklch(0.990339 0.008411 325.64)",
+      searchMatchBackground: "oklch(0.55 0.1 85)",
+      searchMatchForeground: "oklch(0.970151 0 0)",
+      searchMatchActiveBackground: "oklch(0.774202 0.151946 74.331)",
+      searchMatchActiveForeground: "oklch(0.216164 0.028283 77.423)",
+      sidebar: "oklch(0.290387 0.032043 247.274)",
+      sidebarForeground: "oklch(0.990339 0.008411 325.64)",
+      sidebarMutedForeground: "oklch(0.69099 0.01395 266.424)",
+      sidebarControlSurface: "oklch(0.417822 0.02535 250.162)",
+      sidebarRowHover: "oklch(0.353381 0.042285 245.043)",
+      sidebarRowActive: "oklch(0.393878 0.048778 244.179)",
+      sidebarRowSelected: "oklch(0.413744 0.051943 243.848)",
+      sidebarBorder: "oklch(0.55859 0.019001 256.223)",
+      terminalBackground: "oklch(0.242641 0.024125 250.573)",
+      terminalForeground: "oklch(0.990339 0.008411 325.64)",
+      terminalCursor: "oklch(0.758933 0.105833 241.548)",
+      terminalSelection: "oklch(0.439946 0.0561 243.479)",
+      terminalScrollbar: "oklch(0.58613 0.012959 267.22)",
+      terminalScrollbarHover: "oklch(0.681569 0.010909 276.465)"
+    }
+  },
+  sidebarArtwork: true
+};
+var EMBER_THEME = {
+  id: "ember",
+  label: "Ember",
+  appearance: "light",
+  colors: {
+    canvas: "oklch(0.976527 0.002685 60.725)",
+    chrome: "oklch(0.976527 0.002685 60.725)",
+    toolbar: "oklch(0.976527 0.002685 60.725)",
+    toolbarForeground: "oklch(0.222003 0.03479 328.979)",
+    toolbarBorder: "oklch(0.916502 0.01832 49.597)",
+    toolbarControl: "oklch(0.942267 0.01151 50.785)",
+    toolbarControlForeground: "oklch(0.222003 0.03479 328.979)",
+    toolbarControlHover: "oklch(0.916502 0.01832 49.597)",
+    surface: "oklch(0.976527 0.002685 60.725)",
+    surfaceRaised: "oklch(0.953321 0.002701 42.266)",
+    surfaceOverlay: "oklch(0.936659 0.002879 29.96)",
+    text: "oklch(0.222003 0.03479 328.979)",
+    textMuted: "oklch(0.543023 0.017316 331.964)",
+    border: "oklch(0.870631 0.013204 39.431)",
+    input: "oklch(0.836213 0.017153 38.661)",
+    focus: "oklch(0.552831 0.129438 44.656)",
+    accent: "oklch(0.552831 0.129438 44.656)",
+    accentForeground: "oklch(0.990339 0.008411 325.64)",
+    secondary: "oklch(0.942267 0.01151 50.785)",
+    secondaryForeground: "oklch(0.222003 0.03479 328.979)",
+    muted: "oklch(0.950842 0.009273 51.528)",
+    mutedForeground: "oklch(0.530413 0.018453 341.181)",
+    placeholder: "oklch(0.532339 0.017796 331.748)",
+    secondaryLabel: "oklch(0.543023 0.017316 331.964)",
+    iconMuted: "oklch(0.543023 0.017316 331.964)",
+    error: "oklch(0.637823 0.237287 25.436)",
+    errorForeground: "oklch(0.509494 0.208583 28.513)",
+    errorSurface: "oklch(0.941094 0.019938 19.375)",
+    warning: "oklch(0.772406 0.172798 65.367)",
+    warningForeground: "oklch(0.549154 0.156188 45.359)",
+    warningSurface: "oklch(0.957148 0.020843 76.702)",
+    update: "oklch(0.552831 0.129438 44.656)",
+    updateForeground: "oklch(0.408647 0.091207 45.037)",
+    updateSurface: "oklch(0.907902 0.020621 49.36)",
+    accentSurface: "oklch(0.916502 0.01832 49.597)",
+    accentSurfaceForeground: "oklch(0.222003 0.03479 328.979)",
+    messageSurface: "oklch(0.899296 0.022939 49.163)",
+    messageForeground: "oklch(0.222003 0.03479 328.979)",
+    messageAction: "oklch(0.516323 0.161628 24.82)",
+    messageActionForeground: "oklch(0.990339 0.008411 325.64)",
+    messageActionHover: "oklch(0.471223 0.145843 24.688)",
+    codeBackground: "oklch(0.959965 0.002668 47.512)",
+    codeForeground: "oklch(0.222003 0.03479 328.979)",
+    searchMatchBackground: "oklch(0.915 0.11 85)",
+    searchMatchForeground: "oklch(0.216164 0.028283 77.423)",
+    searchMatchActiveBackground: "oklch(0.774202 0.151946 74.331)",
+    searchMatchActiveForeground: "oklch(0.216164 0.028283 77.423)",
+    sidebar: "oklch(0.942267 0.01151 50.785)",
+    sidebarForeground: "oklch(0.222003 0.03479 328.979)",
+    sidebarMutedForeground: "oklch(0.519146 0.019214 343.427)",
+    sidebarControlSurface: "oklch(0.891332 0.011179 40.596)",
+    sidebarRowHover: "oklch(0.894819 0.024151 49.073)",
+    sidebarRowActive: "oklch(0.863104 0.032855 48.586)",
+    sidebarRowSelected: "oklch(0.84723 0.037292 48.403)",
+    sidebarBorder: "oklch(0.865593 0.011154 35.246)",
+    terminalBackground: "oklch(0.976527 0.002685 60.725)",
+    terminalForeground: "oklch(0.222003 0.03479 328.979)",
+    terminalCursor: "oklch(0.552831 0.129438 44.656)",
+    terminalSelection: "oklch(0.899296 0.022939 49.163)",
+    terminalScrollbar: "oklch(0.828185 0.005884 349.533)",
+    terminalScrollbarHover: "oklch(0.758584 0.008423 341.16)"
+  },
+  variants: {
+    dark: {
+      canvas: "oklch(0.245899 0.019144 42.044)",
+      chrome: "oklch(0.245899 0.019144 42.044)",
+      toolbar: "oklch(0.245899 0.019144 42.044)",
+      toolbarForeground: "oklch(0.990339 0.008411 325.64)",
+      toolbarBorder: "oklch(0.442681 0.0608 50.795)",
+      toolbarControl: "oklch(0.361499 0.044052 49.515)",
+      toolbarControlForeground: "oklch(0.990339 0.008411 325.64)",
+      toolbarControlHover: "oklch(0.416048 0.055354 50.484)",
+      surface: "oklch(0.245899 0.019144 42.044)",
+      surfaceRaised: "oklch(0.351262 0.01565 37.592)",
+      surfaceOverlay: "oklch(0.401111 0.014308 34.896)",
+      text: "oklch(0.990339 0.008411 325.64)",
+      textMuted: "oklch(0.654017 0.009505 13.287)",
+      border: "oklch(0.44099 0.040202 48.807)",
+      input: "oklch(0.503003 0.045721 49.44)",
+      focus: "oklch(0.762174 0.124117 52.082)",
+      accent: "oklch(0.762174 0.124117 52.082)",
+      accentForeground: "oklch(0.222003 0.03479 328.979)",
+      secondary: "oklch(0.361499 0.044052 49.515)",
+      secondaryForeground: "oklch(0.990339 0.008411 325.64)",
+      muted: "oklch(0.322144 0.03574 48.309)",
+      mutedForeground: "oklch(0.692479 0.015227 30.963)",
+      placeholder: "oklch(0.723533 0.008741 4.515)",
+      secondaryLabel: "oklch(0.654017 0.009505 13.287)",
+      iconMuted: "oklch(0.654017 0.009505 13.287)",
+      error: "oklch(0.655108 0.221148 23.473)",
+      errorForeground: "oklch(0.702184 0.189226 22.228)",
+      errorSurface: "oklch(0.310955 0.059624 24.334)",
+      warning: "oklch(0.772406 0.172798 65.367)",
+      warningForeground: "oklch(0.829017 0.171221 81.038)",
+      warningSurface: "oklch(0.339137 0.055638 66.911)",
+      update: "oklch(0.762174 0.124117 52.082)",
+      updateForeground: "oklch(0.841456 0.079585 53.521)",
+      updateSurface: "oklch(0.426749 0.057547 50.618)",
+      accentSurface: "oklch(0.416048 0.055354 50.484)",
+      accentSurfaceForeground: "oklch(0.990339 0.008411 325.64)",
+      messageSurface: "oklch(0.447961 0.061874 50.849)",
+      messageForeground: "oklch(0.990339 0.008411 325.64)",
+      messageAction: "oklch(0.747955 0.135578 29.432)",
+      messageActionForeground: "oklch(0.222003 0.03479 328.979)",
+      messageActionHover: "oklch(0.775116 0.117953 29.014)",
+      codeBackground: "oklch(0.299662 0.017229 39.973)",
+      codeForeground: "oklch(0.990339 0.008411 325.64)",
+      searchMatchBackground: "oklch(0.55 0.1 85)",
+      searchMatchForeground: "oklch(0.970151 0 0)",
+      searchMatchActiveBackground: "oklch(0.774202 0.151946 74.331)",
+      searchMatchActiveForeground: "oklch(0.216164 0.028283 77.423)",
+      sidebar: "oklch(0.293349 0.029554 46.882)",
+      sidebarForeground: "oklch(0.990339 0.008411 325.64)",
+      sidebarMutedForeground: "oklch(0.691874 0.012538 24.638)",
+      sidebarControlSurface: "oklch(0.420227 0.022893 43.226)",
+      sidebarRowHover: "oklch(0.356163 0.042933 49.385)",
+      sidebarRowActive: "oklch(0.396617 0.051353 50.201)",
+      sidebarRowSelected: "oklch(0.416477 0.055442 50.489)",
+      sidebarBorder: "oklch(0.560372 0.016998 36.179)",
+      terminalBackground: "oklch(0.245899 0.019144 42.044)",
+      terminalForeground: "oklch(0.990339 0.008411 325.64)",
+      terminalCursor: "oklch(0.762174 0.124117 52.082)",
+      terminalSelection: "oklch(0.442681 0.0608 50.795)",
+      terminalScrollbar: "oklch(0.587861 0.010463 20.444)",
+      terminalScrollbarHover: "oklch(0.682876 0.009156 9.796)"
+    }
+  },
+  sidebarArtwork: true
+};
+var IRIS_THEME = {
+  id: "iris",
+  label: "Iris",
+  appearance: "light",
+  colors: {
+    canvas: "oklch(0.976531 0.003855 303.226)",
+    chrome: "oklch(0.976531 0.003855 303.226)",
+    toolbar: "oklch(0.976531 0.003855 303.226)",
+    toolbarForeground: "oklch(0.222003 0.03479 328.979)",
+    toolbarBorder: "oklch(0.914882 0.022965 299.986)",
+    toolbarControl: "oklch(0.941387 0.014687 300.474)",
+    toolbarControlForeground: "oklch(0.222003 0.03479 328.979)",
+    toolbarControlHover: "oklch(0.914882 0.022965 299.986)",
+    surface: "oklch(0.976531 0.003855 303.226)",
+    surfaceRaised: "oklch(0.953326 0.004536 307.676)",
+    surfaceOverlay: "oklch(0.936665 0.005041 310.132)",
+    text: "oklch(0.222003 0.03479 328.979)",
+    textMuted: "oklch(0.543042 0.018894 325.652)",
+    border: "oklch(0.869608 0.018226 303.859)",
+    input: "oklch(0.834773 0.023405 303.676)",
+    focus: "oklch(0.525348 0.15373 294.176)",
+    accent: "oklch(0.525348 0.15373 294.176)",
+    accentForeground: "oklch(0.990339 0.008411 325.64)",
+    secondary: "oklch(0.941387 0.014687 300.474)",
+    secondaryForeground: "oklch(0.222003 0.03479 328.979)",
+    muted: "oklch(0.950194 0.011956 300.733)",
+    mutedForeground: "oklch(0.529955 0.022319 321.556)",
+    placeholder: "oklch(0.532177 0.019333 325.784)",
+    secondaryLabel: "oklch(0.543042 0.018894 325.652)",
+    iconMuted: "oklch(0.543042 0.018894 325.652)",
+    error: "oklch(0.637823 0.237287 25.436)",
+    errorForeground: "oklch(0.509494 0.208583 28.513)",
+    errorSurface: "oklch(0.941043 0.019582 4.235)",
+    warning: "oklch(0.772406 0.172798 65.367)",
+    warningForeground: "oklch(0.549154 0.156188 45.359)",
+    warningSurface: "oklch(0.957054 0.016197 69.932)",
+    update: "oklch(0.525348 0.15373 294.176)",
+    updateForeground: "oklch(0.389926 0.10825 294.547)",
+    updateSurface: "oklch(0.90602 0.025754 299.867)",
+    accentSurface: "oklch(0.914882 0.022965 299.986)",
+    accentSurfaceForeground: "oklch(0.222003 0.03479 328.979)",
+    messageSurface: "oklch(0.897143 0.028558 299.758)",
+    messageForeground: "oklch(0.222003 0.03479 328.979)",
+    messageAction: "oklch(0.516084 0.185229 340.776)",
+    messageActionForeground: "oklch(0.990339 0.008411 325.64)",
+    messageActionHover: "oklch(0.471003 0.16748 340.687)",
+    codeBackground: "oklch(0.95997 0.004338 306.542)",
+    codeForeground: "oklch(0.222003 0.03479 328.979)",
+    searchMatchBackground: "oklch(0.915 0.11 85)",
+    searchMatchForeground: "oklch(0.216164 0.028283 77.423)",
+    searchMatchActiveBackground: "oklch(0.774202 0.151946 74.331)",
+    searchMatchActiveForeground: "oklch(0.216164 0.028283 77.423)",
+    sidebar: "oklch(0.941387 0.014687 300.474)",
+    sidebarForeground: "oklch(0.222003 0.03479 328.979)",
+    sidebarMutedForeground: "oklch(0.518417 0.023683 320.681)",
+    sidebarControlSurface: "oklch(0.890512 0.0155 303.803)",
+    sidebarRowHover: "oklch(0.892522 0.030022 299.704)",
+    sidebarRowActive: "oklch(0.85971 0.040501 299.36)",
+    sidebarRowSelected: "oklch(0.843236 0.045818 299.198)",
+    sidebarBorder: "oklch(0.864805 0.015938 305.371)",
+    terminalBackground: "oklch(0.976531 0.003855 303.226)",
+    terminalForeground: "oklch(0.222003 0.03479 328.979)",
+    terminalCursor: "oklch(0.525348 0.15373 294.176)",
+    terminalSelection: "oklch(0.897143 0.028558 299.758)",
+    terminalScrollbar: "oklch(0.828195 0.008526 318.858)",
+    terminalScrollbarHover: "oklch(0.758596 0.010892 321.538)"
+  },
+  variants: {
+    dark: {
+      canvas: "oklch(0.225975 0.031062 293.741)",
+      chrome: "oklch(0.225975 0.031062 293.741)",
+      toolbar: "oklch(0.225975 0.031062 293.741)",
+      toolbarForeground: "oklch(0.990339 0.008411 325.64)",
+      toolbarBorder: "oklch(0.395417 0.085554 294.182)",
+      toolbarControl: "oklch(0.325405 0.063614 294.23)",
+      toolbarControlForeground: "oklch(0.990339 0.008411 325.64)",
+      toolbarControlHover: "oklch(0.372436 0.07841 294.204)",
+      surface: "oklch(0.225975 0.031062 293.741)",
+      surfaceRaised: "oklch(0.335291 0.026008 296.394)",
+      surfaceOverlay: "oklch(0.386739 0.024023 297.509)",
+      text: "oklch(0.990339 0.008411 325.64)",
+      textMuted: "oklch(0.640465 0.016197 304.171)",
+      border: "oklch(0.40874 0.058536 295.893)",
+      input: "oklch(0.46756 0.065775 296.265)",
+      focus: "oklch(0.671712 0.169136 293.929)",
+      accent: "oklch(0.671712 0.169136 293.929)",
+      accentForeground: "oklch(0.222003 0.03479 328.979)",
+      secondary: "oklch(0.325405 0.063614 294.23)",
+      secondaryForeground: "oklch(0.990339 0.008411 325.64)",
+      muted: "oklch(0.291515 0.05276 294.209)",
+      mutedForeground: "oklch(0.663321 0.025932 301.862)",
+      placeholder: "oklch(0.706249 0.014508 306.607)",
+      secondaryLabel: "oklch(0.640465 0.016197 304.171)",
+      iconMuted: "oklch(0.640465 0.016197 304.171)",
+      error: "oklch(0.655108 0.221148 23.473)",
+      errorForeground: "oklch(0.702184 0.189226 22.228)",
+      errorSurface: "oklch(0.291658 0.054707 352.238)",
+      warning: "oklch(0.772406 0.172798 65.367)",
+      warningForeground: "oklch(0.829017 0.171221 81.038)",
+      warningSurface: "oklch(0.318952 0.033845 51.646)",
+      update: "oklch(0.671712 0.169136 293.929)",
+      updateForeground: "oklch(0.785032 0.108439 296.344)",
+      updateSurface: "oklch(0.381668 0.081286 294.195)",
+      accentSurface: "oklch(0.372436 0.07841 294.204)",
+      accentSurfaceForeground: "oklch(0.990339 0.008411 325.64)",
+      messageSurface: "oklch(0.399975 0.086965 294.177)",
+      messageForeground: "oklch(0.990339 0.008411 325.64)",
+      messageAction: "oklch(0.789904 0.130063 337.621)",
+      messageActionForeground: "oklch(0.222003 0.03479 328.979)",
+      messageActionHover: "oklch(0.813537 0.114101 337.23)",
+      codeBackground: "oklch(0.281873 0.028308 295.193)",
+      codeForeground: "oklch(0.990339 0.008411 325.64)",
+      searchMatchBackground: "oklch(0.55 0.1 85)",
+      searchMatchForeground: "oklch(0.970151 0 0)",
+      searchMatchActiveBackground: "oklch(0.774202 0.151946 74.331)",
+      searchMatchActiveForeground: "oklch(0.216164 0.028283 77.423)",
+      sidebar: "oklch(0.266743 0.044689 294.138)",
+      sidebarForeground: "oklch(0.990339 0.008411 325.64)",
+      sidebarMutedForeground: "oklch(0.668773 0.021522 302.949)",
+      sidebarControlSurface: "oklch(0.399977 0.035678 297.031)",
+      sidebarRowHover: "oklch(0.320808 0.062152 294.23)",
+      sidebarRowActive: "oklch(0.355677 0.073167 294.217)",
+      sidebarRowSelected: "oklch(0.372806 0.078525 294.203)",
+      sidebarBorder: "oklch(0.545895 0.027522 299.871)",
+      terminalBackground: "oklch(0.225975 0.031062 293.741)",
+      terminalForeground: "oklch(0.990339 0.008411 325.64)",
+      terminalCursor: "oklch(0.671712 0.169136 293.929)",
+      terminalSelection: "oklch(0.395417 0.085554 294.182)",
+      terminalScrollbar: "oklch(0.578663 0.017888 302.229)",
+      terminalScrollbarHover: "oklch(0.676012 0.015271 305.433)"
+    }
+  },
+  sidebarArtwork: true
+};
+var BUILT_IN_THEMES = [
+  T3_CHAT_THEME,
+  GROVE_THEME,
+  OCEAN_THEME,
+  EMBER_THEME,
+  IRIS_THEME
+];
 function getThemeColorsForAppearance(theme, appearance) {
   if (theme.appearance === appearance) return theme.colors;
   return theme.variants?.[appearance] ?? null;
 }
+
+// ../t3code-check/packages/shared/src/mobileTheme.ts
+var DEFAULT_MOBILE_THEME_ID = MOBILE_DEFAULT_THEME_ID;
+var MOBILE_THEME_IDS2 = [...MOBILE_THEME_IDS, "material-you"];
+var MOBILE_THEME_OPTIONS = [
+  { id: DEFAULT_MOBILE_THEME_ID, label: "T3 Code" },
+  { id: "material-you", label: "Material You" },
+  ...BUILT_IN_THEMES.map((theme) => ({ id: theme.id, label: theme.label }))
+];
+var OKLCH_PATTERN = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+(-?[\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/;
+function linearToSrgb(value4) {
+  const converted = value4 <= 31308e-7 ? 12.92 * value4 : 1.055 * value4 ** (1 / 2.4) - 0.055;
+  return Math.round(Math.min(1, Math.max(0, converted)) * 255);
+}
+function oklabToLinearSrgb(lightness, a, b) {
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m2 = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m2 + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m2 - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m2 + 1.707614701 * s
+  ];
+}
+function oklabToSrgb(lightness, a, b) {
+  const [red, green, blue] = oklabToLinearSrgb(lightness, a, b);
+  return [linearToSrgb(red), linearToSrgb(green), linearToSrgb(blue)];
+}
+function themeColorToNativeColor(value4) {
+  const match10 = OKLCH_PATTERN.exec(value4);
+  if (!match10) return value4;
+  const lightness = Number(match10[1]);
+  const chroma = Number(match10[2]);
+  const hue = Number(match10[3]) * Math.PI / 180;
+  const alpha = match10[4] === void 0 ? 1 : Number(match10[4]);
+  const [red, green, blue] = oklabToSrgb(lightness, chroma * Math.cos(hue), chroma * Math.sin(hue));
+  return alpha < 1 ? `rgba(${red}, ${green}, ${blue}, ${Number(alpha.toFixed(4))})` : `#${[red, green, blue].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+function nativeColors(colors2) {
+  return Object.fromEntries(
+    Object.entries(colors2).map(([role, color2]) => [role, themeColorToNativeColor(color2)])
+  );
+}
+function withAlpha(color2, alpha) {
+  const hex2 = color2.startsWith("#") ? color2.slice(1) : "";
+  if (hex2.length !== 6) return color2;
+  const [red, green, blue] = [0, 2, 4].map(
+    (offset) => Number.parseInt(hex2.slice(offset, offset + 2), 16)
+  );
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
+function rgbChannels(color2) {
+  const match10 = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})(?:[\da-f]{2})?$/i.exec(color2);
+  if (!match10) return null;
+  const [, red = "0", green = "0", blue = "0"] = match10;
+  return [Number.parseInt(red, 16), Number.parseInt(green, 16), Number.parseInt(blue, 16)];
+}
+function flattenThemeColor(color2, surface) {
+  const alphaHex = /^#([\da-f]{6})([\da-f]{2})$/i.exec(color2);
+  if (alphaHex) {
+    const channels2 = rgbChannels(color2);
+    return flattenThemeColor(
+      `rgba(${channels2[0]}, ${channels2[1]}, ${channels2[2]}, ${Number.parseInt(alphaHex[2], 16) / 255})`,
+      surface
+    );
+  }
+  const match10 = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?\s*\)$/i.exec(
+    color2.trim()
+  );
+  if (!match10) return color2;
+  const alpha = match10[4] === void 0 ? 1 : Number(match10[4]);
+  const behind = rgbChannels(surface) ?? [0, 0, 0];
+  const channels = [match10[1], match10[2], match10[3]].map(
+    (channel, index3) => Math.max(0, Math.min(255, Math.round(Number(channel) * alpha + behind[index3] * (1 - alpha))))
+  );
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+function srgbToLinear(channel) {
+  const value4 = channel / 255;
+  return value4 <= 0.04045 ? value4 / 12.92 : ((value4 + 0.055) / 1.055) ** 2.4;
+}
+function relativeLuminance(channels) {
+  const [red, green, blue] = channels.map(srgbToLinear);
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+function contrastRatio(first, second) {
+  const firstLuminance = relativeLuminance(first);
+  const secondLuminance = relativeLuminance(second);
+  return (Math.max(firstLuminance, secondLuminance) + 0.05) / (Math.min(firstLuminance, secondLuminance) + 0.05);
+}
+function themeColorWithContrast(accent, surface, minimum = 4.5) {
+  const accentChannels = rgbChannels(accent);
+  const surfaceChannels = (typeof surface === "string" ? [surface] : surface).map(rgbChannels).filter((channels) => channels !== null);
+  const minimumContrast = (channels) => Math.min(...surfaceChannels.map((surface2) => contrastRatio(channels, surface2)));
+  if (!accentChannels || surfaceChannels.length === 0 || minimumContrast(accentChannels) >= minimum) {
+    return accent;
+  }
+  const black2 = [0, 0, 0];
+  const white2 = [255, 255, 255];
+  const target = minimumContrast(black2) >= minimumContrast(white2) ? black2 : white2;
+  let readable2 = target;
+  let lowerAmount = 0;
+  let upperAmount = 1;
+  for (let index3 = 0; index3 < 12; index3 += 1) {
+    const amount = (lowerAmount + upperAmount) / 2;
+    const candidate = [
+      Math.round(accentChannels[0] + (target[0] - accentChannels[0]) * amount),
+      Math.round(accentChannels[1] + (target[1] - accentChannels[1]) * amount),
+      Math.round(accentChannels[2] + (target[2] - accentChannels[2]) * amount)
+    ];
+    if (minimumContrast(candidate) >= minimum) {
+      readable2 = candidate;
+      upperAmount = amount;
+    } else {
+      lowerAmount = amount;
+    }
+  }
+  return `#${readable2.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+function themeColorWithAlpha(color2, alpha) {
+  const channels = rgbChannels(color2);
+  if (channels) {
+    return `rgba(${channels[0]}, ${channels[1]}, ${channels[2]}, ${alpha})`;
+  }
+  const rgb = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/.exec(color2);
+  return rgb ? `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})` : color2;
+}
+function createMobileThemeVariables(colors2, appearance, groupedCardColor = colors2.surface, prominentAction = [colors2.text, colors2.canvas]) {
+  const c = nativeColors(colors2);
+  const groupedCard = themeColorToNativeColor(groupedCardColor);
+  const textSurfaces = [
+    c.canvas,
+    c.surface,
+    c.surfaceRaised,
+    c.chrome,
+    c.sidebar,
+    c.secondary,
+    groupedCard
+  ];
+  return {
+    "--color-screen": c.canvas,
+    "--color-sheet": withAlpha(c.chrome, 0.98),
+    "--color-sheet-solid": c.chrome,
+    "--color-card": c.surface,
+    "--color-grouped-card": groupedCard,
+    "--color-card-alt": c.surfaceRaised,
+    "--color-card-translucent": withAlpha(c.surface, 0.8),
+    "--color-thread-canvas": c.canvas,
+    "--color-thread-selected": c.sidebarRowActive,
+    "--color-thread-selected-foreground": c.sidebarForeground,
+    "--color-thread-selected-foreground-muted": themeColorWithContrast(
+      c.sidebarMutedForeground,
+      c.sidebarRowActive
+    ),
+    "--color-thread-hover": c.sidebarRowHover,
+    "--color-row-hover": c.toolbarControlHover,
+    "--color-composer-panel": themeColorWithAlpha(c.canvas, appearance === "dark" ? 0.92 : 0.88),
+    "--color-composer-surface": themeColorWithAlpha(
+      groupedCard,
+      appearance === "dark" ? 0.9 : 0.94
+    ),
+    "--color-composer-border": themeColorWithAlpha(
+      c.border,
+      groupedCard === c.surface ? appearance === "dark" ? 0.46 : 0.54 : 0.8
+    ),
+    "--color-foreground": c.text,
+    "--color-foreground-secondary": themeColorWithContrast(c.textMuted, textSurfaces),
+    "--color-foreground-muted": themeColorWithContrast(c.mutedForeground, textSurfaces),
+    "--color-foreground-tertiary": c.secondaryLabel,
+    "--color-border": c.border,
+    "--color-focus": c.focus,
+    "--color-border-subtle": withAlpha(c.border, 0.7),
+    "--color-separator": withAlpha(c.border, 0.55),
+    "--color-subtle": c.muted,
+    "--color-subtle-strong": c.secondary,
+    "--color-inline-skill-background": c.accentSurface,
+    "--color-inline-skill-border": withAlpha(c.accent, 0.42),
+    "--color-inline-skill-foreground": c.accentSurfaceForeground,
+    "--color-primary": c.messageAction,
+    "--color-prominent-action": themeColorToNativeColor(prominentAction[0]),
+    "--color-prominent-action-foreground": themeColorToNativeColor(prominentAction[1]),
+    "--color-primary-foreground": c.messageActionForeground,
+    "--color-primary-text": themeColorWithContrast(c.messageAction, textSurfaces),
+    "--color-primary-shadow": "#000000",
+    "--color-secondary": c.secondary,
+    "--color-secondary-foreground": c.secondaryForeground,
+    "--color-secondary-border": c.border,
+    "--color-switch-active-track": c.messageAction,
+    "--color-switch-active-thumb": c.messageActionForeground,
+    "--color-switch-inactive-track": c.secondary,
+    "--color-switch-inactive-thumb": c.mutedForeground,
+    "--color-warning": c.warningSurface,
+    "--color-warning-border": withAlpha(c.warning, 0.32),
+    "--color-warning-foreground": c.warningForeground,
+    "--color-danger": c.errorSurface,
+    "--color-danger-border": withAlpha(c.error, 0.32),
+    "--color-danger-foreground": c.errorForeground,
+    "--color-update": c.updateSurface,
+    "--color-update-foreground": c.updateForeground,
+    "--color-input": c.surface,
+    "--color-input-border": c.input,
+    "--color-sidebar-search": c.sidebarControlSurface,
+    "--color-placeholder": themeColorWithContrast(c.placeholder, textSurfaces),
+    "--color-icon": c.text,
+    "--color-icon-muted": c.iconMuted,
+    "--color-icon-subtle": c.secondaryLabel,
+    "--color-header": withAlpha(c.toolbar, 0.97),
+    "--color-header-foreground": c.toolbarForeground,
+    "--color-header-border": c.toolbarBorder,
+    "--color-glass-surface": withAlpha(c.surfaceOverlay, 0.74),
+    "--color-glass-fallback": themeColorWithAlpha(groupedCard, appearance === "dark" ? 0.9 : 0.94),
+    "--color-glass-tint": withAlpha(c.surfaceOverlay, 0.22),
+    "--color-status-bar": c.canvas,
+    "--color-md-body": c.text,
+    "--color-md-strong": c.text,
+    "--color-md-link": themeColorWithContrast(c.messageAction, c.canvas),
+    "--color-md-blockquote-border": c.border,
+    "--color-md-blockquote-bg": c.muted,
+    "--color-md-code-bg": c.codeBackground,
+    "--color-md-code-text": c.codeForeground,
+    "--color-md-user-code-bg": withAlpha(c.messageForeground, 0.18),
+    "--color-md-user-code-text": c.messageForeground,
+    "--color-md-user-fence-bg": withAlpha("#000000", appearance === "dark" ? 0.28 : 0.16),
+    "--color-md-user-fence-text": c.messageForeground,
+    "--color-md-hr": c.border,
+    "--color-user-bubble": c.messageSurface,
+    "--color-user-bubble-foreground": c.messageForeground,
+    "--color-user-bubble-foreground-muted": withAlpha(c.messageForeground, 0.78),
+    "--color-user-bubble-skill-foreground": themeColorWithContrast(
+      c.messageAction,
+      c.messageSurface
+    ),
+    "--color-backdrop": withAlpha("#000000", appearance === "dark" ? 0.48 : 0.22),
+    "--color-drawer": c.sidebar,
+    "--color-drawer-foreground": c.sidebarForeground,
+    "--color-drawer-foreground-muted": themeColorWithContrast(c.sidebarMutedForeground, [
+      c.sidebar,
+      c.sidebarRowHover
+    ]),
+    "--color-drawer-border": c.sidebarBorder,
+    "--color-drawer-shadow": withAlpha("#000000", appearance === "dark" ? 0.32 : 0.12),
+    "--color-dot-separator": withAlpha(c.textMuted, 0.35),
+    "--color-wordmark": c.text,
+    "--color-chevron": withAlpha(c.textMuted, 0.42)
+  };
+}
+function getMobileThemeColors(themeId, appearance) {
+  if (themeId === DEFAULT_MOBILE_THEME_ID) {
+    return appearance === "dark" ? T3_CODE_DARK_THEME_COLORS : T3_CODE_LIGHT_THEME_COLORS;
+  }
+  const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? T3_CHAT_THEME;
+  return getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
+}
+function getMobileThemeVariables(themeId, appearance, overrides = null) {
+  const colors2 = getMobileThemeColors(themeId, appearance);
+  const groupedCard = themeId === DEFAULT_MOBILE_THEME_ID ? appearance === "light" ? colors2.toolbarControlHover : colors2.sidebarRowActive : themeId === "t3-chat" ? appearance === "light" ? colors2.toolbarControl : colors2.surface : colors2.muted;
+  const mobileColors = themeId === DEFAULT_MOBILE_THEME_ID ? {
+    ...colors2,
+    messageSurface: flattenThemeColor(
+      themeColorWithAlpha(
+        appearance === "dark" ? colors2.sidebarRowActive : colors2.border,
+        0.3
+      ),
+      colors2.messageSurface
+    )
+  } : colors2;
+  const baseVariables = createMobileThemeVariables(
+    mobileColors,
+    appearance,
+    groupedCard,
+    themeId === "t3-chat" && appearance === "dark" ? [colors2.messageActionForeground, colors2.messageAction] : themeId !== DEFAULT_MOBILE_THEME_ID && themeId !== "t3-chat" ? [colors2.messageAction, colors2.messageActionForeground] : void 0
+  );
+  return overrides ? { ...baseVariables, ...overrides } : baseVariables;
+}
+
+// runtime/src/ohosThemes.ts
+var FIXED_STATUS = {
+  light: {
+    composerSendDisabled: "#e5e5e7",
+    done: "#007a55",
+    working: "#0084d1",
+    online: "#009966",
+    merged: "#7f22fe",
+    input: "#4f39f6",
+    request: "#c800de",
+    draft: "#bb4d00",
+    closed: "#ec003f"
+  },
+  dark: {
+    composerSendDisabled: "#2c2c2e",
+    done: "#5ee9b5",
+    working: "#00bcff",
+    online: "#00d492",
+    merged: "#a684ff",
+    input: "#a3b3ff",
+    request: "#f4a8ff",
+    draft: "#ffd230",
+    closed: "#ff637e"
+  }
+};
+var PROJECT_MONOGRAM_HEX = [
+  "#6b7280",
+  "#ef4444",
+  "#f97316",
+  "#f59e0b",
+  "#eab308",
+  "#84cc16",
+  "#22c55e",
+  "#10b981",
+  "#14b8a6",
+  "#06b6d4",
+  "#0ea5e9",
+  "#3b82f6",
+  "#6366f1",
+  "#8b5cf6",
+  "#a855f7",
+  "#d946ef",
+  "#ec4899",
+  "#f43f5e"
+];
+function makeOption2(id2, label) {
+  const light = nativeColors(getMobileThemeColors(id2, "light"));
+  const dark = nativeColors(getMobileThemeColors(id2, "dark"));
+  return {
+    id: id2,
+    label,
+    previewLightBg: light.canvas,
+    previewLightAccent: light.accent,
+    previewDarkBg: dark.canvas,
+    previewDarkAccent: dark.accent
+  };
+}
+var OHOS_THEME_OPTIONS = [
+  makeOption2(DEFAULT_MOBILE_THEME_ID, "T3 Code"),
+  ...BUILT_IN_THEMES.map((t2) => makeOption2(t2.id, t2.label))
+];
+var paletteCache = /* @__PURE__ */ new Map();
+function resolveOhosTheme(themeId, appearance) {
+  const validId = OHOS_THEME_OPTIONS.some((o) => o.id === themeId) ? themeId : DEFAULT_MOBILE_THEME_ID;
+  const cacheKey = `${validId}:${appearance}`;
+  const cached3 = paletteCache.get(cacheKey);
+  if (cached3 !== void 0) return cached3;
+  const baseColors = nativeColors(getMobileThemeColors(validId, appearance));
+  const v = getMobileThemeVariables(validId, appearance);
+  const screen = flattenThemeColor(v["--color-screen"], appearance === "dark" ? "#0a0a0a" : "#ffffff");
+  const usesDefault = validId === DEFAULT_MOBILE_THEME_ID;
+  const frame = flattenThemeColor(
+    themeColorWithAlpha(v[usesDefault ? "--color-row-hover" : "--color-drawer"], 1),
+    screen
+  );
+  const groupedCard = appearance === "dark" ? themeColorWithContrast(
+    flattenThemeColor(v["--color-grouped-card"], screen),
+    [screen, frame],
+    1.18
+  ) : flattenThemeColor(v["--color-grouped-card"], screen);
+  const drawer = appearance === "light" && usesDefault ? frame : flattenThemeColor(v["--color-drawer"], screen);
+  const selected = themeColorWithContrast(
+    flattenThemeColor(v["--color-thread-selected"], drawer),
+    drawer,
+    1.2
+  );
+  const fixed = FIXED_STATUS[appearance];
+  const resolved = {
+    themeId: validId,
+    appearance,
+    colors: baseColors,
+    screen,
+    header: frame,
+    headerForeground: flattenThemeColor(v["--color-drawer-foreground"], frame),
+    drawer,
+    drawerForeground: flattenThemeColor(v["--color-drawer-foreground"], drawer),
+    drawerForegroundMuted: flattenThemeColor(v["--color-drawer-foreground-muted"], drawer),
+    drawerBorder: flattenThemeColor(v["--color-drawer-border"], drawer),
+    groupedCard,
+    card: flattenThemeColor(v["--color-card"], screen),
+    cardAlt: flattenThemeColor(v["--color-card-alt"], screen),
+    composerSurface: groupedCard,
+    composerBorder: flattenThemeColor(v["--color-composer-border"], screen),
+    composerSendDisabled: fixed.composerSendDisabled,
+    threadSelected: selected,
+    threadSelectedForeground: themeColorWithContrast(
+      flattenThemeColor(v["--color-thread-selected-foreground"], selected),
+      selected
+    ),
+    threadSelectedForegroundMuted: themeColorWithContrast(
+      flattenThemeColor(v["--color-thread-selected-foreground-muted"], selected),
+      selected
+    ),
+    foreground: flattenThemeColor(v["--color-foreground"], screen),
+    secondary: flattenThemeColor(v["--color-foreground-secondary"], screen),
+    tertiary: flattenThemeColor(v["--color-foreground-tertiary"], screen),
+    muted: flattenThemeColor(v["--color-foreground-muted"], screen),
+    border: flattenThemeColor(v["--color-border"], screen),
+    borderSubtle: flattenThemeColor(v["--color-border-subtle"], screen),
+    secondaryFill: flattenThemeColor(v["--color-secondary"], screen),
+    secondaryFillForeground: flattenThemeColor(v["--color-secondary-foreground"], screen),
+    subtle: flattenThemeColor(v["--color-subtle"], screen),
+    primary: flattenThemeColor(v["--color-primary"], screen),
+    primaryForeground: flattenThemeColor(v["--color-primary-foreground"], screen),
+    userBubble: flattenThemeColor(v["--color-user-bubble"], screen),
+    userBubbleForeground: flattenThemeColor(v["--color-user-bubble-foreground"], screen),
+    codeBackground: flattenThemeColor(v["--color-md-code-bg"], screen),
+    codeForeground: baseColors.codeForeground,
+    inputBackground: flattenThemeColor(v["--color-input"], screen),
+    inputBorder: flattenThemeColor(v["--color-input-border"], screen),
+    placeholder: flattenThemeColor(v["--color-placeholder"], screen),
+    warningBackground: flattenThemeColor(v["--color-warning"], screen),
+    warningBorder: flattenThemeColor(v["--color-warning-border"], screen),
+    warningForeground: flattenThemeColor(v["--color-warning-foreground"], screen),
+    danger: flattenThemeColor(v["--color-danger-foreground"], screen),
+    dangerBackground: flattenThemeColor(v["--color-danger"], screen),
+    dangerBorder: flattenThemeColor(v["--color-danger-border"], screen),
+    done: fixed.done,
+    working: fixed.working,
+    online: fixed.online,
+    merged: fixed.merged,
+    input: fixed.input,
+    request: fixed.request,
+    draft: fixed.draft,
+    closed: fixed.closed
+  };
+  paletteCache.set(cacheKey, resolved);
+  return resolved;
+}
+function projectMonogram(title) {
+  const clean4 = title.trim();
+  const seed = (clean4.length > 0 ? clean4 : "project").toLowerCase();
+  let hash2 = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash2 = (hash2 * 31 + seed.charCodeAt(i)) % PROJECT_MONOGRAM_HEX.length;
+  }
+  const fg = PROJECT_MONOGRAM_HEX[Math.abs(hash2) % PROJECT_MONOGRAM_HEX.length] ?? "#3b82f6";
+  const firstChar = clean4.length > 0 ? clean4[0].toUpperCase() : "P";
+  return {
+    initial: firstChar,
+    foreground: fg,
+    background: `${fg}26`
+  };
+}
 export {
   BUILT_IN_THEME_IDS,
   MOBILE_DEFAULT_THEME_ID,
+  OHOS_THEME_OPTIONS,
   T3Runtime,
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,
   getThemeColorsForAppearance,
   hasNativeHost,
   installGlobals,
+  projectMonogram,
+  resolveOhosTheme,
   setNativeHost
 };
 //# sourceMappingURL=t3runtime.js.map

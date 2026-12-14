@@ -1,21 +1,21 @@
 /**
- * Environment management: list paired environments with live connection phase, error detail,
- * select / retry / remove actions.
+ * Environment management: list paired & T3 Connect environments in official grouped cards with
+ * Cloud/Local badges, live status dots, and select / retry / remove actions.
  */
 
 import { themeStore, type EnvironmentSummary } from "t3runtime";
 
 function statusColor(phase: string): string {
   if (phase === "connected") {
-    return "#22c55e";
+    return themeStore.p.online;
   }
   if (phase === "connecting" || phase === "backoff") {
-    return "#f59e0b";
+    return themeStore.p.working;
   }
   if (phase === "blocked") {
-    return "#ef4444";
+    return themeStore.p.danger;
   }
-  return "#888888";
+  return themeStore.p.tertiary;
 }
 
 @ComponentV2
@@ -28,40 +28,67 @@ export struct EnvironmentList {
 
   build() {
     Column({ space: 8 }) {
-      Text(`Paired Environments (${this.environments.length})`)
-        .fontSize(16)
+      Text(`CONNECTED ENVIRONMENTS (${this.environments.length})`)
+        .fontSize(11)
         .fontWeight(FontWeight.Bold)
-        .fontColor(themeStore.text)
+        .fontColor(themeStore.p.muted)
         .width("100%")
-        .padding({ left: 16, top: 8, bottom: 4 })
+        .padding({ left: 20, top: 4 })
 
       if (this.environments.length === 0) {
-        Text("No environments paired yet.")
-          .fontSize(13)
-          .fontColor(themeStore.textMuted)
-          .padding({ left: 16, right: 16, bottom: 12 })
-          .width("100%")
+        Column() {
+          Text("No environments connected yet. Sign in to T3 Connect above or pair locally.")
+            .fontSize(13)
+            .lineHeight(19)
+            .fontColor(themeStore.p.muted)
+            .width("100%")
+        }
+        .width("100%")
+        .padding(16)
+        .margin({ left: 16, right: 16 })
+        .borderRadius(20)
+        .backgroundColor(themeStore.p.groupedCard)
       } else {
         Column({ space: 8 }) {
           ForEach(this.environments, (env: EnvironmentSummary) => {
-            Row({ space: 8 }) {
-              Text("●")
-                .fontSize(11)
-                .fontColor(statusColor(env.phase))
-              Column({ space: 2 }) {
-                Text(env.label.length > 0 ? env.label : env.environmentId)
-                  .fontSize(14)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(env.environmentId === this.selectedId ? themeStore.accent : themeStore.text)
-                Text(`${env.phase} · ${env.environmentId}`)
+            Row({ space: 10 }) {
+              Column()
+                .width(9)
+                .height(9)
+                .borderRadius(5)
+                .backgroundColor(statusColor(env.phase))
+
+              Column({ space: 3 }) {
+                Row({ space: 6 }) {
+                  Text(env.label.length > 0 ? env.label : env.environmentId)
+                    .fontSize(15)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(
+                      env.environmentId === this.selectedId ? themeStore.p.primary : themeStore.p.foreground,
+                    )
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1)
+
+                  Text(env.isCloud ? "Cloud" : "Local")
+                    .fontSize(10)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(env.isCloud ? themeStore.p.working : themeStore.p.muted)
+                    .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                    .borderRadius(6)
+                    .backgroundColor(themeStore.p.cardAlt)
+                }
+                .width("100%")
+
+                Text(`${env.phase} · ${env.environmentId.slice(0, 14)}…`)
                   .fontSize(11)
-                  .fontColor(themeStore.textMuted)
+                  .fontColor(themeStore.p.muted)
                   .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+
                 if (env.errorDetail.length > 0) {
                   Text(env.errorDetail)
                     .fontSize(11)
-                    .fontColor(themeStore.error)
+                    .fontColor(themeStore.p.danger)
                     .maxLines(2)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
@@ -69,34 +96,44 @@ export struct EnvironmentList {
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
 
-              Button("Retry")
-                .fontSize(12)
-                .height(30)
-                .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
-                .fontColor(themeStore.text)
+              Button("↻")
+                .fontSize(14)
+                .width(32)
+                .height(32)
+                .padding(0)
+                .borderRadius(10)
+                .backgroundColor(themeStore.p.cardAlt)
+                .fontColor(themeStore.p.foreground)
                 .onClick(() => {
                   this.onRetry(env.environmentId);
                 })
-              Button("Remove")
+              Button("✕")
                 .fontSize(12)
-                .height(30)
-                .backgroundColor(themeStore.colors.errorSurface ?? themeStore.surface)
-                .fontColor(themeStore.error)
+                .width(32)
+                .height(32)
+                .padding(0)
+                .borderRadius(10)
+                .backgroundColor(themeStore.p.dangerBackground)
+                .fontColor(themeStore.p.danger)
                 .onClick(() => {
                   this.onRemove(env.environmentId);
                 })
             }
             .width("100%")
-            .padding(12)
-            .backgroundColor(themeStore.surface)
-            .borderRadius(8)
+            .padding(14)
+            .backgroundColor(themeStore.p.groupedCard)
+            .borderRadius(18)
+            .border({
+              width: 1,
+              color: env.environmentId === this.selectedId ? themeStore.p.primary : themeStore.p.borderSubtle,
+            })
             .onClick(() => {
               this.onSelect(env.environmentId);
             })
-          }, (env: EnvironmentSummary) => `${env.environmentId}-${env.phase}-${env.errorDetail}`)
+          }, (env: EnvironmentSummary) => `${env.environmentId}-${env.phase}-${env.errorDetail}-${env.isCloud ? 1 : 0}`)
         }
         .width("100%")
-        .padding({ left: 12, right: 12, bottom: 16 })
+        .padding({ left: 16, right: 16, bottom: 8 })
       }
     }
     .width("100%")

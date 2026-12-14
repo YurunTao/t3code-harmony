@@ -1,21 +1,19 @@
 /**
- * Strict ArkTS-safe type declarations for `t3runtime.js` (Facade v3).
- * Keep in sync with `runtime/src/entry.ts` + `runtime/src/runtime.ts` + `runtime/src/projectors.ts`.
+ * Type declarations for the bundled HarmonyOS T3 Code client runtime (`t3runtime.js`).
+ * Kept in lockstep with `runtime/src/entry.ts`, `runtime/src/runtime.ts`, `runtime/src/projectors.ts`,
+ * `runtime/src/ohosClerk.ts`, and `runtime/src/ohosThemes.ts`.
  */
-
-// ---- Native host contract ----
 
 export type NativeLogLevel = "debug" | "info" | "warn" | "error";
 export type NativeNetworkStatus = "online" | "offline" | "unknown";
 export type NativeNetworkKind = "wifi" | "cellular" | "ethernet" | "other";
+export type NativeAppState = "active" | "background";
+export type NativeHeader = readonly [string, string];
 
 export interface NativeNetworkPath {
   readonly status: NativeNetworkStatus;
   readonly kind: NativeNetworkKind;
 }
-
-export type NativeAppState = "active" | "background";
-export type NativeHeader = readonly [name: string, value: string];
 
 export interface NativeHttpRequest {
   readonly url: string;
@@ -23,7 +21,6 @@ export interface NativeHttpRequest {
   readonly headers: readonly NativeHeader[];
   readonly body?: string;
   readonly bodyBase64?: string;
-  readonly signal?: Object;
 }
 
 export interface NativeHttpResponse {
@@ -80,9 +77,49 @@ export interface NativeHost {
   digest(algorithm: string, data: Uint8Array): Uint8Array;
   readonly url: NativeUrlProviders;
   deviceInfo(): NativeDeviceInfo;
+  openExternalUrl?(url: string): Promise<void>;
+  copyToClipboard?(text: string): Promise<void>;
 }
 
-// ---- Runtime facade view-models ----
+// ---- T3 Connect / Cloud Account ----
+
+export interface CloudAccountView {
+  readonly userId: string;
+  readonly email: string;
+  readonly name: string;
+  readonly imageUrl: string;
+}
+
+export interface EmailSignInChallengeView {
+  readonly signInId: string;
+  readonly strategy: "email_code" | "password" | "complete";
+  readonly completed: boolean;
+}
+
+export interface OAuthStartResult {
+  readonly authUrl: string;
+  readonly redirectUrl: string;
+}
+
+export interface CloudEnvironmentView {
+  readonly environmentId: string;
+  readonly label: string;
+  readonly availability: "checking" | "online" | "offline" | "error";
+  readonly connected: boolean;
+  readonly providerKind: string;
+  readonly linkedAt: string;
+  readonly error: string;
+}
+
+export interface CloudHostRequestView {
+  readonly requestId: string;
+  readonly label: string;
+  readonly hostKeyThumbprint: string;
+  readonly status: string;
+  readonly createdAt: string;
+}
+
+// ---- Facade view-models ----
 
 export interface EnvironmentSummary {
   readonly environmentId: string;
@@ -90,6 +127,7 @@ export interface EnvironmentSummary {
   readonly enabled: boolean;
   readonly phase: string;
   readonly errorDetail: string;
+  readonly isCloud: boolean;
 }
 
 export interface PairingInput {
@@ -111,18 +149,71 @@ export interface ThreadSnapshot {
   readonly snapshotJson: string;
 }
 
-export type ThreadItemKind = "user" | "assistant" | "tool" | "plan" | "system" | "unknown";
+export type ThreadItemKind =
+  | "user"
+  | "assistant"
+  | "thinking"
+  | "tool_group"
+  | "tool"
+  | "plan"
+  | "divider"
+  | "system"
+  | "unknown";
+
+export type ToolCategoryIcon =
+  | "command"
+  | "read"
+  | "edit"
+  | "search"
+  | "browser"
+  | "agent"
+  | "tool";
+
+export interface ToolCallDetailView {
+  readonly id: string;
+  readonly icon: ToolCategoryIcon;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly status: "running" | "success" | "failure" | "neutral";
+  readonly command: string;
+  readonly output: string;
+  readonly filePath: string;
+}
 
 export interface ThreadTimelineItem {
   readonly id: string;
   readonly kind: ThreadItemKind;
   readonly title: string;
+  readonly subtitle: string;
   readonly text: string;
   readonly createdAt: string;
+  readonly displayTime: string;
   readonly streaming: boolean;
   readonly awaitingInput: boolean;
   readonly requestId: string;
   readonly toolStatus: string;
+  readonly icon: ToolCategoryIcon;
+  readonly planId: string;
+  readonly toolCalls: ToolCallDetailView[];
+  readonly attachments: string[];
+}
+
+export interface PendingApprovalOptionView {
+  readonly decision: string;
+  readonly label: string;
+}
+
+export interface PendingQuestionOptionView {
+  readonly label: string;
+  readonly description: string;
+}
+
+export interface PendingUserQuestionView {
+  readonly id: string;
+  readonly header: string;
+  readonly question: string;
+  readonly multiSelect: boolean;
+  readonly options: PendingQuestionOptionView[];
 }
 
 export interface PendingRuntimeRequestView {
@@ -130,6 +221,9 @@ export interface PendingRuntimeRequestView {
   readonly kind: string;
   readonly title: string;
   readonly detail: string;
+  readonly reason: string;
+  readonly options: PendingApprovalOptionView[];
+  readonly questions: PendingUserQuestionView[];
 }
 
 export interface ThreadView {
@@ -140,33 +234,22 @@ export interface ThreadView {
   readonly worktreePath: string;
   readonly isRunning: boolean;
   readonly activeRunId: string;
+  readonly activeToolLabel: string;
+  readonly modelProvider: string;
+  readonly modelProviderInstanceId: string;
+  readonly modelId: string;
+  readonly modelDisplayName: string;
+  readonly effort: string;
+  readonly runtimeMode: string;
+  readonly interactionMode: string;
   readonly items: ThreadTimelineItem[];
   readonly pendingRequests: PendingRuntimeRequestView[];
-}
-
-export interface CreateThreadOptions {
-  readonly projectId: string;
-  readonly title?: string;
-  readonly providerInstanceId?: string;
-  readonly model?: string;
-  readonly branch?: string;
-  readonly worktreePath?: string;
-  readonly runtimeMode?: "full-access" | "approval-required";
-  readonly interactionMode?: "default" | "plan";
-}
-
-export interface SendMessageOptions {
-  readonly attachments?: readonly Object[];
-  readonly modelSelection?: Object;
-  readonly runtimeMode?: string;
-  readonly interactionMode?: string;
-  readonly dispatchMode?: string;
-  readonly context?: Object;
 }
 
 export interface ProviderModelView {
   readonly id: string;
   readonly name: string;
+  readonly effortOptions: string[];
 }
 
 export interface ProviderInfoView {
@@ -236,6 +319,11 @@ export interface FileDiffView {
   readonly lines: DiffLineView[];
 }
 
+export interface ThreadDiffBundleView {
+  readonly files: GitChangedFileView[];
+  readonly diffs: FileDiffView[];
+}
+
 export interface FileEntryView {
   readonly path: string;
   readonly name: string;
@@ -265,6 +353,8 @@ export interface PullRequestView {
   readonly baseBranch: string;
   readonly checksSummary: string;
   readonly updatedAt: string;
+  readonly url: string;
+  readonly repository: string;
 }
 
 export interface IssueView {
@@ -275,6 +365,7 @@ export interface IssueView {
   readonly author: string;
   readonly labels: string[];
   readonly updatedAt: string;
+  readonly url: string;
 }
 
 export interface WorkflowRunView {
@@ -286,20 +377,50 @@ export interface WorkflowRunView {
   readonly durationMs: number;
 }
 
-export interface ApprovalResponseInput {
+export interface CreateThreadOptions {
+  readonly projectId: string;
+  readonly title?: string;
+  readonly providerInstanceId?: string;
+  readonly model?: string;
+  readonly effort?: string;
+  readonly branch?: string;
+  readonly worktreePath?: string;
+  readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
+  readonly interactionMode?: "default" | "plan";
+}
+
+export interface ModelSelectionInput {
+  readonly provider: string;
+  readonly providerInstanceId?: string;
+  readonly model: string;
+  readonly effort?: string;
+}
+
+export interface SendMessageOptions {
+  readonly attachments?: readonly Object[];
+  readonly modelSelection?: Object;
+  readonly runtimeMode?: string;
+  readonly interactionMode?: string;
+  readonly dispatchMode?: string;
+  readonly context?: Object;
+}
+
+export interface ApprovalInput {
   readonly threadId: string;
   readonly requestId: string;
   readonly decision: string;
   readonly feedback?: string;
 }
 
-export interface UserInputResponseInput {
+export interface UserInputResponse {
   readonly threadId: string;
   readonly requestId: string;
-  readonly answers: Record<string, Object>;
+  readonly answers: Object;
+  readonly attachmentsByQuestionId?: Object;
 }
 
 export type EnvironmentsWatcher = (environments: readonly EnvironmentSummary[]) => void;
+export type CloudAccountWatcher = (account: CloudAccountView | null) => void;
 export type ShellWatcher = (snapshot: ShellSnapshot) => void;
 export type ThreadWatcher = (snapshot: ThreadSnapshot) => void;
 export type ThreadViewWatcher = (view: ThreadView) => void;
@@ -311,36 +432,76 @@ export type Disposer = () => void;
 export declare class T3Runtime {
   static create(host: NativeHost): T3Runtime;
 
-  // environments
+  // Native utilities
+  openExternalUrl(url: string): Promise<void>;
+  copyToClipboard(text: string): Promise<void>;
+
+  // T3 Connect (Clerk OAuth + Email + Managed Relay)
+  initCloudAccount(): Promise<CloudAccountView | null>;
+  getCloudAccount(): CloudAccountView | null;
+  watchCloudAccount(callback: CloudAccountWatcher): Disposer;
+  startCloudOAuth(
+    strategy: "oauth_google" | "oauth_github",
+    preferredRedirectUrl?: string,
+  ): Promise<OAuthStartResult>;
+  completeCloudOAuth(callbackUrl: string): Promise<CloudAccountView>;
+  startCloudEmailSignIn(email: string): Promise<EmailSignInChallengeView>;
+  completeCloudEmailSignIn(
+    signInId: string,
+    strategy: string,
+    secret: string,
+  ): Promise<CloudAccountView>;
+  signOutCloud(): Promise<void>;
+  refreshCloudEnvironments(): Promise<void>;
+  listCloudEnvironments(): Promise<CloudEnvironmentView[]>;
+  connectCloudEnvironment(environmentId: string, label: string): Promise<void>;
+  deregisterCloudEnvironment(environmentId: string): Promise<void>;
+  listCloudHostRequests(): Promise<CloudHostRequestView[]>;
+  decideCloudHostRequest(
+    requestId: string,
+    approve: boolean,
+    hostKeyThumbprint?: string,
+  ): Promise<void>;
+
+  // Environments
   registerPairing(input: PairingInput): Promise<string>;
   listEnvironments(): Promise<readonly EnvironmentSummary[]>;
   watchEnvironments(callback: EnvironmentsWatcher): Disposer;
   removeEnvironment(environmentId: string): Promise<void>;
   retryEnvironment(environmentId: string): Promise<void>;
 
-  // shell
+  // Shell
   getShell(environmentId: string): Promise<ShellSnapshot>;
   watchShell(environmentId: string, callback: ShellWatcher): Disposer;
 
-  // live streaming thread timeline
+  // Thread
   getThreadSnapshot(environmentId: string, threadId: string): Promise<ThreadSnapshot | null>;
   watchThread(environmentId: string, threadId: string, callback: ThreadViewWatcher): Disposer;
   watchThreadSnapshot(environmentId: string, threadId: string, callback: ThreadWatcher): Disposer;
 
-  // commands
+  // Commands
   sendMessage(environmentId: string, threadId: string, text: string, options?: SendMessageOptions): Promise<void>;
+  approvePlan(environmentId: string, threadId: string, planId: string, runtimeMode?: string): Promise<void>;
   stopThread(environmentId: string, threadId: string, runId?: string): Promise<void>;
   createThread(environmentId: string, options: CreateThreadOptions): Promise<string>;
-  respondToApproval(environmentId: string, input: ApprovalResponseInput): Promise<void>;
-  respondToUserInput(environmentId: string, input: UserInputResponseInput): Promise<void>;
+  setThreadModel(environmentId: string, threadId: string, selection: ModelSelectionInput): Promise<void>;
+  setThreadRuntimeMode(environmentId: string, threadId: string, runtimeMode: string): Promise<void>;
+  setThreadInteractionMode(environmentId: string, threadId: string, interactionMode: string): Promise<void>;
+  renameThread(environmentId: string, threadId: string, title: string): Promise<void>;
+  visitThread(environmentId: string, threadId: string): Promise<void>;
+  respondToApproval(environmentId: string, input: ApprovalInput): Promise<void>;
+  respondToUserInput(environmentId: string, input: UserInputResponse): Promise<void>;
   deleteThread(environmentId: string, threadId: string): Promise<void>;
   pinThread(environmentId: string, threadId: string, pinned: boolean): Promise<void>;
   archiveThread(environmentId: string, threadId: string): Promise<void>;
+  unarchiveThread(environmentId: string, threadId: string): Promise<void>;
   settleThread(environmentId: string, threadId: string): Promise<void>;
+  unsettleThread(environmentId: string, threadId: string): Promise<void>;
 
-  // Phase 2: Workspace (Git / Diff / Files)
+  // Workspace
   getGitStatus(environmentId: string, cwd: string): Promise<GitStatusView>;
   getBranchCommits(environmentId: string, cwd: string): Promise<CommitView[]>;
+  getThreadDiff(environmentId: string, threadId: string): Promise<ThreadDiffBundleView>;
   getFileDiff(
     environmentId: string,
     cwd: string,
@@ -352,7 +513,7 @@ export declare class T3Runtime {
   readFile(environmentId: string, cwd: string, relativePath: string): Promise<FileContentView>;
   gitPull(environmentId: string, cwd: string): Promise<void>;
 
-  // Phase 3: Terminal PTY & Previews
+  // Terminal & Previews
   attachTerminal(
     environmentId: string,
     threadId: string,
@@ -364,17 +525,11 @@ export declare class T3Runtime {
     onExit?: TerminalExitCallback,
   ): Disposer;
   writeTerminal(environmentId: string, threadId: string, terminalId: string, data: string): Promise<void>;
-  resizeTerminal(
-    environmentId: string,
-    threadId: string,
-    terminalId: string,
-    cols: number,
-    rows: number,
-  ): Promise<void>;
+  resizeTerminal(environmentId: string, threadId: string, terminalId: string, cols: number, rows: number): Promise<void>;
   closeTerminal(environmentId: string, threadId: string, terminalId: string): Promise<void>;
   listPreviews(environmentId: string, threadId: string): Promise<PreviewSessionView[]>;
 
-  // Phase 4: Forge (PRs / Issues / Workflows / Server Overview & Usage)
+  // Forge & Overview
   getServerOverview(environmentId: string): Promise<ServerOverviewView>;
   listPullRequests(environmentId: string, state?: "open" | "closed" | "all"): Promise<PullRequestView[]>;
   listIssues(environmentId: string, state?: "open" | "closed" | "all"): Promise<IssueView[]>;
@@ -387,26 +542,123 @@ export declare function setNativeHost(host: NativeHost): void;
 export declare function hasNativeHost(): boolean;
 export declare function installGlobals(): void;
 
-// ---- Design tokens ----
+// ---- Official Theme Engine ----
 
 export type ThemeAppearance = "light" | "dark";
-export type ThemeColorRole = string;
-export type ThemeColors = Readonly<Record<ThemeColorRole, string>>;
 
-export type ThemeDefinition = Readonly<{
-  id: string;
-  label: string;
-  appearance: ThemeAppearance;
-  colors: ThemeColors;
-  variants?: Readonly<Partial<Record<ThemeAppearance, ThemeColors>>>;
-  sidebarArtwork?: boolean;
-}>;
+export interface ThemeColors {
+  readonly canvas: string;
+  readonly chrome: string;
+  readonly surface: string;
+  readonly surfaceRaised: string;
+  readonly surfaceOverlay: string;
+  readonly text: string;
+  readonly textMuted: string;
+  readonly border: string;
+  readonly input: string;
+  readonly focus: string;
+  readonly accent: string;
+  readonly accentForeground: string;
+  readonly secondary: string;
+  readonly secondaryForeground: string;
+  readonly muted: string;
+  readonly mutedForeground: string;
+  readonly placeholder: string;
+  readonly error: string;
+  readonly errorForeground: string;
+  readonly errorSurface: string;
+  readonly warning: string;
+  readonly warningForeground: string;
+  readonly warningSurface: string;
+  readonly accentSurface: string;
+  readonly accentSurfaceForeground: string;
+  readonly messageSurface: string;
+  readonly messageForeground: string;
+  readonly codeBackground: string;
+  readonly codeForeground: string;
+  readonly sidebar: string;
+  readonly sidebarForeground: string;
+  readonly sidebarMutedForeground: string;
+  readonly sidebarRowSelected: string;
+  readonly sidebarBorder: string;
+  readonly terminalBackground: string;
+  readonly terminalForeground: string;
+}
+
+export interface ThemeOptionView {
+  readonly id: string;
+  readonly label: string;
+  readonly previewLightBg: string;
+  readonly previewLightAccent: string;
+  readonly previewDarkBg: string;
+  readonly previewDarkAccent: string;
+}
+
+export interface OhosThemePalette {
+  readonly themeId: string;
+  readonly appearance: ThemeAppearance;
+  readonly colors: ThemeColors;
+  readonly screen: string;
+  readonly header: string;
+  readonly headerForeground: string;
+  readonly drawer: string;
+  readonly drawerForeground: string;
+  readonly drawerForegroundMuted: string;
+  readonly drawerBorder: string;
+  readonly groupedCard: string;
+  readonly card: string;
+  readonly cardAlt: string;
+  readonly composerSurface: string;
+  readonly composerBorder: string;
+  readonly composerSendDisabled: string;
+  readonly threadSelected: string;
+  readonly threadSelectedForeground: string;
+  readonly threadSelectedForegroundMuted: string;
+  readonly foreground: string;
+  readonly secondary: string;
+  readonly tertiary: string;
+  readonly muted: string;
+  readonly border: string;
+  readonly borderSubtle: string;
+  readonly secondaryFill: string;
+  readonly secondaryFillForeground: string;
+  readonly subtle: string;
+  readonly primary: string;
+  readonly primaryForeground: string;
+  readonly userBubble: string;
+  readonly userBubbleForeground: string;
+  readonly codeBackground: string;
+  readonly codeForeground: string;
+  readonly inputBackground: string;
+  readonly inputBorder: string;
+  readonly placeholder: string;
+  readonly warningBackground: string;
+  readonly warningBorder: string;
+  readonly warningForeground: string;
+  readonly danger: string;
+  readonly dangerBackground: string;
+  readonly dangerBorder: string;
+  readonly done: string;
+  readonly working: string;
+  readonly online: string;
+  readonly merged: string;
+  readonly input: string;
+  readonly request: string;
+  readonly draft: string;
+  readonly closed: string;
+}
+
+export interface ProjectMonogramView {
+  readonly initial: string;
+  readonly background: string;
+  readonly foreground: string;
+}
+
+export declare const OHOS_THEME_OPTIONS: readonly ThemeOptionView[];
+export declare function resolveOhosTheme(themeId: string, appearance: ThemeAppearance): OhosThemePalette;
+export declare function projectMonogram(title: string): ProjectMonogramView;
 
 export declare const T3_CODE_LIGHT_THEME_COLORS: ThemeColors;
 export declare const T3_CODE_DARK_THEME_COLORS: ThemeColors;
 export declare const MOBILE_DEFAULT_THEME_ID: string;
 export declare const BUILT_IN_THEME_IDS: readonly string[];
-export declare function getThemeColorsForAppearance(
-  theme: ThemeDefinition,
-  appearance: ThemeAppearance,
-): ThemeColors | null;

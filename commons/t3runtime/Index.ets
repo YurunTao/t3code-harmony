@@ -7,10 +7,18 @@ export { HarmonyNativeHost } from "./src/main/ets/HarmonyNativeHost.ets";
 export { AppStateManager } from "./src/main/ets/AppStateManager.ets";
 
 // Reactive state stores + view-models.
-export { EnvironmentStore, ShellStore, ThreadStore } from "./src/main/ets/store/Stores.ets";
+export { CloudStore, EnvironmentStore, ShellStore, ThreadStore } from "./src/main/ets/store/Stores.ets";
 export { themeStore, ThemeStore } from "./src/main/ets/store/Theme.ets";
-export type { ColorSchemePreference, ThemeAppearance, ThemeColors } from "./src/main/ets/store/Theme.ets";
+export type {
+  ColorSchemePreference,
+  OhosThemePalette,
+  TextSizePreset,
+  ThemeAppearance,
+  ThemeColors,
+  ThemeOptionView,
+} from "./src/main/ets/store/Theme.ets";
 export {
+  formatRelativeTime,
   parseShell,
   parseThread,
 } from "./src/main/ets/store/Models.ets";
@@ -23,16 +31,21 @@ export type {
   ThreadStatus,
 } from "./src/main/ets/store/Models.ets";
 
-// Facade + native-host + Phase 1-4 view-model types.
-export { T3Runtime } from "./src/main/js/t3runtime.js";
+// Facade + native-host + Phase 1-4 & T3 Connect view-model types.
+export { OHOS_THEME_OPTIONS, projectMonogram, resolveOhosTheme, T3Runtime } from "./src/main/js/t3runtime.js";
 export type {
-  ApprovalResponseInput,
+  ApprovalInput,
+  CloudAccountView,
+  CloudAccountWatcher,
+  CloudEnvironmentView,
+  CloudHostRequestView,
   CommitView,
   CreateThreadOptions,
   DiffFileKind,
   DiffLineKind,
   DiffLineView,
   Disposer,
+  EmailSignInChallengeView,
   EnvironmentSummary,
   EnvironmentsWatcher,
   FileContentView,
@@ -41,12 +54,18 @@ export type {
   GitChangedFileView,
   GitStatusView,
   IssueView,
+  ModelSelectionInput,
   NativeDeviceInfo,
   NativeHost,
   NativeUrlProviders,
+  OAuthStartResult,
   PairingInput,
+  PendingApprovalOptionView,
+  PendingQuestionOptionView,
   PendingRuntimeRequestView,
+  PendingUserQuestionView,
   PreviewSessionView,
+  ProjectMonogramView,
   ProviderInfoView,
   ProviderModelView,
   PullRequestView,
@@ -56,15 +75,18 @@ export type {
   ShellWatcher,
   TerminalExitCallback,
   TerminalOutputCallback,
+  ThreadDiffBundleView,
   ThreadItemKind,
   ThreadSnapshot,
   ThreadTimelineItem,
   ThreadView,
   ThreadViewWatcher,
   ThreadWatcher,
+  ToolCallDetailView,
+  ToolCategoryIcon,
   UsageBucketView,
   UsageSummaryView,
-  UserInputResponseInput,
+  UserInputResponse,
   WorkflowRunView,
   WorkflowsWatcher,
 } from "./src/main/js/t3runtime.js";

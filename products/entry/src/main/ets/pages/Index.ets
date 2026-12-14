@@ -1,14 +1,15 @@
 /**
- * App root — full Phase 1–4 integration over `WorkspaceShell`, reactive `@ObservedV2` stores,
- * and live `T3Runtime` Facade v3 RPC streams.
- *
- *   - Compact (<600vp, phone):  SessionList root -> tap thread to push chat; topBar has Back + Tools.
- *   - Medium  (600–840vp, fold): SessionList + Content split; Tools toggles Inspector pane.
- *   - Expanded (>=840vp, tablet/2in1): SessionList + Content + Tabbed Inspector side-by-side.
+ * Official T3 Code HarmonyOS App Root:
+ *  - Brand-new state (no environments & signed out): pure-black `WelcomeScreen` hero
+ *  - Compact phone: sleek bottom tab bar (`Chats` / `PRs` / `Issues` / `Usage` / `Settings`),
+ *    immersive Thread screen with floating Composer, ModelPicker sheet, and slide-in Workspace Tools
+ *  - Medium (foldable) & Expanded (tablet/2in1): side-by-side `WorkspaceShell` + top mode tabs
+ *  - Full T3 Connect (Google / GitHub / Email OAuth + Cloud Machines + Host Requests) + Local Pairing
  */
 
 import { WorkspaceShell, breakpointStore } from "uikit";
 import {
+  CloudStore,
   EnvironmentStore,
   ShellStore,
   ThreadStore,
@@ -16,13 +17,26 @@ import {
   T3RuntimeClient,
   themeStore,
   type CreateThreadOptions,
+  type ModelSelectionInput,
   type PairingInput,
   type ProjectRow,
   type ProviderInfoView,
   type ThreadRow,
 } from "t3runtime";
-import { Composer, NewChatSheet, SessionList, ThreadTimeline } from "chats";
-import { EnvironmentList, PairingScreen, ThemeSettings } from "settings";
+import {
+  Composer,
+  ModelPickerSheet,
+  NewChatSheet,
+  SessionList,
+  ThreadTimeline,
+} from "chats";
+import {
+  EnvironmentList,
+  PairingScreen,
+  T3ConnectScreen,
+  ThemeSettings,
+  WelcomeScreen,
+} from "settings";
 import { ForgeStore, IssueList, PullRequestList, UsageDashboard, WorkflowView } from "forge";
 import {
   DiffReviewView,
@@ -34,29 +48,37 @@ import {
   type PreviewTarget,
 } from "workspace";
 
+type MainTab = "chats" | "prs" | "issues" | "usage" | "settings";
 type InspectorTab = "git" | "diff" | "files" | "terminal" | "preview";
-type ForgeTab = "prs" | "issues" | "workflows" | "usage";
-type OverlayPage = "none" | "settings" | "forge" | "newChat" | "pair";
+type UsageSubTab = "limits" | "workflows";
+type OverlayPage = "none" | "newChat" | "pair" | "connect" | "modelPicker";
 
 @Entry
 @ComponentV2
 struct Index {
+  private cloudStore: CloudStore = new CloudStore();
   private envStore: EnvironmentStore = new EnvironmentStore();
   private shellStore: ShellStore = new ShellStore();
   private threadStore: ThreadStore = new ThreadStore();
   private workspaceStore: WorkspaceStore = new WorkspaceStore();
   private forgeStore: ForgeStore = new ForgeStore();
 
+  @Local mainTab: MainTab = "chats";
+  @Local usageSubTab: UsageSubTab = "limits";
   @Local selectedThreadId: string = "";
   @Local activeOverlay: OverlayPage = "none";
+  @Local newChatProjectId: string = "";
   @Local inspectorTab: InspectorTab = "git";
-  @Local forgeTab: ForgeTab = "prs";
   @Local showInspectorOverlay: boolean = false;
+  @Local showThreadMenu: boolean = false;
+  @Local dismissedWelcome: boolean = false;
   @Local isBusy: boolean = false;
   @Local statusMessage: string = "";
 
   aboutToAppear(): void {
-    this.envStore.bind(this.runtime(), (environmentId: string) => {
+    const rt = this.runtime();
+    this.cloudStore.bind(rt);
+    this.envStore.bind(rt, (environmentId: string) => {
       if (environmentId.length > 0) {
         this.bindEnvironmentStores(environmentId);
       } else {
@@ -75,6 +97,7 @@ struct Index {
     this.workspaceStore.unbind();
     this.forgeStore.unbind();
     this.envStore.unbind();
+    this.cloudStore.unbind();
   }
 
   private runtime(): T3Runtime {
@@ -96,24 +119,25 @@ struct Index {
     this.threadStore.unbind();
     this.selectedThreadId = "";
     this.showInspectorOverlay = false;
+    this.showThreadMenu = false;
     this.bindEnvironmentStores(environmentId);
   }
 
   private selectThread(row: ThreadRow): void {
     const envId = this.envStore.selectedId;
     this.selectedThreadId = row.id;
+    this.mainTab = "chats";
     this.showInspectorOverlay = false;
+    this.showThreadMenu = false;
     this.threadStore.bind(this.runtime(), envId, row.id);
-    const cwd = this.shellStore.workspaceRootFor(row.projectId);
+    const cwd = row.worktreePath.length > 0 ? row.worktreePath : this.shellStore.workspaceRootFor(row.projectId);
     this.workspaceStore.bind(this.runtime(), envId, row.id, cwd);
   }
 
-  private send(text: string): void {
-    this.threadStore.send(text);
-  }
-
-  private stop(): void {
-    this.threadStore.stop();
+  private openNewChat(projectId?: string): void {
+    this.shellStore.refreshOverview();
+    this.newChatProjectId = projectId ?? "";
+    this.activeOverlay = "newChat";
   }
 
   private pair(input: PairingInput): void {
@@ -122,8 +146,10 @@ struct Index {
     T3RuntimeClient.shared()
       .registerPairing(input)
       .then((environmentId: string) => {
-        this.statusMessage = `Paired: ${environmentId}`;
+        this.statusMessage = "";
         this.activeOverlay = "none";
+        this.dismissedWelcome = true;
+        this.mainTab = "chats";
         this.selectEnvironment(environmentId);
       })
       .catch((error: Error) => {
@@ -137,10 +163,11 @@ struct Index {
   private createThread(options: CreateThreadOptions): void {
     const envId = this.envStore.selectedId;
     if (envId.length === 0) {
-      this.statusMessage = "Pair an environment first";
+      this.statusMessage = "Connect an environment first";
       return;
     }
     this.activeOverlay = "none";
+    this.mainTab = "chats";
     this.runtime()
       .createThread(envId, options)
       .then((threadId: string) => {
@@ -154,14 +181,6 @@ struct Index {
       });
   }
 
-  private removeEnvironment(environmentId: string): void {
-    this.envStore.remove(environmentId);
-  }
-
-  private retryEnvironment(environmentId: string): void {
-    this.runtime().retryEnvironment(environmentId).catch(() => undefined);
-  }
-
   private projects(): ProjectRow[] {
     return this.shellStore.projects;
   }
@@ -170,16 +189,38 @@ struct Index {
     return this.shellStore.overview !== null ? this.shellStore.overview.providers : [];
   }
 
+  private activeThreadRow(): ThreadRow | null {
+    for (let i = 0; i < this.shellStore.threads.length; i++) {
+      if (this.shellStore.threads[i].id === this.selectedThreadId) {
+        return this.shellStore.threads[i];
+      }
+    }
+    return null;
+  }
+
   private currentThreadTitle(): string {
     if (this.threadStore.view !== null && this.threadStore.view.title.length > 0) {
       return this.threadStore.view.title;
     }
-    for (let i = 0; i < this.shellStore.threads.length; i++) {
-      if (this.shellStore.threads[i].id === this.selectedThreadId) {
-        return this.shellStore.threads[i].title;
-      }
+    const row = this.activeThreadRow();
+    return row !== null ? row.title : "T3 Code";
+  }
+
+  private currentThreadSubtitle(): string {
+    const view = this.threadStore.view;
+    const projectTitle =
+      view !== null && view.projectId.length > 0 ? this.shellStore.projectTitleFor(view.projectId) : "";
+    const branch = view !== null ? view.branch : "";
+    if (projectTitle.length > 0 && branch.length > 0) {
+      return `${projectTitle} · ⎇ ${branch}`;
     }
-    return "T3 Code";
+    if (projectTitle.length > 0) {
+      return projectTitle;
+    }
+    if (branch.length > 0) {
+      return `⎇ ${branch}`;
+    }
+    return "";
   }
 
   private activeCwd(): string {
@@ -202,118 +243,256 @@ struct Index {
     this.workspaceStore.bind(this.runtime(), envId, this.selectedThreadId, this.activeCwd());
   }
 
-  private showContentOnPhone(): boolean {
-    return this.envStore.environments.length === 0 || this.selectedThreadId.length > 0;
+  private shouldShowWelcome(): boolean {
+    return (
+      !this.dismissedWelcome &&
+      this.activeOverlay === "none" &&
+      this.envStore.environments.length === 0 &&
+      this.cloudStore.account === null
+    );
+  }
+
+  private inCompactThreadDetail(): boolean {
+    return (
+      breakpointStore.isCompact &&
+      this.mainTab === "chats" &&
+      (this.selectedThreadId.length > 0 || this.showInspectorOverlay)
+    );
   }
 
   @Builder
-  topBar() {
-    Row({ space: 6 }) {
-      if (breakpointStore.isCompact && (this.selectedThreadId.length > 0 || this.showInspectorOverlay)) {
-        Button("←")
-          .fontSize(14)
-          .height(30)
-          .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
-          .fontColor(themeStore.text)
-          .onClick(() => {
-            if (this.showInspectorOverlay) {
-              this.showInspectorOverlay = false;
-            } else {
-              this.selectedThreadId = "";
-              this.threadStore.unbind();
-            }
-          })
-      }
-
-      Text(this.selectedThreadId.length > 0 ? this.currentThreadTitle() : "T3 Code")
-        .fontSize(16)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(themeStore.text)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-
-      if (!breakpointStore.isExpanded && this.envStore.environments.length > 0) {
-        Button(this.showInspectorOverlay ? "Chat" : "Tools")
-          .fontSize(12)
-          .height(30)
-          .backgroundColor(
-            this.showInspectorOverlay ? themeStore.accent : (themeStore.colors.secondary ?? themeStore.surface),
-          )
-          .fontColor(this.showInspectorOverlay ? "#ffffff" : themeStore.text)
-          .onClick(() => {
-            this.showInspectorOverlay = !this.showInspectorOverlay;
-            if (this.showInspectorOverlay) {
-              this.ensureWorkspaceBound();
-            }
-          })
-      }
-
-      Button("New")
-        .fontSize(12)
-        .height(30)
-        .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
-        .fontColor(themeStore.text)
-        .onClick(() => {
-          this.shellStore.refreshOverview();
-          this.activeOverlay = "newChat";
-        })
-
-      Button("Forge")
-        .fontSize(12)
-        .height(30)
-        .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
-        .fontColor(themeStore.text)
-        .onClick(() => {
-          if (this.envStore.selectedId.length > 0) {
-            this.forgeStore.bind(this.runtime(), this.envStore.selectedId);
-            this.forgeStore.refresh();
-          }
-          this.activeOverlay = "forge";
-        })
-
-      Button("⚙")
-        .fontSize(15)
-        .height(30)
-        .width(38)
-        .padding(0)
-        .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
-        .fontColor(themeStore.text)
-        .onClick(() => {
-          this.activeOverlay = "settings";
-        })
-    }
-    .width("100%")
-    .padding({ left: 12, right: 10, top: 8, bottom: 8 })
-    .backgroundColor(themeStore.surface)
-  }
-
-  @Builder
-  pageHeader(title: string) {
+  overlayHeader(title: string) {
     Row({ space: 8 }) {
       Text(title)
         .fontSize(18)
         .fontWeight(FontWeight.Bold)
-        .fontColor(themeStore.text)
+        .fontColor(themeStore.p.headerForeground)
         .layoutWeight(1)
-      Button("Close")
-        .fontSize(13)
-        .height(32)
-        .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
-        .fontColor(themeStore.text)
+      Button("Done")
+        .fontSize(14)
+        .fontWeight(FontWeight.Medium)
+        .height(34)
+        .borderRadius(12)
+        .backgroundColor(themeStore.p.cardAlt)
+        .fontColor(themeStore.p.foreground)
         .onClick(() => {
           this.activeOverlay = "none";
         })
     }
     .width("100%")
     .padding({ left: 16, right: 12, top: 10, bottom: 10 })
-    .backgroundColor(themeStore.surface)
+    .backgroundColor(themeStore.p.header)
+  }
+
+  @Builder
+  mainHeader() {
+    Row({ space: 8 }) {
+      if (this.inCompactThreadDetail()) {
+        Button("←")
+          .fontSize(16)
+          .width(34)
+          .height(34)
+          .padding(0)
+          .borderRadius(17)
+          .backgroundColor(themeStore.p.cardAlt)
+          .fontColor(themeStore.p.foreground)
+          .onClick(() => {
+            if (this.showInspectorOverlay) {
+              this.showInspectorOverlay = false;
+            } else {
+              this.selectedThreadId = "";
+              this.showThreadMenu = false;
+              this.threadStore.unbind();
+            }
+          })
+
+        Column({ space: 1 }) {
+          Text(this.showInspectorOverlay ? "Workspace Tools" : this.currentThreadTitle())
+            .fontSize(16)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(themeStore.p.headerForeground)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (!this.showInspectorOverlay && this.currentThreadSubtitle().length > 0) {
+            Text(this.currentThreadSubtitle())
+              .fontSize(11)
+              .fontColor(themeStore.p.muted)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+
+        Button(this.showInspectorOverlay ? "Chat" : "Tools")
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .height(32)
+          .padding({ left: 12, right: 12, top: 0, bottom: 0 })
+          .borderRadius(14)
+          .backgroundColor(this.showInspectorOverlay ? themeStore.p.primary : themeStore.p.cardAlt)
+          .fontColor(this.showInspectorOverlay ? themeStore.p.primaryForeground : themeStore.p.foreground)
+          .onClick(() => {
+            this.showInspectorOverlay = !this.showInspectorOverlay;
+            if (this.showInspectorOverlay) {
+              this.ensureWorkspaceBound();
+            }
+          })
+
+        if (!this.showInspectorOverlay) {
+          Button("⋯")
+            .fontSize(16)
+            .width(32)
+            .height(32)
+            .padding(0)
+            .borderRadius(16)
+            .backgroundColor(themeStore.p.cardAlt)
+            .fontColor(themeStore.p.foreground)
+            .onClick(() => {
+              this.showThreadMenu = !this.showThreadMenu;
+            })
+        }
+      } else {
+        Text(
+          this.mainTab === "chats"
+            ? "T3 Code"
+            : this.mainTab === "prs"
+              ? "Pull Requests"
+              : this.mainTab === "issues"
+                ? "Issues"
+                : this.mainTab === "usage"
+                  ? "Usage & Runs"
+                  : "Settings",
+        )
+          .fontSize(20)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(themeStore.p.headerForeground)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+
+        if (!breakpointStore.isCompact) {
+          // Desktop / tablet top mode switcher
+          Row({ space: 6 }) {
+            this.desktopNavChip("chats", "Chats")
+            this.desktopNavChip("prs", "PRs")
+            this.desktopNavChip("issues", "Issues")
+            this.desktopNavChip("usage", "Usage")
+            this.desktopNavChip("settings", "Settings")
+          }
+        }
+
+        if (this.mainTab === "chats") {
+          Button(this.cloudStore.account !== null ? "● Cloud" : "Connect")
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .height(32)
+            .padding({ left: 10, right: 10, top: 0, bottom: 0 })
+            .borderRadius(14)
+            .backgroundColor(
+              this.cloudStore.account !== null ? `${themeStore.p.online}22` : themeStore.p.cardAlt,
+            )
+            .fontColor(this.cloudStore.account !== null ? themeStore.p.online : themeStore.p.foreground)
+            .onClick(() => {
+              this.activeOverlay = "connect";
+            })
+        } else if (this.mainTab === "prs" || this.mainTab === "issues" || this.mainTab === "usage") {
+          Button("↻")
+            .fontSize(15)
+            .width(34)
+            .height(34)
+            .padding(0)
+            .borderRadius(17)
+            .backgroundColor(themeStore.p.cardAlt)
+            .fontColor(themeStore.p.foreground)
+            .onClick(() => {
+              this.forgeStore.refresh();
+            })
+        }
+
+        if (!breakpointStore.isCompact && !breakpointStore.isExpanded && this.selectedThreadId.length > 0) {
+          Button(this.showInspectorOverlay ? "Hide Tools" : "Tools")
+            .fontSize(12)
+            .height(32)
+            .borderRadius(14)
+            .backgroundColor(this.showInspectorOverlay ? themeStore.p.primary : themeStore.p.cardAlt)
+            .fontColor(this.showInspectorOverlay ? themeStore.p.primaryForeground : themeStore.p.foreground)
+            .onClick(() => {
+              this.showInspectorOverlay = !this.showInspectorOverlay;
+              if (this.showInspectorOverlay) {
+                this.ensureWorkspaceBound();
+              }
+            })
+        }
+      }
+    }
+    .width("100%")
+    .padding({ left: 14, right: 12, top: 10, bottom: 10 })
+    .backgroundColor(themeStore.p.header)
+  }
+
+  @Builder
+  desktopNavChip(tab: MainTab, label: string) {
+    Button(label)
+      .fontSize(12)
+      .fontWeight(this.mainTab === tab ? FontWeight.Bold : FontWeight.Normal)
+      .height(30)
+      .padding({ left: 10, right: 10, top: 0, bottom: 0 })
+      .borderRadius(12)
+      .backgroundColor(this.mainTab === tab ? themeStore.p.primary : themeStore.p.cardAlt)
+      .fontColor(this.mainTab === tab ? themeStore.p.primaryForeground : themeStore.p.foreground)
+      .onClick(() => {
+        this.mainTab = tab;
+        if ((tab === "prs" || tab === "issues" || tab === "usage") && this.envStore.selectedId.length > 0) {
+          this.forgeStore.bind(this.runtime(), this.envStore.selectedId);
+          this.forgeStore.refresh();
+        }
+      })
+  }
+
+  @Builder
+  bottomTabItem(tab: MainTab, icon: string, label: string) {
+    Column({ space: 2 }) {
+      Text(icon)
+        .fontSize(16)
+        .fontColor(this.mainTab === tab ? themeStore.p.primary : themeStore.p.muted)
+      Text(label)
+        .fontSize(10)
+        .fontWeight(this.mainTab === tab ? FontWeight.Bold : FontWeight.Normal)
+        .fontColor(this.mainTab === tab ? themeStore.p.primary : themeStore.p.muted)
+    }
+    .layoutWeight(1)
+    .height(54)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .onClick(() => {
+      this.mainTab = tab;
+      if ((tab === "prs" || tab === "issues" || tab === "usage") && this.envStore.selectedId.length > 0) {
+        this.forgeStore.bind(this.runtime(), this.envStore.selectedId);
+        this.forgeStore.refresh();
+      }
+    })
+  }
+
+  @Builder
+  bottomTabBar() {
+    Row() {
+      this.bottomTabItem("chats", "💬", "Chats")
+      this.bottomTabItem("prs", "⎇", "PRs")
+      this.bottomTabItem("issues", "◎", "Issues")
+      this.bottomTabItem("usage", "◔", "Usage")
+      this.bottomTabItem("settings", "⚙", "Settings")
+    }
+    .width("100%")
+    .backgroundColor(themeStore.p.header)
+    .border({ width: { top: 1 }, color: themeStore.p.borderSubtle })
   }
 
   @Builder
   sidebar() {
     SessionList({
       environments: this.envStore.environments,
+      projects: this.shellStore.projects,
       threads: this.shellStore.threads,
       selectedEnvironmentId: this.envStore.selectedId,
       selectedThreadId: this.selectedThreadId,
@@ -324,97 +503,267 @@ struct Index {
       onSelectThread: (row: ThreadRow) => {
         this.selectThread(row);
       },
-      onNewChat: () => {
-        this.shellStore.refreshOverview();
-        this.activeOverlay = "newChat";
+      onNewChat: (projectId?: string) => {
+        this.openNewChat(projectId);
       },
       onAddEnvironment: () => {
-        this.activeOverlay = "pair";
+        this.activeOverlay = "connect";
+      },
+      onPinThread: (threadId: string, pinned: boolean) => {
+        this.shellStore.pinThread(threadId, pinned);
+      },
+      onSettleThread: (threadId: string, settled: boolean) => {
+        this.shellStore.settleThread(threadId, settled);
+      },
+      onArchiveThread: (threadId: string, archived: boolean) => {
+        this.shellStore.archiveThread(threadId, archived);
+      },
+      onDeleteThread: (threadId: string) => {
+        this.shellStore.deleteThread(threadId);
+        if (this.selectedThreadId === threadId) {
+          this.selectedThreadId = "";
+          this.threadStore.unbind();
+        }
       },
     })
   }
 
   @Builder
-  content() {
+  threadDetailContent() {
     if (this.envStore.environments.length === 0) {
-      Column() {
-        PairingScreen({
-          busy: this.isBusy,
-          externalStatus: this.statusMessage,
-          onPair: (input: PairingInput) => {
-            this.pair(input);
-          },
-        })
+      Column({ space: 12 }) {
+        Text("No computer connected yet")
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(themeStore.p.foreground)
+        Text("Sign in to T3 Connect or pair a local server to start chatting.")
+          .fontSize(13)
+          .fontColor(themeStore.p.muted)
+          .textAlign(TextAlign.Center)
+        Row({ space: 10 }) {
+          Button("T3 Connect")
+            .fontSize(14)
+            .fontWeight(FontWeight.Bold)
+            .height(42)
+            .padding({ left: 18, right: 18, top: 0, bottom: 0 })
+            .borderRadius(14)
+            .backgroundColor(themeStore.p.primary)
+            .fontColor(themeStore.p.primaryForeground)
+            .onClick(() => {
+              this.activeOverlay = "connect";
+            })
+          Button("Pair Locally")
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .height(42)
+            .padding({ left: 18, right: 18, top: 0, bottom: 0 })
+            .borderRadius(14)
+            .backgroundColor(themeStore.p.groupedCard)
+            .fontColor(themeStore.p.foreground)
+            .border({ width: 1, color: themeStore.p.border })
+            .onClick(() => {
+              this.activeOverlay = "pair";
+            })
+        }
+      }
+      .width("100%")
+      .height("100%")
+      .padding(24)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+    } else if (this.selectedThreadId.length === 0) {
+      Column({ space: 12 }) {
+        Text("Select a thread or start a new chat")
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(themeStore.p.muted)
+        Button("New Chat")
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .height(40)
+          .borderRadius(14)
+          .backgroundColor(themeStore.p.primary)
+          .fontColor(themeStore.p.primaryForeground)
+          .onClick(() => {
+            this.openNewChat();
+          })
       }
       .width("100%")
       .height("100%")
       .justifyContent(FlexAlign.Center)
-    } else if (this.selectedThreadId.length === 0) {
-      Column({ space: 10 }) {
-        Text("Select a thread or start a new chat")
-          .fontSize(16)
-          .fontColor(themeStore.textMuted)
-        if (this.statusMessage.length > 0) {
-          Text(this.statusMessage)
-            .fontSize(12)
-            .fontColor(themeStore.textMuted)
-        }
-        Button("New Chat")
-          .fontSize(14)
-          .backgroundColor(themeStore.accent)
-          .fontColor("#ffffff")
-          .onClick(() => {
-            this.shellStore.refreshOverview();
-            this.activeOverlay = "newChat";
-          })
-      }
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-      .width("100%")
+      .alignItems(HorizontalAlign.Center)
     } else {
       Column() {
+        // Tablet / wide-screen thread pane header (phone uses mainHeader)
+        if (!breakpointStore.isCompact) {
+          Row({ space: 8 }) {
+            Column({ space: 2 }) {
+              Text(this.currentThreadTitle())
+                .fontSize(16)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(themeStore.p.foreground)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (this.currentThreadSubtitle().length > 0) {
+                Text(this.currentThreadSubtitle())
+                  .fontSize(12)
+                  .fontColor(themeStore.p.muted)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Button("⋯")
+              .fontSize(16)
+              .width(32)
+              .height(32)
+              .padding(0)
+              .borderRadius(16)
+              .backgroundColor(themeStore.p.cardAlt)
+              .fontColor(themeStore.p.foreground)
+              .onClick(() => {
+                this.showThreadMenu = !this.showThreadMenu;
+              })
+          }
+          .width("100%")
+          .padding({ left: 16, right: 12, top: 8, bottom: 8 })
+          .backgroundColor(themeStore.p.screen)
+          .border({ width: { bottom: 1 }, color: themeStore.p.borderSubtle })
+        }
+
+        // Optional thread action bar (Pin / Settle / Model / Delete)
+        if (this.showThreadMenu) {
+          Row({ space: 6 }) {
+            Button(this.activeThreadRow()?.pinned === true ? "Unpin" : "Pin")
+              .fontSize(12)
+              .height(30)
+              .borderRadius(10)
+              .layoutWeight(1)
+              .backgroundColor(themeStore.p.cardAlt)
+              .fontColor(themeStore.p.foreground)
+              .onClick(() => {
+                const row = this.activeThreadRow();
+                this.showThreadMenu = false;
+                if (row !== null) {
+                  this.shellStore.pinThread(row.id, !row.pinned);
+                }
+              })
+            Button(this.activeThreadRow()?.settled === true ? "Reopen" : "Settle")
+              .fontSize(12)
+              .height(30)
+              .borderRadius(10)
+              .layoutWeight(1)
+              .backgroundColor(themeStore.p.cardAlt)
+              .fontColor(themeStore.p.foreground)
+              .onClick(() => {
+                const row = this.activeThreadRow();
+                this.showThreadMenu = false;
+                if (row !== null) {
+                  this.shellStore.settleThread(row.id, !row.settled);
+                }
+              })
+            Button("Archive")
+              .fontSize(12)
+              .height(30)
+              .borderRadius(10)
+              .layoutWeight(1)
+              .backgroundColor(themeStore.p.cardAlt)
+              .fontColor(themeStore.p.foreground)
+              .onClick(() => {
+                const tid = this.selectedThreadId;
+                this.showThreadMenu = false;
+                this.shellStore.archiveThread(tid, true);
+                this.selectedThreadId = "";
+                this.threadStore.unbind();
+              })
+            Button("Delete")
+              .fontSize(12)
+              .height(30)
+              .borderRadius(10)
+              .layoutWeight(1)
+              .backgroundColor(themeStore.p.dangerBackground)
+              .fontColor(themeStore.p.danger)
+              .onClick(() => {
+                const tid = this.selectedThreadId;
+                this.showThreadMenu = false;
+                this.shellStore.deleteThread(tid);
+                this.selectedThreadId = "";
+                this.threadStore.unbind();
+              })
+          }
+          .width("100%")
+          .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+          .backgroundColor(themeStore.p.groupedCard)
+          .border({ width: { bottom: 1 }, color: themeStore.p.borderSubtle })
+        }
+
         if (this.threadStore.error !== null && this.threadStore.error.length > 0) {
           Text(this.threadStore.error)
             .fontSize(12)
-            .fontColor(themeStore.error)
+            .fontColor(themeStore.p.danger)
             .width("100%")
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .backgroundColor(themeStore.colors.errorSurface ?? themeStore.surface)
+            .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+            .backgroundColor(themeStore.p.dangerBackground)
         }
+
         ThreadTimeline({
+          threadId: this.selectedThreadId,
           items: this.threadStore.view === null ? [] : this.threadStore.view.items,
           pendingRequests: this.threadStore.pendingRequests,
           isRunning: this.threadStore.isRunning,
+          activeToolLabel: this.threadStore.activeToolLabel,
+          revision: this.threadStore.revision,
           onRespondApproval: (requestId: string, decision: string) => {
             this.threadStore.respondApproval(requestId, decision);
           },
+          onSubmitUserInput: (requestId: string, answers: Object) => {
+            this.threadStore.respondUserInput(requestId, answers);
+          },
+          onApprovePlan: (planId: string) => {
+            this.threadStore.approvePlan(planId);
+          },
         })
-        Divider()
+
         Composer({
           isRunning: this.threadStore.isRunning,
+          modelLabel: this.threadStore.view !== null ? this.threadStore.view.modelDisplayName : "",
+          effortLabel: this.threadStore.view !== null ? this.threadStore.view.effort : "",
+          interactionMode: this.threadStore.view !== null ? this.threadStore.view.interactionMode : "default",
+          runtimeMode: this.threadStore.view !== null ? this.threadStore.view.runtimeMode : "full-access",
           onSend: (text: string) => {
-            this.send(text);
+            this.threadStore.send(text);
           },
           onStop: () => {
-            this.stop();
+            this.threadStore.stop();
+          },
+          onOpenModelPicker: () => {
+            this.shellStore.refreshOverview();
+            this.activeOverlay = "modelPicker";
+          },
+          onTogglePlanMode: () => {
+            const current = this.threadStore.view !== null ? this.threadStore.view.interactionMode : "default";
+            this.threadStore.setInteractionMode(current === "plan" ? "default" : "plan");
           },
         })
       }
       .width("100%")
       .height("100%")
+      .backgroundColor(themeStore.p.screen)
     }
   }
 
   @Builder
   inspectorTabButton(tab: InspectorTab, label: string) {
     Button(label)
-      .fontSize(11)
-      .height(28)
+      .fontSize(12)
+      .fontWeight(this.inspectorTab === tab ? FontWeight.Bold : FontWeight.Normal)
+      .height(30)
+      .borderRadius(10)
       .layoutWeight(1)
-      .backgroundColor(
-        this.inspectorTab === tab ? themeStore.accent : (themeStore.colors.secondary ?? themeStore.surface),
-      )
-      .fontColor(this.inspectorTab === tab ? "#ffffff" : themeStore.text)
+      .backgroundColor(this.inspectorTab === tab ? themeStore.p.primary : themeStore.p.cardAlt)
+      .fontColor(this.inspectorTab === tab ? themeStore.p.primaryForeground : themeStore.p.foreground)
       .onClick(() => {
         this.inspectorTab = tab;
         this.ensureWorkspaceBound();
@@ -427,7 +776,7 @@ struct Index {
   @Builder
   inspector() {
     Column() {
-      Row({ space: 4 }) {
+      Row({ space: 5 }) {
         this.inspectorTabButton("git", "Git")
         this.inspectorTabButton("diff", "Diff")
         this.inspectorTabButton("files", "Files")
@@ -435,10 +784,10 @@ struct Index {
         this.inspectorTabButton("preview", "Web")
       }
       .width("100%")
-      .padding(6)
-      .backgroundColor(themeStore.surface)
+      .padding({ left: 8, right: 8, top: 8, bottom: 8 })
+      .backgroundColor(themeStore.p.header)
 
-      Divider()
+      Divider().color(themeStore.p.borderSubtle)
 
       if (this.inspectorTab === "git") {
         Column() {
@@ -463,7 +812,17 @@ struct Index {
         .width("100%")
       } else if (this.inspectorTab === "diff") {
         Column() {
-          DiffReviewView({ diff: this.workspaceStore.selectedDiff })
+          DiffReviewView({
+            diff: this.workspaceStore.selectedDiff,
+            availableDiffs: this.workspaceStore.threadDiffs,
+            onSelectDiff: (path: string) => {
+              this.workspaceStore.selectThreadDiff(path);
+            },
+            onCommentToAgent: (comment: string) => {
+              this.threadStore.send(comment);
+              this.showInspectorOverlay = false;
+            },
+          })
         }
         .layoutWeight(1)
         .width("100%")
@@ -521,209 +880,320 @@ struct Index {
     }
     .width("100%")
     .height("100%")
-    .backgroundColor(themeStore.colors.sidebar ?? themeStore.surface)
+    .backgroundColor(themeStore.p.drawer)
   }
 
   @Builder
-  forgeTabButton(tab: ForgeTab, label: string) {
-    Button(label)
-      .fontSize(12)
-      .height(32)
-      .layoutWeight(1)
-      .backgroundColor(
-        this.forgeTab === tab ? themeStore.accent : (themeStore.colors.secondary ?? themeStore.surface),
-      )
-      .fontColor(this.forgeTab === tab ? "#ffffff" : themeStore.text)
-      .onClick(() => {
-        this.forgeTab = tab;
-      })
-  }
-
-  @Builder
-  forgePage() {
-    Column() {
-      this.pageHeader("Forge & Usage")
-      Row({ space: 6 }) {
-        this.forgeTabButton("prs", `PRs (${this.forgeStore.pullRequests.length})`)
-        this.forgeTabButton("issues", `Issues (${this.forgeStore.issues.length})`)
-        this.forgeTabButton("workflows", `Runs (${this.forgeStore.workflows.length})`)
-        this.forgeTabButton("usage", "Usage")
+  settingsBody() {
+    Scroll() {
+      Column({ space: 14 }) {
+        T3ConnectScreen({
+          cloudStore: this.cloudStore,
+          onConnected: () => {
+            this.mainTab = "chats";
+          },
+        })
+        EnvironmentList({
+          environments: this.envStore.environments,
+          selectedId: this.envStore.selectedId,
+          onSelect: (id: string) => {
+            this.selectEnvironment(id);
+            this.mainTab = "chats";
+          },
+          onRemove: (id: string) => {
+            this.envStore.remove(id);
+          },
+          onRetry: (id: string) => {
+            this.runtime().retryEnvironment(id).catch(() => undefined);
+          },
+        })
+        PairingScreen({
+          busy: this.isBusy,
+          externalStatus: this.statusMessage,
+          onPair: (input: PairingInput) => {
+            this.pair(input);
+          },
+        })
+        ThemeSettings()
       }
       .width("100%")
-      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+      .constraintSize({ maxWidth: 680 })
+      .padding({ top: 8, bottom: 28 })
+    }
+    .align(Alignment.Top)
+    .layoutWeight(1)
+    .width("100%")
+    .backgroundColor(themeStore.p.screen)
+  }
 
-      Divider()
-
-      if (this.forgeStore.error !== null && this.forgeStore.error.length > 0) {
-        Text(this.forgeStore.error)
-          .fontSize(12)
-          .fontColor(themeStore.error)
-          .width("100%")
-          .padding(10)
+  @Builder
+  usageBody() {
+    Column() {
+      Row({ space: 8 }) {
+        Button("Quota Limits")
+          .fontSize(13)
+          .height(34)
+          .borderRadius(12)
+          .layoutWeight(1)
+          .backgroundColor(this.usageSubTab === "limits" ? themeStore.p.primary : themeStore.p.cardAlt)
+          .fontColor(this.usageSubTab === "limits" ? themeStore.p.primaryForeground : themeStore.p.foreground)
+          .onClick(() => {
+            this.usageSubTab = "limits";
+          })
+        Button(`Workflows (${this.forgeStore.workflows.length})`)
+          .fontSize(13)
+          .height(34)
+          .borderRadius(12)
+          .layoutWeight(1)
+          .backgroundColor(this.usageSubTab === "workflows" ? themeStore.p.primary : themeStore.p.cardAlt)
+          .fontColor(this.usageSubTab === "workflows" ? themeStore.p.primaryForeground : themeStore.p.foreground)
+          .onClick(() => {
+            this.usageSubTab = "workflows";
+          })
       }
+      .width("100%")
+      .padding({ left: 14, right: 14, top: 10, bottom: 8 })
 
-      if (this.forgeTab === "prs") {
-        Column() {
-          PullRequestList({
-            pullRequests: this.forgeStore.pullRequests,
-            onSelect: (_id: string) => {
-              this.forgeStore.refresh();
-            },
-          })
-        }
-        .layoutWeight(1)
-        .width("100%")
-      } else if (this.forgeTab === "issues") {
-        Column() {
-          IssueList({
-            issues: this.forgeStore.issues,
-            onSelect: (_id: string) => {
-              this.forgeStore.refresh();
-            },
-          })
-        }
-        .layoutWeight(1)
-        .width("100%")
-      } else if (this.forgeTab === "workflows") {
-        Column() {
-          WorkflowView({ runs: this.forgeStore.workflows })
-        }
-        .layoutWeight(1)
-        .width("100%")
-      } else {
+      if (this.usageSubTab === "limits") {
         Column() {
           UsageDashboard({ usage: this.forgeStore.usage, usageList: this.forgeStore.usageList })
         }
         .layoutWeight(1)
         .width("100%")
-      }
-    }
-    .width("100%")
-    .height("100%")
-    .backgroundColor(themeStore.colors.canvas ?? themeStore.surface)
-  }
-
-  @Builder
-  settingsPage() {
-    Column() {
-      this.pageHeader("Settings")
-      Divider()
-      Scroll() {
-        Column({ space: 16 }) {
-          PairingScreen({
-            busy: this.isBusy,
-            externalStatus: this.statusMessage,
-            onPair: (input: PairingInput) => {
-              this.pair(input);
-            },
-          })
-          Divider()
-          EnvironmentList({
-            environments: this.envStore.environments,
-            selectedId: this.envStore.selectedId,
-            onSelect: (id: string) => {
-              this.selectEnvironment(id);
-              this.activeOverlay = "none";
-            },
-            onRemove: (id: string) => {
-              this.removeEnvironment(id);
-            },
-            onRetry: (id: string) => {
-              this.retryEnvironment(id);
-            },
-          })
-          Divider()
-          ThemeSettings()
+      } else {
+        Column() {
+          WorkflowView({ runs: this.forgeStore.workflows })
         }
+        .layoutWeight(1)
         .width("100%")
-        .padding({ bottom: 24 })
       }
-      .align(Alignment.TopStart)
-      .layoutWeight(1)
-      .width("100%")
     }
     .width("100%")
-    .height("100%")
-    .backgroundColor(themeStore.colors.canvas ?? themeStore.surface)
-  }
-
-  @Builder
-  pairPage() {
-    Column() {
-      this.pageHeader("Pair New Environment")
-      Divider()
-      PairingScreen({
-        busy: this.isBusy,
-        externalStatus: this.statusMessage,
-        onPair: (input: PairingInput) => {
-          this.pair(input);
-        },
-      })
-    }
-    .width("100%")
-    .height("100%")
-    .backgroundColor(themeStore.colors.canvas ?? themeStore.surface)
-  }
-
-  @Builder
-  newChatPage() {
-    Column() {
-      this.pageHeader("New Chat")
-      Divider()
-      NewChatSheet({
-        projects: this.projects(),
-        providers: this.providers(),
-        onCreate: (options: CreateThreadOptions) => {
-          this.createThread(options);
-        },
-        onDismiss: () => {
-          this.activeOverlay = "none";
-        },
-      })
-    }
-    .width("100%")
-    .height("100%")
-    .backgroundColor(themeStore.colors.canvas ?? themeStore.surface)
+    .layoutWeight(1)
+    .backgroundColor(themeStore.p.screen)
   }
 
   build() {
     Stack() {
-      if (this.activeOverlay === "settings") {
-        this.settingsPage()
-      } else if (this.activeOverlay === "forge") {
-        this.forgePage()
-      } else if (this.activeOverlay === "newChat") {
-        this.newChatPage()
-      } else if (this.activeOverlay === "pair") {
-        this.pairPage()
-      } else {
+      if (this.shouldShowWelcome()) {
+        WelcomeScreen({
+          onSignIn: () => {
+            this.dismissedWelcome = true;
+            this.activeOverlay = "connect";
+          },
+          onPairLocally: () => {
+            this.dismissedWelcome = true;
+            this.activeOverlay = "pair";
+          },
+        })
+      } else if (this.activeOverlay === "connect") {
         Column() {
-          this.topBar()
-          Divider()
-          Column() {
-            WorkspaceShell({
-              showContentInCompact: this.showContentOnPhone(),
-              showInspectorOverlay: this.showInspectorOverlay,
-              sidebar: (): void => {
-                this.sidebar();
-              },
-              content: (): void => {
-                this.content();
-              },
-              inspector: (): void => {
-                this.inspector();
-              },
-            })
+          this.overlayHeader("T3 Connect")
+          Divider().color(themeStore.p.borderSubtle)
+          Scroll() {
+            Column({ space: 14 }) {
+              T3ConnectScreen({
+                cloudStore: this.cloudStore,
+                onConnected: () => {
+                  this.activeOverlay = "none";
+                  this.mainTab = "chats";
+                },
+              })
+              PairingScreen({
+                busy: this.isBusy,
+                externalStatus: this.statusMessage,
+                onPair: (input: PairingInput) => {
+                  this.pair(input);
+                },
+              })
+            }
+            .width("100%")
+            .constraintSize({ maxWidth: 680 })
+            .padding({ top: 8, bottom: 24 })
           }
+          .align(Alignment.Top)
           .layoutWeight(1)
           .width("100%")
         }
         .width("100%")
         .height("100%")
+        .backgroundColor(themeStore.p.screen)
+      } else if (this.activeOverlay === "pair") {
+        Column() {
+          this.overlayHeader("Pair Locally")
+          Divider().color(themeStore.p.borderSubtle)
+          Scroll() {
+            Column() {
+              PairingScreen({
+                busy: this.isBusy,
+                externalStatus: this.statusMessage,
+                onPair: (input: PairingInput) => {
+                  this.pair(input);
+                },
+              })
+            }
+            .width("100%")
+            .constraintSize({ maxWidth: 680 })
+            .padding({ top: 8, bottom: 24 })
+          }
+          .align(Alignment.Top)
+          .layoutWeight(1)
+          .width("100%")
+        }
+        .width("100%")
+        .height("100%")
+        .backgroundColor(themeStore.p.screen)
+      } else if (this.activeOverlay === "newChat") {
+        Column() {
+          this.overlayHeader("New Chat")
+          Divider().color(themeStore.p.borderSubtle)
+          Column() {
+            NewChatSheet({
+              projects: this.projects(),
+              providers: this.providers(),
+              initialProjectId: this.newChatProjectId,
+              onCreate: (options: CreateThreadOptions) => {
+                this.createThread(options);
+              },
+              onDismiss: () => {
+                this.activeOverlay = "none";
+              },
+            })
+          }
+          .width("100%")
+          .constraintSize({ maxWidth: 680 })
+          .layoutWeight(1)
+        }
+        .width("100%")
+        .height("100%")
+        .alignItems(HorizontalAlign.Center)
+        .backgroundColor(themeStore.p.screen)
+      } else if (this.activeOverlay === "modelPicker") {
+        Column() {
+          this.overlayHeader("Model & Permissions")
+          Divider().color(themeStore.p.borderSubtle)
+          Column() {
+            ModelPickerSheet({
+              providers: this.providers(),
+              currentProviderInstanceId:
+                this.threadStore.view !== null ? this.threadStore.view.modelProviderInstanceId : "",
+              currentModelId: this.threadStore.view !== null ? this.threadStore.view.modelId : "",
+              currentEffort: this.threadStore.view !== null ? this.threadStore.view.effort : "",
+              currentRuntimeMode:
+                this.threadStore.view !== null ? this.threadStore.view.runtimeMode : "full-access",
+              onSelectModel: (selection: ModelSelectionInput) => {
+                this.threadStore.setModel(selection);
+              },
+              onSelectRuntimeMode: (mode: string) => {
+                this.threadStore.setRuntimeMode(mode);
+              },
+              onClose: () => {
+                this.activeOverlay = "none";
+              },
+            })
+          }
+          .width("100%")
+          .constraintSize({ maxWidth: 680 })
+          .layoutWeight(1)
+        }
+        .width("100%")
+        .height("100%")
+        .alignItems(HorizontalAlign.Center)
+        .backgroundColor(themeStore.p.screen)
+      } else {
+        Column() {
+          this.mainHeader()
+          Divider().color(themeStore.p.borderSubtle)
+
+          if (this.mainTab === "chats") {
+            Column() {
+              WorkspaceShell({
+                showContentInCompact: this.selectedThreadId.length > 0,
+                showInspectorOverlay: this.showInspectorOverlay,
+                dividerColor: themeStore.p.borderSubtle,
+                sidebar: (): void => {
+                  this.sidebar();
+                },
+                content: (): void => {
+                  this.threadDetailContent();
+                },
+                inspector: (): void => {
+                  this.inspector();
+                },
+              })
+            }
+            .layoutWeight(1)
+            .width("100%")
+          } else if (this.mainTab === "prs") {
+            Column() {
+              Column() {
+                PullRequestList({
+                  pullRequests: this.forgeStore.pullRequests,
+                  onSelect: (_id: string) => {
+                    this.forgeStore.refresh();
+                  },
+                })
+              }
+              .width("100%")
+              .constraintSize({ maxWidth: 880 })
+              .layoutWeight(1)
+            }
+            .layoutWeight(1)
+            .width("100%")
+            .alignItems(HorizontalAlign.Center)
+            .backgroundColor(themeStore.p.screen)
+          } else if (this.mainTab === "issues") {
+            Column() {
+              Column() {
+                IssueList({
+                  issues: this.forgeStore.issues,
+                  onSelect: (_id: string) => {
+                    this.forgeStore.refresh();
+                  },
+                })
+              }
+              .width("100%")
+              .constraintSize({ maxWidth: 880 })
+              .layoutWeight(1)
+            }
+            .layoutWeight(1)
+            .width("100%")
+            .alignItems(HorizontalAlign.Center)
+            .backgroundColor(themeStore.p.screen)
+          } else if (this.mainTab === "usage") {
+            Column() {
+              Column() {
+                this.usageBody()
+              }
+              .width("100%")
+              .constraintSize({ maxWidth: 880 })
+              .layoutWeight(1)
+            }
+            .layoutWeight(1)
+            .width("100%")
+            .alignItems(HorizontalAlign.Center)
+            .backgroundColor(themeStore.p.screen)
+          } else {
+            this.settingsBody()
+          }
+
+          if (breakpointStore.isCompact && !this.inCompactThreadDetail()) {
+            this.bottomTabBar()
+          }
+        }
+        .width("100%")
+        .height("100%")
+        .backgroundColor(themeStore.p.screen)
       }
     }
     .width("100%")
     .height("100%")
-    .backgroundColor(themeStore.colors.canvas ?? themeStore.surface)
+    .backgroundColor(themeStore.p.screen)
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const w = Number(newArea.width);
+      if (w > 0) {
+        breakpointStore.update(w);
+      }
+    })
   }
 }

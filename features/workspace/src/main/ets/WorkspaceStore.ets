@@ -12,6 +12,7 @@ import {
   type GitChangedFileView,
   type GitStatusView,
   type PreviewSessionView,
+  type ThreadDiffBundleView,
   T3Runtime,
 } from "t3runtime";
 import type {
@@ -96,6 +97,7 @@ export class WorkspaceStore {
   @Trace currentDirectory: string = "";
   @Trace selectedFileContent: FileContentView | null = null;
   @Trace selectedDiff: FileDiff | null = null;
+  @Trace threadDiffs: FileDiff[] = [];
   @Trace previews: PreviewSessionView[] = [];
   @Trace preview: PreviewTarget = { kind: "none", url: "", title: "" };
   @Trace terminalOutput: string = "";
@@ -125,6 +127,7 @@ export class WorkspaceStore {
     this.cwd = cwd;
     this.currentDirectory = "";
     this.selectedDiff = null;
+    this.threadDiffs = [];
     this.selectedFileContent = null;
     this.error = null;
     this.refresh();
@@ -167,6 +170,41 @@ export class WorkspaceStore {
     if (this.threadId.length > 0) {
       const tid = this.threadId;
       runtime
+        .getThreadDiff(envId, tid)
+        .then((bundle: ThreadDiffBundleView) => {
+          if (this.environmentId === envId && this.threadId === tid) {
+            const converted: FileDiff[] = [];
+            for (let i = 0; i < bundle.diffs.length; i++) {
+              converted.push(toFileDiff(bundle.diffs[i]));
+            }
+            this.threadDiffs = converted;
+            if (this.selectedDiff === null && converted.length > 0) {
+              this.selectedDiff = converted[0];
+            }
+            if (this.gitStatus.files.length === 0 && bundle.files.length > 0) {
+              const rows: DiffFileRow[] = [];
+              for (let i = 0; i < bundle.files.length; i++) {
+                rows.push({
+                  path: bundle.files[i].path,
+                  oldPath: bundle.files[i].oldPath,
+                  kind: bundle.files[i].kind,
+                  additions: bundle.files[i].additions,
+                  deletions: bundle.files[i].deletions,
+                });
+              }
+              this.gitStatus = {
+                branch: this.gitStatus.branch,
+                ahead: this.gitStatus.ahead,
+                behind: this.gitStatus.behind,
+                files: rows,
+                clean: false,
+              };
+            }
+          }
+        })
+        .catch(() => undefined);
+
+      runtime
         .listPreviews(envId, tid)
         .then((sessions: PreviewSessionView[]) => {
           if (this.environmentId === envId && this.threadId === tid) {
@@ -202,6 +240,12 @@ export class WorkspaceStore {
   }
 
   openDiffByPath(path: string): void {
+    for (let i = 0; i < this.threadDiffs.length; i++) {
+      if (this.threadDiffs[i].path === path) {
+        this.selectedDiff = this.threadDiffs[i];
+        return;
+      }
+    }
     for (let i = 0; i < this.gitStatus.files.length; i++) {
       if (this.gitStatus.files[i].path === path) {
         this.openDiff(this.gitStatus.files[i]);
@@ -209,6 +253,15 @@ export class WorkspaceStore {
       }
     }
     this.openDiff({ path, oldPath: path, kind: "modified", additions: 0, deletions: 0 });
+  }
+
+  selectThreadDiff(path: string): void {
+    for (let i = 0; i < this.threadDiffs.length; i++) {
+      if (this.threadDiffs[i].path === path) {
+        this.selectedDiff = this.threadDiffs[i];
+        return;
+      }
+    }
   }
 
   openDiff(file: DiffFileRow): void {
@@ -334,6 +387,7 @@ export class WorkspaceStore {
     this.commits = [];
     this.fileTree = [];
     this.selectedDiff = null;
+    this.threadDiffs = [];
     this.selectedFileContent = null;
     this.previews = [];
     this.preview = { kind: "none", url: "", title: "" };

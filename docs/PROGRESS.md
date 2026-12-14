@@ -10,25 +10,26 @@ smoke-verified, and what remains for **emulator / device runtime verification (G
 
 | Layer | State | Verified? |
 | --- | --- | --- |
-| Bundle pipeline (`tools/`, `runtime/src`) | **Done** — `t3runtime.js` (3.5 MB, ES2021) | ✅ Node smoke (18/18) |
-| Native host contract + 6 adapters + DPoP relay | **Done** — iterable HTTP headers, `Set-Cookie`, deferred WS `connect()`, `RpcPermissionGuard` | ✅ Smoke + `hvigorw` |
-| `T3Runtime` facade v3 (Phase 1–4 RPCs + live WS streaming) | **Done** — 35 methods covering Pairing, Shell, Live Thread WS stream, Approvals, Git/Diff/Files, Terminal PTY, Previews, Forge PRs/Issues/Workflows/Usage | ✅ Smoke (18/18) |
-| `commons/t3runtime` HAR (`HarmonyNativeHost`, `Stores`, `Models`, `Theme`, `ohosUrlShim`) | **Done** — SDK API 26, live `watchThread`, `ServerOverview`, `URL.parseURL` shim | ✅ `hvigorw assembleHap` |
-| `commons/uikit` HAR (`Breakpoints`, `WorkspaceShell`) | **Done** — compact phone root/push/overlay + foldable 2-pane + tablet/2in1 3-pane | ✅ `hvigorw assembleHap` |
-| `features/chats` HAR (`SessionList`, `ThreadTimeline`, `MarkdownView`, `Composer`, `ApprovalCard`, `NewChatSheet`) | **Done** — live phase dots, search, native 120Hz Markdown blocks, real approval dispatch, provider picker | ✅ `hvigorw assembleHap` |
-| `features/workspace` HAR (`WorkspaceStore`, `GitPanel`, `DiffReviewView`, `FileBrowser`, `TerminalView`, `PreviewView`) | **Done** — wired to real Facade v3 Git/Diff/Files/PTY/Preview RPCs + keyboard bar + ArkWeb | ✅ `hvigorw assembleHap` |
-| `features/forge` HAR (`ForgeStore`, `PullRequestList`, `IssueList`, `WorkflowView`, `UsageDashboard`) | **Done** — wired to real `listPullRequests`, `listIssues`, `watchWorkflows`, `getServerOverview` | ✅ `hvigorw assembleHap` |
-| `features/settings` HAR (`PairingScreen`, `EnvironmentList`, `ThemeSettings`) | **Done** — `@kit.ScanKit` QR scan (with `canIUse` SysCap guard), URL & Host+Code tabs, theme switcher | ✅ `hvigorw assembleHap` |
-| `products/entry` HAP (`EntryAbility`, `pages/Index.ets`) | **Done** — integrates all 6 HARs, `windowSizeChange`, `colorMode`, `t3code://pair` deeplink | ✅ `hvigorw assembleHap` (0 errors) |
+| Bundle pipeline (`tools/`, `runtime/src`) | **Done** — `t3runtime.js` (4.0 MB, ES2021) | ✅ Node smoke (21/21) |
+| Native host contract + 6 adapters + DPoP relay + Clerk OAuth | **Done** — iterable HTTP headers, `Set-Cookie`, deferred WS `connect()`, `RpcPermissionGuard`, `ohosClerk`, `ohosThemes`, `openExternalUrl`, `copyToClipboard` | ✅ Smoke + `hvigorw` + Emulator |
+| `T3Runtime` facade v4 (55+ methods + T3 Connect Cloud) | **Done** — Pairing, T3 Connect (Google/GitHub/Email OAuth, Cloud Environments, Host Requests), Shell, Live Thread WS stream (`thinking` + grouped `tool_group` + Proposed Plans + `user_input` questions), Model/Effort/RuntimeMode/PlanMode, `getThreadDiff`, Git/Files/PTY/Previews, Forge | ✅ Smoke (21/21) |
+| `commons/t3runtime` HAR (`HarmonyNativeHost`, `Stores`, `Models`, `Theme`, `ohosUrlShim`) | **Done** — SDK API 26, `CloudStore`, 6 Official OKLCH themes + Text Size + Project Monograms, `UIAbilityContext` system browser & pasteboard bridge | ✅ `hvigorw assembleHap` + Emulator |
+| `commons/uikit` HAR (`Breakpoints`, `WorkspaceShell`) | **Done** — compact phone (`<600vp`) + foldable 2-pane (`600–840vp`, 288vp rail) + tablet/2in1 3-pane (`>=840vp`, 328vp rail + content + 356vp inspector), theme-matched dividers | ✅ Live Phone + Foldable + 13" Tablet |
+| `features/chats` HAR (`SessionList`, `ThreadTimeline`, `MarkdownView`, `Composer`, `ApprovalCard`, `ModelPickerSheet`, `NewChatSheet`) | **Done** — official UI parity: Project Folders + monograms, Active/All/Settled/Archived filters, collapsible Thought & Tool Groups, inline Markdown + code Copy + tables, Proposed Plan approval, User Input cards, floating Composer + Model & Permissions sheet | ✅ Live Phone + Foldable + Tablet |
+| `features/workspace` HAR (`WorkspaceStore`, `GitPanel`, `DiffReviewView`, `FileBrowser`, `TerminalView`, `PreviewView`) | **Done** — `getThreadDiff` file switcher + inline `"Comment to Agent"`, Git/Files/PTY/Preview RPCs + keyboard bar + ArkWeb | ✅ `hvigorw assembleHap` + Emulator |
+| `features/forge` HAR (`ForgeStore`, `PullRequestList`, `IssueList`, `WorkflowView`, `UsageDashboard`) | **Done** — wired to real `listPullRequests`, `listIssues`, `watchWorkflows`, `getServerOverview` (centered 880vp wide layout) | ✅ `hvigorw assembleHap` + Emulator |
+| `features/settings` HAR (`WelcomeScreen`, `T3ConnectScreen`, `PairingScreen`, `EnvironmentList`, `ThemeSettings`) | **Done** — pure-black Welcome hero, T3 Connect (Google/GitHub/Email OTP + Cloud Machines + Host Requests), `@kit.ScanKit` QR scan, 6 official OKLCH themes + Text Size | ✅ Live Phone + Foldable + Tablet |
+| `products/entry` HAP (`EntryAbility`, `pages/Index.ets`) | **Done** — integrates all 6 HARs, `.onAreaChange` + `windowSizeChange` responsive breakpoints, `com.t3tools.t3code://callback` OAuth deep links, bottom tab bar (phone) / top nav chips (foldable & tablet) | ✅ `hvigorw assembleHap` (0 errors, 9.12 MB) |
 | Dev build helper (`tools/dev-build.mjs`) | **Done** — one-command bundle + smoke + `hvigorw` + optional `hdc install` | ✅ Tested |
 
 **The honest boundary:** All 7 HarmonyOS modules (`t3runtime`, `uikit`, `chats`, `workspace`, `forge`,
 `settings`, `entry`) and the ES2021 `t3runtime.js` bundle compile cleanly with **0 errors** through
-DevEco Studio `26.0.1` (`hvigorw 6.26.22` + HarmonyOS SDK API 26 + `es2abc`), pass all 18 offline
-runtime smoke checks (`SMOKE OK`), and have now **booted and rendered cleanly on the `Mate 90 Pro`
-HarmonyOS emulator** (`entry-default-signed.hap`, 8.43 MB, 0 crashes, Light/Dark reactive theme,
-Settings, Pairing, and Forge screens verified via live screenshots and `-uiLayout`). What remains is
-end-to-end live pairing & chat/workspace verification against a running `t3` server.
+DevEco Studio `26.0.1` (`hvigorw 6.26.22` + HarmonyOS SDK API 26 + `es2abc`), pass all **21/21**
+offline runtime smoke checks (`SMOKE OK`), and have been **live-verified across all 3 responsive
+device classes** (`entry-default-signed.hap`, 9.12 MB, 0 crashes):
+- **Phone (`Mate 90 Pro`, compact `<600vp`)**: Live `local-t3-server` server pairing, grouped Project Folders, live streaming Thread timeline with collapsible Thought & Tool Groups, Model & Permissions picker, and live **T3 Connect Google OAuth** (`clerk.t3.codes` accepted `com.t3tools.t3code://callback` and launched Huawei System Browser to `accounts.google.com` without GMS).
+- **Foldable (`Mate X8` unfolded, `2340×2424`, `749vp`, medium 2-pane)**: Verified 2-pane split layout, centered `680vp` overlays, top nav chips, and zero-clipping sidebar filter pills.
+- **Tablet (`2880×1920`, `1440vp`, expanded 3-pane)**: Verified 3-pane layout (`328vp` sidebar + center pane + `356vp` `Git/Diff/Files/Term/Web` inspector), centered `680vp` Settings/Connect overlays, and live Light ↔ Dark (`Iris`) OKLCH theme switching.
 
 ---
 
@@ -109,6 +110,18 @@ live T3 Code server `local-t3-server` (`http://192.168.x.x:3773`):
         10 live server providers in `New Chat`, `Tools` inspector, `Forge & Usage`, and Light ↔ Dark
         reactive themes all verified via live screenshots with 0 crashes.
 
-Next optional verification passes:
-- Multi-form-factor visual checks on `Mate X8` (foldable 2-pane) and `MatePad Pro 13` / `MateBook Pro` (3-pane).
-- Git Diff / PTY Terminal / Live Preview flows on a thread anchored inside a Git repository project.
+### Phase 4+ — T3 Connect Cloud OAuth, Official UI Parity & Multi-Device Verification ✅
+- **T3 Connect & Clerk OAuth (`runtime/src/ohosClerk.ts`, `features/settings/src/main/ets/T3ConnectScreen.ets`)**:
+  - Native Clerk Frontend API client (`https://clerk.t3.codes`, `pk_live_Y2xlcmsudDMuY29kZXMk`, JWT template `t3-relay`) with persistent `__client` token in secure storage.
+  - Supports **Google OAuth (`oauth_google`)**, **GitHub OAuth (`oauth_github`)**, and **Email 6-digit OTP / Password**, plus cloud server discovery (`listCloudEnvironments` / `connectCloudEnvironment` / `deregisterCloudEnvironment`) and `HostRequest` approvals.
+  - Live-tested against production `clerk.t3.codes`: `com.t3tools.t3code://callback` is accepted and returns a real `accounts.google.com` OAuth URL; `HarmonyNativeHost.openExternalUrl` opens Huawei System Browser (`com.huawei.hmos.browser`) with zero GMS dependency; `EntryAbility` captures the callback deep link (`com.t3tools.t3code://callback`) to finish Clerk session exchange.
+- **Official 6-Theme OKLCH Engine (`runtime/src/ohosThemes.ts`, `commons/t3runtime/src/main/ets/store/Theme.ets`)**:
+  - Uses `@t3tools/shared/mobileTheme` to render all 6 official themes (`t3-code`, `t3-chat`, `grove`, `ocean`, `ember`, `iris`) in Light & Dark modes + 3 text sizes (`Compact / Default / Large`) + deterministic 18-hue project monograms.
+- **Official Chat & Workspace UI Parity**:
+  - Pure-black `WelcomeScreen` hero, grouped Project Folders + `Active / All / Settled / Archived` filters, collapsible `✦ Thought` and `$ Used N tools` activity groups, Proposed Plan approval card, rich `user_input` question cards, inline Markdown + code Copy + tables, floating rounded `Composer` with live `Model & Permissions` picker (`low / medium / high`, `Supervised / Auto edits / Auto / Full access`, `Build / Plan`), `getThreadDiff` file switcher + inline `"Comment to Agent"`.
+- **Multi-Device Verification (All 3 Breakpoints Live-Verified, 0 Crashes)**:
+  - Fixed tablet/foldable cold-launch breakpoint race by attaching `.onAreaChange` (exact `vp` width) to the root container in `Index.ets` + post-`loadContent` sync in `EntryAbility.ets`, widening sidebars (`328vp` tablet / `288vp` foldable) so all 4 filter pills fit unclipped, and centering overlays at `maxWidth: 680vp`.
+  - Verified live on `Mate 90 Pro` (`compact`, phone), `Mate X8` unfolded (`2340×2424`, `749vp`, `medium` 2-pane), and `13" Tablet` (`2880×1920`, `1440vp`, `expanded` 3-pane Light + `Iris` Dark).
+
+Next optional enhancements:
+- Native voice dictation (Core Speech Kit), HarmonyOS Push Kit remote notifications, and native GPU terminal renderer (libghostty N-API).

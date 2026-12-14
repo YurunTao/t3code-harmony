@@ -1,5 +1,5 @@
 /**
- * Public API of the `chats` feature HAR (Phase 1).
+ * Public API of the `chats` feature HAR.
  */
 
 export { SessionList } from "./src/main/ets/SessionList.ets";
@@ -8,3 +8,4 @@ export { Composer } from "./src/main/ets/Composer.ets";
 export { MarkdownView } from "./src/main/ets/MarkdownView.ets";
 export { NewChatSheet } from "./src/main/ets/NewChatSheet.ets";
 export { ApprovalCard } from "./src/main/ets/ApprovalCard.ets";
+export { ModelPickerSheet } from "./src/main/ets/ModelPickerSheet.ets";

@@ -1,5 +1,6 @@
 /**
- * New-chat sheet: choose project, provider, model, and optional title, then emit `CreateThreadOptions`.
+ * Official New-Chat sheet: select project (with monogram), scrollable agent providers, model,
+ * interaction mode (Build / Plan), runtime mode (Full / Auto / Supervised), and optional title.
  */
 
 import {
@@ -7,26 +8,57 @@ import {
   type CreateThreadOptions,
   type ProjectRow,
   type ProviderInfoView,
+  type ProviderModelView,
 } from "t3runtime";
 
 @ComponentV2
 export struct NewChatSheet {
   @Param projects: ProjectRow[] = [];
   @Param providers: ProviderInfoView[] = [];
+  @Param initialProjectId: string = "";
   @Event onCreate: (options: CreateThreadOptions) => void = (): void => {};
   @Event onDismiss: () => void = (): void => {};
 
   @Local selectedProjectId: string = "";
   @Local selectedProviderId: string = "";
+  @Local selectedModelId: string = "";
+  @Local interactionMode: "default" | "plan" = "default";
+  @Local runtimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access" = "full-access";
   @Local titleDraft: string = "";
 
   aboutToAppear(): void {
-    if (this.selectedProjectId.length === 0 && this.projects.length > 0) {
+    if (this.initialProjectId.length > 0) {
+      this.selectedProjectId = this.initialProjectId;
+    } else if (this.selectedProjectId.length === 0 && this.projects.length > 0) {
       this.selectedProjectId = this.projects[0].id;
     }
     if (this.selectedProviderId.length === 0 && this.providers.length > 0) {
-      this.selectedProviderId = this.providers[0].instanceId;
+      this.pickProvider(this.providers[0]);
     }
+  }
+
+  private pickProvider(provider: ProviderInfoView): void {
+    this.selectedProviderId = provider.instanceId;
+    this.selectedModelId =
+      provider.defaultModel.length > 0
+        ? provider.defaultModel
+        : provider.models.length > 0
+          ? provider.models[0].id
+          : "";
+  }
+
+  private selectedProvider(): ProviderInfoView | null {
+    for (let i = 0; i < this.providers.length; i++) {
+      if (this.providers[i].instanceId === this.selectedProviderId) {
+        return this.providers[i];
+      }
+    }
+    return this.providers.length > 0 ? this.providers[0] : null;
+  }
+
+  private currentModels(): ProviderModelView[] {
+    const p = this.selectedProvider();
+    return p !== null ? p.models : [];
   }
 
   private submit(): void {
@@ -37,114 +69,280 @@ export struct NewChatSheet {
       projectId: this.selectedProjectId,
       title: this.titleDraft.trim().length > 0 ? this.titleDraft.trim() : undefined,
       providerInstanceId: this.selectedProviderId.length > 0 ? this.selectedProviderId : undefined,
+      model: this.selectedModelId.length > 0 ? this.selectedModelId : undefined,
+      runtimeMode: this.runtimeMode,
+      interactionMode: this.interactionMode,
     };
     this.onCreate(opts);
   }
 
   build() {
     Column({ space: 12 }) {
-      Text("Title (optional)")
-        .fontSize(12)
-        .fontColor(themeStore.textMuted)
-        .width("100%")
-
-      TextInput({ placeholder: "New chat", text: this.titleDraft })
-        .fontSize(14)
-        .width("100%")
-        .backgroundColor(themeStore.colors.input ?? themeStore.surface)
-        .fontColor(themeStore.text)
-        .onChange((value: string) => {
-          this.titleDraft = value;
-        })
-
-      Text("Project")
-        .fontSize(12)
-        .fontColor(themeStore.textMuted)
-        .width("100%")
-
-      if (this.projects.length === 0) {
-        Text("No projects found on this environment yet.")
-          .fontSize(13)
-          .fontColor(themeStore.textMuted)
+      Scroll() {
+        Column({ space: 14 }) {
+          Column({ space: 6 }) {
+            Text("TITLE (OPTIONAL)")
+              .fontSize(11)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(themeStore.p.muted)
+              .width("100%")
+            TextInput({ placeholder: "New chat", text: this.titleDraft })
+              .fontSize(14)
+              .height(42)
+              .borderRadius(14)
+              .width("100%")
+              .backgroundColor(themeStore.p.inputBackground)
+              .fontColor(themeStore.p.foreground)
+              .placeholderColor(themeStore.p.placeholder)
+              .onChange((value: string) => {
+                this.titleDraft = value;
+              })
+          }
           .width("100%")
-      } else {
-        List({ space: 6 }) {
-          ForEach(this.projects, (project: ProjectRow) => {
-            ListItem() {
-              Row() {
-                Column({ space: 2 }) {
-                  Text(project.title)
-                    .fontSize(15)
-                    .fontColor(themeStore.text)
-                  if (project.workspaceRoot.length > 0) {
-                    Text(project.workspaceRoot)
-                      .fontSize(11)
-                      .fontColor(themeStore.textMuted)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+          // Project picker
+          Column({ space: 6 }) {
+            Text(`PROJECT (${this.projects.length})`)
+              .fontSize(11)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(themeStore.p.muted)
+              .width("100%")
+
+            if (this.projects.length === 0) {
+              Text("No projects found on this environment yet.")
+                .fontSize(13)
+                .fontColor(themeStore.p.muted)
+                .width("100%")
+            } else {
+              Column({ space: 6 }) {
+                ForEach(this.projects, (project: ProjectRow) => {
+                  Row({ space: 10 }) {
+                    Column() {
+                      Text(project.monogramInitial)
+                        .fontSize(12)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(project.monogramFg)
+                    }
+                    .width(28)
+                    .height(28)
+                    .borderRadius(8)
+                    .backgroundColor(project.monogramBg)
+                    .justifyContent(FlexAlign.Center)
+                    .alignItems(HorizontalAlign.Center)
+
+                    Column({ space: 2 }) {
+                      Text(project.title)
+                        .fontSize(15)
+                        .fontWeight(project.id === this.selectedProjectId ? FontWeight.Bold : FontWeight.Medium)
+                        .fontColor(themeStore.p.foreground)
+                      if (project.workspaceRoot.length > 0) {
+                        Text(project.workspaceRoot)
+                          .fontSize(11)
+                          .fontColor(themeStore.p.muted)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+
+                    if (project.id === this.selectedProjectId) {
+                      Text("✓")
+                        .fontSize(16)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(themeStore.p.primary)
+                    }
                   }
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-                if (project.id === this.selectedProjectId) {
-                  Text("✓").fontSize(15).fontColor(themeStore.accent)
-                }
+                  .width("100%")
+                  .padding(12)
+                  .backgroundColor(
+                    project.id === this.selectedProjectId
+                      ? themeStore.p.threadSelected
+                      : themeStore.p.groupedCard,
+                  )
+                  .borderRadius(14)
+                  .border({
+                    width: 1,
+                    color:
+                      project.id === this.selectedProjectId
+                        ? themeStore.p.primary
+                        : themeStore.p.borderSubtle,
+                  })
+                  .onClick(() => {
+                    this.selectedProjectId = project.id;
+                  })
+                }, (project: ProjectRow) => `${project.id}-${project.id === this.selectedProjectId ? 1 : 0}`)
               }
               .width("100%")
-              .padding(12)
-              .backgroundColor(
-                project.id === this.selectedProjectId
-                  ? (themeStore.colors.accentSurface ?? themeStore.surface)
-                  : themeStore.surface,
-              )
-              .borderRadius(8)
-              .onClick(() => {
-                this.selectedProjectId = project.id;
-              })
             }
-          }, (project: ProjectRow) => project.id)
-        }
-        .layoutWeight(1)
-      }
-
-      if (this.providers.length > 0) {
-        Text("Agent Provider")
-          .fontSize(12)
-          .fontColor(themeStore.textMuted)
+          }
           .width("100%")
 
-        Row({ space: 8 }) {
-          ForEach(this.providers, (provider: ProviderInfoView) => {
-            Button(provider.displayName)
+          // Horizontally scrollable Agent Providers
+          if (this.providers.length > 0) {
+            Column({ space: 6 }) {
+              Text(`AGENT PROVIDER (${this.providers.length})`)
+                .fontSize(11)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(themeStore.p.muted)
+                .width("100%")
+
+              Scroll() {
+                Row({ space: 8 }) {
+                  ForEach(this.providers, (provider: ProviderInfoView) => {
+                    Button(provider.displayName)
+                      .fontSize(13)
+                      .height(34)
+                      .borderRadius(12)
+                      .backgroundColor(
+                        provider.instanceId === this.selectedProviderId
+                          ? themeStore.p.primary
+                          : themeStore.p.groupedCard,
+                      )
+                      .fontColor(
+                        provider.instanceId === this.selectedProviderId
+                          ? themeStore.p.primaryForeground
+                          : themeStore.p.foreground,
+                      )
+                      .onClick(() => {
+                        this.pickProvider(provider);
+                      })
+                  }, (provider: ProviderInfoView) => `${provider.instanceId}-${provider.instanceId === this.selectedProviderId ? 1 : 0}`)
+                }
+              }
+              .scrollable(ScrollDirection.Horizontal)
+              .scrollBar(BarState.Off)
+              .width("100%")
+            }
+            .width("100%")
+          }
+
+          // Model pills for chosen provider
+          if (this.currentModels().length > 0) {
+            Column({ space: 6 }) {
+              Text("MODEL")
+                .fontSize(11)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(themeStore.p.muted)
+                .width("100%")
+              Scroll() {
+                Row({ space: 6 }) {
+                  ForEach(this.currentModels(), (m: ProviderModelView) => {
+                    Button(m.name)
+                      .fontSize(12)
+                      .height(32)
+                      .borderRadius(12)
+                      .backgroundColor(
+                        m.id === this.selectedModelId ? themeStore.p.primary : themeStore.p.cardAlt,
+                      )
+                      .fontColor(
+                        m.id === this.selectedModelId ? themeStore.p.primaryForeground : themeStore.p.foreground,
+                      )
+                      .onClick(() => {
+                        this.selectedModelId = m.id;
+                      })
+                  }, (m: ProviderModelView) => `${m.id}-${m.id === this.selectedModelId ? 1 : 0}`)
+                }
+              }
+              .scrollable(ScrollDirection.Horizontal)
+              .scrollBar(BarState.Off)
+              .width("100%")
+            }
+            .width("100%")
+          }
+
+          // Mode & Permissions
+          Row({ space: 8 }) {
+            Button("Build")
               .fontSize(12)
-              .backgroundColor(
-                provider.instanceId === this.selectedProviderId
-                  ? themeStore.accent
-                  : (themeStore.colors.secondary ?? themeStore.surface),
+              .height(34)
+              .borderRadius(12)
+              .layoutWeight(1)
+              .backgroundColor(this.interactionMode === "default" ? themeStore.p.primary : themeStore.p.cardAlt)
+              .fontColor(
+                this.interactionMode === "default" ? themeStore.p.primaryForeground : themeStore.p.foreground,
               )
-              .fontColor(provider.instanceId === this.selectedProviderId ? "#ffffff" : themeStore.text)
               .onClick(() => {
-                this.selectedProviderId = provider.instanceId;
+                this.interactionMode = "default";
               })
-          }, (provider: ProviderInfoView) => provider.instanceId)
+            Button("Plan")
+              .fontSize(12)
+              .height(34)
+              .borderRadius(12)
+              .layoutWeight(1)
+              .backgroundColor(this.interactionMode === "plan" ? themeStore.p.input : themeStore.p.cardAlt)
+              .fontColor(this.interactionMode === "plan" ? "#ffffff" : themeStore.p.foreground)
+              .onClick(() => {
+                this.interactionMode = "plan";
+              })
+          }
+          .width("100%")
+
+          Row({ space: 6 }) {
+            Button("Full access")
+              .fontSize(11)
+              .height(32)
+              .borderRadius(10)
+              .layoutWeight(1)
+              .backgroundColor(this.runtimeMode === "full-access" ? themeStore.p.primary : themeStore.p.cardAlt)
+              .fontColor(
+                this.runtimeMode === "full-access" ? themeStore.p.primaryForeground : themeStore.p.foreground,
+              )
+              .onClick(() => {
+                this.runtimeMode = "full-access";
+              })
+            Button("Auto")
+              .fontSize(11)
+              .height(32)
+              .borderRadius(10)
+              .layoutWeight(1)
+              .backgroundColor(this.runtimeMode === "auto" ? themeStore.p.primary : themeStore.p.cardAlt)
+              .fontColor(this.runtimeMode === "auto" ? themeStore.p.primaryForeground : themeStore.p.foreground)
+              .onClick(() => {
+                this.runtimeMode = "auto";
+              })
+            Button("Supervised")
+              .fontSize(11)
+              .height(32)
+              .borderRadius(10)
+              .layoutWeight(1)
+              .backgroundColor(
+                this.runtimeMode === "approval-required" ? themeStore.p.primary : themeStore.p.cardAlt,
+              )
+              .fontColor(
+                this.runtimeMode === "approval-required" ? themeStore.p.primaryForeground : themeStore.p.foreground,
+              )
+              .onClick(() => {
+                this.runtimeMode = "approval-required";
+              })
+          }
+          .width("100%")
         }
         .width("100%")
+        .padding({ bottom: 16 })
       }
+      .layoutWeight(1)
+      .width("100%")
 
-      Row({ space: 12 }) {
+      Row({ space: 10 }) {
         Button("Cancel")
-          .fontSize(14)
+          .fontSize(15)
+          .height(44)
+          .borderRadius(14)
           .layoutWeight(1)
-          .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
-          .fontColor(themeStore.text)
+          .backgroundColor(themeStore.p.cardAlt)
+          .fontColor(themeStore.p.foreground)
           .onClick(() => {
             this.onDismiss();
           })
-        Button("Create")
-          .fontSize(14)
+        Button("Create Chat")
+          .fontSize(15)
+          .fontWeight(FontWeight.Bold)
+          .height(44)
+          .borderRadius(14)
           .layoutWeight(1)
-          .backgroundColor(themeStore.accent)
-          .fontColor("#ffffff")
+          .backgroundColor(themeStore.p.primary)
+          .fontColor(themeStore.p.primaryForeground)
           .enabled(this.selectedProjectId.length > 0)
           .onClick(() => {
             this.submit();
@@ -155,6 +353,6 @@ export struct NewChatSheet {
     .width("100%")
     .layoutWeight(1)
     .padding(16)
-    .backgroundColor(themeStore.colors.canvas ?? themeStore.surface)
+    .backgroundColor(themeStore.p.screen)
   }
 }

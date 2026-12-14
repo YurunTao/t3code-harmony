@@ -3,13 +3,14 @@
  * consumes. Every method maps a runtime need onto a HarmonyOS SDK API 26 kit.
  */
 
+import { common, Want } from "@kit.AbilityKit";
 import { hilog } from "@kit.PerformanceAnalysisKit";
 import { http, webSocket, connection } from "@kit.NetworkKit";
 import { asset } from "@kit.AssetStoreKit";
 import { fileIo as fs } from "@kit.CoreFileKit";
 import { cryptoFramework } from "@kit.CryptoArchitectureKit";
 import { util } from "@kit.ArkTS";
-import { BusinessError, deviceInfo, systemDateTime } from "@kit.BasicServicesKit";
+import { BusinessError, deviceInfo, pasteboard, systemDateTime } from "@kit.BasicServicesKit";
 import {
   type NativeHost,
   type NativeSocketBridge,
@@ -222,6 +223,7 @@ class WebSocketBridge implements NativeSocketBridge {
 export class HarmonyNativeHost implements NativeHost {
   private readonly cacheRoot: string;
   private readonly secureRoot: string;
+  private abilityContext: common.UIAbilityContext | undefined = undefined;
   private netPollTimer: number = -1;
   private lastNetPath: NativeNetworkPath = { status: "unknown", kind: "other" };
   private netListeners: ((path: NativeNetworkPath) => void)[] = [];
@@ -229,10 +231,15 @@ export class HarmonyNativeHost implements NativeHost {
 
   readonly url: NativeUrlProviders = OHOS_URL_PROVIDERS;
 
-  constructor(cacheRoot: string, filesRoot?: string) {
+  constructor(cacheRoot: string, filesRoot?: string, abilityContext?: common.UIAbilityContext) {
     this.cacheRoot = cacheRoot;
     const baseFiles = filesRoot !== undefined && filesRoot.length > 0 ? filesRoot : cacheRoot;
     this.secureRoot = `${baseFiles}/t3-secure`;
+    this.abilityContext = abilityContext;
+  }
+
+  setAbilityContext(ctx: common.UIAbilityContext): void {
+    this.abilityContext = ctx;
   }
 
   // ---- logging ----
@@ -669,5 +676,33 @@ export class HarmonyNativeHost implements NativeHost {
       surface: deviceType === "desktop" ? "desktop" : "mobile",
       appVersion: "",
     };
+  }
+
+  // ---- External browser & clipboard ----
+
+  async openExternalUrl(url: string): Promise<void> {
+    const ctx = this.abilityContext;
+    if (ctx === undefined) {
+      throw new Error("UIAbilityContext is not attached; cannot open browser.");
+    }
+    this.log("info", `Opening external URL in system browser: ${url.slice(0, 120)}`);
+    try {
+      await ctx.openLink(url, { appLinkingOnly: false });
+      return;
+    } catch (openErr) {
+      this.log("warn", `openLink failed, falling back to startAbility(viewData): ${String(openErr)}`);
+    }
+    const want: Want = {
+      action: "ohos.want.action.viewData",
+      entities: ["entity.system.browsable"],
+      uri: url,
+    };
+    await ctx.startAbility(want);
+  }
+
+  async copyToClipboard(text: string): Promise<void> {
+    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+    const systemBoard = pasteboard.getSystemPasteboard();
+    await systemBoard.setData(data);
   }
 }

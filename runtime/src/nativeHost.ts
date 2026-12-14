@@ -145,6 +145,12 @@ export interface NativeHost {
 
   /** Device descriptor reported to the server via `ClientPresentation`. */
   deviceInfo(): NativeDeviceInfo;
+
+  /** Open an external URL in the system browser (used by T3 Connect Google/GitHub OAuth & PR links). */
+  openExternalUrl?(url: string): Promise<void>;
+
+  /** Copy plain text to the system clipboard (used by message/code copy buttons). */
+  copyToClipboard?(text: string): Promise<void>;
 }
 
 export interface NativeDeviceInfo {

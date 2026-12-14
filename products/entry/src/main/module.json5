@@ -29,6 +29,26 @@
               {
                 "scheme": "t3code",
                 "host": "pair"
+              },
+              {
+                "scheme": "t3code",
+                "host": "app"
+              },
+              {
+                "scheme": "t3code",
+                "host": "oauth-callback"
+              },
+              {
+                "scheme": "com.t3tools.t3code",
+                "host": "callback"
+              },
+              {
+                "scheme": "com.t3tools.t3code",
+                "host": "oauth-callback"
+              },
+              {
+                "scheme": "t3nitro",
+                "host": "oauth-callback"
               }
             ]
           }

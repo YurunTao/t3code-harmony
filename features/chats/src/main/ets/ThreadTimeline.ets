@@ -1,140 +1,558 @@
 /**
- * Thread timeline: virtualized `List` of live-streamed `ThreadTimelineItem`s plus pending approval cards.
+ * Official T3 Code thread timeline (`apps/mobile-nitro/src/features/thread/Timeline.tsx` parity):
+ *  - Right-aligned rounded-20 user bubbles with attachment chips, timestamp, and copy button
+ *  - Full-width assistant Markdown prose with copy feedback & timestamp
+ *  - Collapsible Thinking / Reasoning blocks ("Thought ▸" / "Thinking…")
+ *  - Collapsible Tool Activity Groups ("Ran 3 commands ▸", "Edited 2 files ▸") with expandable tool details
+ *  - Proposed Plan cards with 1-tap "Approve & Implement"
+ *  - Pending Approval & User Input question cards
+ *  - Auto-scroll to bottom + floating circular "↓" jump-to-bottom button
  */
 
 import {
+  T3RuntimeClient,
   themeStore,
   type PendingRuntimeRequestView,
   type ThreadTimelineItem,
+  type ToolCallDetailView,
+  type ToolCategoryIcon,
 } from "t3runtime";
 import { MarkdownView } from "./MarkdownView.ets";
 import { ApprovalCard } from "./ApprovalCard.ets";
 
-function roleLabel(item: ThreadTimelineItem): string {
-  if (item.title.length > 0) {
-    return item.title;
+function toolIconGlyph(icon: ToolCategoryIcon): string {
+  if (icon === "command") {
+    return "$";
   }
-  if (item.kind === "user") {
-    return "You";
+  if (icon === "edit") {
+    return "✎";
   }
-  if (item.kind === "assistant") {
-    return "Assistant";
+  if (icon === "read") {
+    return "◎";
   }
-  if (item.kind === "tool") {
-    return "Tool";
+  if (icon === "search") {
+    return "⌕";
   }
-  if (item.kind === "plan") {
-    return "Plan";
+  if (icon === "browser") {
+    return "🌐";
   }
-  return "System";
+  if (icon === "agent") {
+    return "◈";
+  }
+  return "⚙";
+}
+
+function toolStatusColor(status: string): string {
+  if (status === "running") {
+    return themeStore.p.working;
+  }
+  if (status === "failure") {
+    return themeStore.p.danger;
+  }
+  if (status === "success") {
+    return themeStore.p.done;
+  }
+  return themeStore.p.muted;
 }
 
 @ComponentV2
 export struct ThreadTimeline {
+  @Param threadId: string = "";
   @Param items: ThreadTimelineItem[] = [];
   @Param pendingRequests: PendingRuntimeRequestView[] = [];
   @Param isRunning: boolean = false;
+  @Param activeToolLabel: string = "";
+  @Param revision: number = 0;
   @Event onRespondApproval: (requestId: string, decision: string) => void = (): void => {};
+  @Event onSubmitUserInput: (requestId: string, answers: Object) => void = (): void => {};
+  @Event onApprovePlan: (planId: string) => void = (): void => {};
+
+  private scroller: Scroller = new Scroller();
+  @Local expandedIds: Record<string, boolean> = {};
+  @Local copiedId: string = "";
+  @Local atBottom: boolean = true;
+
+  private lastThreadId: string = "";
+  private lastItemCount: number = 0;
+
+  @Monitor("threadId", "revision")
+  onTimelineChange(): void {
+    const switched = this.threadId !== this.lastThreadId;
+    const grew = this.items.length > this.lastItemCount;
+    this.lastThreadId = this.threadId;
+    this.lastItemCount = this.items.length;
+    if (switched) {
+      this.expandedIds = {};
+      this.atBottom = true;
+      setTimeout(() => {
+        this.scrollToBottom();
+      }, 60);
+    } else if (this.atBottom && (grew || this.isRunning)) {
+      setTimeout(() => {
+        this.scrollToBottom();
+      }, 30);
+    }
+  }
+
+  private scrollToBottom(): void {
+    try {
+      this.scroller.scrollEdge(Edge.Bottom);
+      this.atBottom = true;
+    } catch {
+      // scroller not attached yet
+    }
+  }
+
+  private isExpanded(id: string): boolean {
+    return this.expandedIds[id] === true;
+  }
+
+  private toggleExpanded(id: string): void {
+    const next: Record<string, boolean> = {};
+    const keys = Object.keys(this.expandedIds);
+    for (let i = 0; i < keys.length; i++) {
+      next[keys[i]] = this.expandedIds[keys[i]];
+    }
+    next[id] = !this.isExpanded(id);
+    this.expandedIds = next;
+  }
+
+  private copyMessage(id: string, text: string): void {
+    if (text.length === 0) {
+      return;
+    }
+    T3RuntimeClient.shared().copyToClipboard(text).catch(() => undefined);
+    this.copiedId = id;
+    setTimeout(() => {
+      if (this.copiedId === id) {
+        this.copiedId = "";
+      }
+    }, 1300);
+  }
 
   build() {
     Column() {
-      List({ space: 12 }) {
-        ForEach(this.items, (item: ThreadTimelineItem) => {
-          ListItem() {
-            Column({ space: 6 }) {
-              Row({ space: 6 }) {
-                Text(roleLabel(item))
-                  .fontSize(11)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(item.kind === "user" ? themeStore.accent : themeStore.textMuted)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .layoutWeight(1)
-                if (item.toolStatus.length > 0) {
-                  Text(item.toolStatus)
-                    .fontSize(10)
-                    .fontColor(themeStore.textMuted)
-                }
-                if (item.streaming) {
-                  Text("● streaming")
-                    .fontSize(10)
-                    .fontColor(themeStore.accent)
-                }
-              }
-              .width("100%")
+      Stack({ alignContent: Alignment.BottomEnd }) {
+        if (this.items.length === 0 && this.pendingRequests.length === 0) {
+          Column({ space: 8 }) {
+            Text(this.isRunning ? "Starting turn…" : "Start the conversation")
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(themeStore.p.muted)
+            Text("Type a message below or tap the model chip to customize permissions.")
+              .fontSize(13)
+              .fontColor(themeStore.p.tertiary)
+              .textAlign(TextAlign.Center)
+          }
+          .width("100%")
+          .height("100%")
+          .padding(32)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+        } else {
+          List({ space: 10, scroller: this.scroller }) {
+            ForEach(this.items, (item: ThreadTimelineItem) => {
+              ListItem() {
+                if (item.kind === "user") {
+                  // ---- Official right-aligned user bubble ----
+                  Column({ space: 5 }) {
+                    Column({ space: 6 }) {
+                      if (item.attachments.length > 0) {
+                        Row({ space: 6 }) {
+                          ForEach(item.attachments, (name: string) => {
+                            Text(`📎 ${name}`)
+                              .fontSize(11)
+                              .fontColor(themeStore.p.userBubbleForeground)
+                              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                              .borderRadius(8)
+                              .backgroundColor(`${themeStore.p.userBubbleForeground}20`)
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          }, (name: string) => name)
+                        }
+                      }
+                      if (item.text.length > 0) {
+                        MarkdownView({ text: item.text, variant: "userBubble" })
+                      }
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                    .backgroundColor(themeStore.p.userBubble)
+                    .borderRadius(20)
 
-              if (item.kind === "tool") {
-                Column({ space: 4 }) {
-                  Text(item.text)
-                    .fontSize(12)
-                    .fontFamily("monospace")
-                    .fontColor(themeStore.text)
+                    Row({ space: 8 }) {
+                      if (item.displayTime.length > 0) {
+                        Text(item.displayTime)
+                          .fontSize(11)
+                          .fontColor(themeStore.p.tertiary)
+                      }
+                      if (item.text.length > 0) {
+                        Text(this.copiedId === item.id ? "Copied ✓" : "Copy")
+                          .fontSize(11)
+                          .fontColor(this.copiedId === item.id ? themeStore.p.done : themeStore.p.tertiary)
+                          .onClick(() => {
+                            this.copyMessage(item.id, item.text);
+                          })
+                      }
+                    }
+                    .padding({ right: 4 })
+                  }
+                  .width("100%")
+                  .padding({ left: 48, right: 4, top: 4 })
+                  .alignItems(HorizontalAlign.End)
+                } else if (item.kind === "assistant") {
+                  // ---- Official full-width assistant prose ----
+                  Column({ space: 6 }) {
+                    MarkdownView({ text: item.text, variant: "default" })
+
+                    if (!item.streaming) {
+                      Row({ space: 10 }) {
+                        Text(this.copiedId === item.id ? "✓ Copied" : "Copy")
+                          .fontSize(12)
+                          .fontColor(this.copiedId === item.id ? themeStore.p.done : themeStore.p.tertiary)
+                          .onClick(() => {
+                            this.copyMessage(item.id, item.text);
+                          })
+                        if (item.displayTime.length > 0) {
+                          Text(item.displayTime)
+                            .fontSize(12)
+                            .fontColor(themeStore.p.tertiary)
+                        }
+                      }
+                      .padding({ top: 2 })
+                    } else {
+                      Row({ space: 6 }) {
+                        Text("●")
+                          .fontSize(10)
+                          .fontColor(themeStore.p.working)
+                        Text("Streaming…")
+                          .fontSize(11)
+                          .fontColor(themeStore.p.muted)
+                      }
+                    }
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .width("100%")
+                  .padding({ left: 4, right: 4, top: 4, bottom: 6 })
+                } else if (item.kind === "thinking") {
+                  // ---- Collapsible Thinking / Reasoning strip ----
+                  Column({ space: 6 }) {
+                    Row({ space: 8 }) {
+                      Text(item.streaming ? "●" : "✦")
+                        .fontSize(12)
+                        .fontColor(item.streaming ? themeStore.p.working : themeStore.p.muted)
+                      Text(item.title)
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(themeStore.p.muted)
+                      if (!this.isExpanded(item.id) && item.subtitle.length > 0) {
+                        Text(item.subtitle)
+                          .fontSize(12)
+                          .fontColor(themeStore.p.tertiary)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .layoutWeight(1)
+                      } else {
+                        Blank()
+                      }
+                      Text(this.isExpanded(item.id) ? "▾" : "▸")
+                        .fontSize(12)
+                        .fontColor(themeStore.p.tertiary)
+                    }
                     .width("100%")
-                    .maxLines(8)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                }
-                .alignItems(HorizontalAlign.Start)
-                .width("100%")
-                .padding(10)
-                .backgroundColor(themeStore.colors.codeBackground ?? themeStore.surface)
-                .borderRadius(8)
-              } else if (item.kind === "plan") {
-                Column({ space: 4 }) {
-                  MarkdownView({ text: item.text, fontSize: 14 })
-                }
-                .alignItems(HorizontalAlign.Start)
-                .width("100%")
-                .padding(12)
-                .backgroundColor(themeStore.colors.messageSurface ?? themeStore.surface)
-                .borderRadius(8)
-              } else if (item.kind === "user") {
-                Column() {
-                  MarkdownView({ text: item.text })
-                }
-                .alignItems(HorizontalAlign.Start)
-                .width("100%")
-                .padding(10)
-                .backgroundColor(themeStore.colors.messageSurface ?? themeStore.surface)
-                .borderRadius(10)
-              } else {
-                MarkdownView({ text: item.text })
-              }
-            }
-            .alignItems(HorizontalAlign.Start)
-            .width("100%")
-          }
-        }, (item: ThreadTimelineItem) => `${item.id}-${item.text.length}-${item.streaming ? 1 : 0}`)
+                    .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+                    .onClick(() => {
+                      this.toggleExpanded(item.id);
+                    })
 
-        ForEach(this.pendingRequests, (req: PendingRuntimeRequestView) => {
-          ListItem() {
-            ApprovalCard({
-              request: req,
-              onRespond: (requestId: string, decision: string) => {
-                this.onRespondApproval(requestId, decision);
-              },
-            })
+                    if (this.isExpanded(item.id) && item.text.length > 0) {
+                      Text(item.text)
+                        .fontSize(13)
+                        .lineHeight(19)
+                        .fontColor(themeStore.p.muted)
+                        .width("100%")
+                        .padding({ left: 12, right: 12, bottom: 10 })
+                        .copyOption(CopyOptions.LocalDevice)
+                    }
+                  }
+                  .width("100%")
+                  .borderRadius(12)
+                  .backgroundColor(themeStore.p.subtle)
+                } else if (item.kind === "tool_group") {
+                  // ---- Official Collapsible Tool Activity Group ----
+                  Column({ space: 4 }) {
+                    Row({ space: 8 }) {
+                      Text(toolIconGlyph(item.icon))
+                        .fontSize(12)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(toolStatusColor(item.toolStatus))
+                        .width(18)
+                        .textAlign(TextAlign.Center)
+
+                      Text(item.title)
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(item.streaming ? themeStore.p.foreground : themeStore.p.muted)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+                      if (item.subtitle.length > 0 && item.subtitle !== item.title) {
+                        Text(item.subtitle)
+                          .fontSize(12)
+                          .fontColor(themeStore.p.tertiary)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .layoutWeight(1)
+                      } else {
+                        Blank()
+                      }
+
+                      if (item.streaming) {
+                        Text("●")
+                          .fontSize(9)
+                          .fontColor(themeStore.p.working)
+                      }
+                      Text(this.isExpanded(item.id) ? "▾" : "▸")
+                        .fontSize(12)
+                        .fontColor(themeStore.p.tertiary)
+                    }
+                    .width("100%")
+                    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+                    .onClick(() => {
+                      this.toggleExpanded(item.id);
+                    })
+
+                    if (this.isExpanded(item.id)) {
+                      Column({ space: 4 }) {
+                        ForEach(item.toolCalls, (tc: ToolCallDetailView) => {
+                          Column({ space: 4 }) {
+                            Row({ space: 6 }) {
+                              Text(toolIconGlyph(tc.icon))
+                                .fontSize(11)
+                                .fontColor(toolStatusColor(tc.status))
+                                .width(16)
+                                .textAlign(TextAlign.Center)
+                              Text(tc.title)
+                                .fontSize(13)
+                                .fontColor(themeStore.p.secondary)
+                                .maxLines(1)
+                                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                                .layoutWeight(1)
+                              Text(
+                                tc.status === "failure"
+                                  ? "✕"
+                                  : tc.status === "running"
+                                    ? "…"
+                                    : "✓",
+                              )
+                                .fontSize(11)
+                                .fontColor(toolStatusColor(tc.status))
+                              if (tc.command.length > 0 || tc.output.length > 0) {
+                                Text(this.isExpanded(tc.id) ? "▾" : "▸")
+                                  .fontSize(11)
+                                  .fontColor(themeStore.p.tertiary)
+                              }
+                            }
+                            .width("100%")
+                            .padding({ left: 8, right: 8, top: 5, bottom: 5 })
+                            .onClick(() => {
+                              if (tc.command.length > 0 || tc.output.length > 0) {
+                                this.toggleExpanded(tc.id);
+                              }
+                            })
+
+                            if (this.isExpanded(tc.id)) {
+                              Column({ space: 6 }) {
+                                if (tc.command.length > 0) {
+                                  Text(`$ ${tc.command}`)
+                                    .fontSize(12)
+                                    .fontFamily("monospace")
+                                    .fontColor(themeStore.p.foreground)
+                                    .width("100%")
+                                    .copyOption(CopyOptions.LocalDevice)
+                                }
+                                if (tc.output.length > 0) {
+                                  Scroll() {
+                                    Text(tc.output)
+                                      .fontSize(11)
+                                      .lineHeight(16)
+                                      .fontFamily("monospace")
+                                      .fontColor(themeStore.p.muted)
+                                      .width("100%")
+                                      .copyOption(CopyOptions.LocalDevice)
+                                  }
+                                  .constraintSize({ maxHeight: 180 })
+                                  .width("100%")
+                                }
+                              }
+                              .width("100%")
+                              .padding(8)
+                              .borderRadius(10)
+                              .backgroundColor(themeStore.p.codeBackground)
+                            }
+                          }
+                          .width("100%")
+                          .borderRadius(10)
+                          .backgroundColor(themeStore.p.card)
+                        }, (tc: ToolCallDetailView) => `${tc.id}-${tc.status}-${this.isExpanded(tc.id) ? 1 : 0}`)
+                      }
+                      .width("100%")
+                      .padding({ left: 8, right: 8, bottom: 8 })
+                    }
+                  }
+                  .width("100%")
+                  .borderRadius(14)
+                  .backgroundColor(themeStore.p.subtle)
+                  .border({ width: 1, color: themeStore.p.borderSubtle })
+                } else if (item.kind === "plan") {
+                  // ---- Official Proposed Plan card ----
+                  Column({ space: 10 }) {
+                    Row({ space: 6 }) {
+                      Text("PROPOSED PLAN")
+                        .fontSize(11)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(themeStore.p.input)
+                        .layoutWeight(1)
+                      if (item.toolStatus.length > 0) {
+                        Text(item.toolStatus)
+                          .fontSize(11)
+                          .fontColor(themeStore.p.muted)
+                      }
+                    }
+                    .width("100%")
+
+                    if (item.title.length > 0) {
+                      Text(item.title)
+                        .fontSize(17)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(themeStore.p.foreground)
+                        .width("100%")
+                    }
+
+                    MarkdownView({ text: item.text, fontSize: themeStore.bodyFontSize - 1 })
+
+                    if (item.planId.length > 0 && item.toolStatus !== "implemented") {
+                      Button("Approve & Implement")
+                        .width("100%")
+                        .height(42)
+                        .fontSize(14)
+                        .fontWeight(FontWeight.Bold)
+                        .borderRadius(14)
+                        .backgroundColor(themeStore.p.primary)
+                        .fontColor(themeStore.p.primaryForeground)
+                        .onClick(() => {
+                          this.onApprovePlan(item.planId);
+                        })
+                    }
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .width("100%")
+                  .padding(14)
+                  .borderRadius(18)
+                  .backgroundColor(themeStore.p.groupedCard)
+                  .border({ width: 1, color: themeStore.p.border })
+                } else if (item.kind === "divider") {
+                  // ---- Context / model-switch divider pill ----
+                  Row({ space: 8 }) {
+                    Divider().layoutWeight(1).color(themeStore.p.borderSubtle)
+                    Text(item.title.length > 0 ? item.title : item.text)
+                      .fontSize(11)
+                      .fontColor(themeStore.p.tertiary)
+                      .maxLines(1)
+                    Divider().layoutWeight(1).color(themeStore.p.borderSubtle)
+                  }
+                  .width("100%")
+                  .padding({ top: 6, bottom: 6 })
+                } else {
+                  // ---- Fallback system / legacy tool notice ----
+                  Column({ space: 4 }) {
+                    if (item.title.length > 0) {
+                      Text(item.title)
+                        .fontSize(12)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(themeStore.p.muted)
+                    }
+                    MarkdownView({ text: item.text, fontSize: themeStore.bodyFontSize - 1 })
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .width("100%")
+                  .padding(10)
+                  .borderRadius(12)
+                  .backgroundColor(themeStore.p.subtle)
+                }
+              }
+            }, (item: ThreadTimelineItem) => `${item.id}-${item.text.length}-${item.toolCalls.length}-${item.streaming ? 1 : 0}-${this.isExpanded(item.id) ? 1 : 0}-${this.copiedId === item.id ? 1 : 0}`)
+
+            ForEach(this.pendingRequests, (req: PendingRuntimeRequestView) => {
+              ListItem() {
+                ApprovalCard({
+                  request: req,
+                  onRespond: (requestId: string, decision: string) => {
+                    this.onRespondApproval(requestId, decision);
+                  },
+                  onSubmitUserInput: (requestId: string, answers: Object) => {
+                    this.onSubmitUserInput(requestId, answers);
+                  },
+                })
+              }
+            }, (req: PendingRuntimeRequestView) => req.requestId)
           }
-        }, (req: PendingRuntimeRequestView) => req.requestId)
+          .width("100%")
+          .height("100%")
+          .padding({ left: 12, right: 12, top: 8, bottom: 16 })
+          .scrollBar(BarState.Auto)
+          .onReachEnd(() => {
+            this.atBottom = true;
+          })
+          .onScrollIndex((_start: number, end: number) => {
+            const total = this.items.length + this.pendingRequests.length;
+            this.atBottom = end >= total - 2;
+          })
+        }
+
+        // Floating Jump-to-Bottom button when scrolled up
+        if (!this.atBottom && this.items.length > 3) {
+          Button("↓")
+            .fontSize(16)
+            .fontWeight(FontWeight.Bold)
+            .width(38)
+            .height(38)
+            .padding(0)
+            .borderRadius(19)
+            .backgroundColor(themeStore.p.groupedCard)
+            .fontColor(themeStore.p.foreground)
+            .border({ width: 1, color: themeStore.p.border })
+            .margin({ right: 14, bottom: 12 })
+            .onClick(() => {
+              this.scrollToBottom();
+            })
+        }
       }
       .width("100%")
       .layoutWeight(1)
-      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-      .scrollBar(BarState.Auto)
 
+      // Live working status strip (shows exact active tool or thinking status)
       if (this.isRunning) {
-        Row({ space: 6 }) {
-          Text("●")
-            .fontSize(11)
-            .fontColor(themeStore.accent)
-          Text("Agent working…")
+        Row({ space: 8 }) {
+          Column()
+            .width(8)
+            .height(8)
+            .borderRadius(4)
+            .backgroundColor(themeStore.p.working)
+          Text(this.activeToolLabel.length > 0 ? this.activeToolLabel : "Agent working…")
             .fontSize(12)
-            .fontColor(themeStore.textMuted)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(themeStore.p.muted)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
         }
         .width("100%")
-        .padding({ left: 14, right: 14, top: 4, bottom: 4 })
+        .padding({ left: 16, right: 16, top: 5, bottom: 3 })
       }
     }
     .width("100%")
     .layoutWeight(1)
+    .backgroundColor(themeStore.p.screen)
   }
 }
