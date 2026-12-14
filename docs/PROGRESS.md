@@ -128,6 +128,21 @@ device classes** (Release signed HAP `5.71 MB`, `modules.abc` `5.62 MB`, idle/ba
   - Coalesced consecutive `thinking` + `tool` items between messages into a single ~24vp borderless inline strip (`✎ 7 tools 5 reads · 1 edit · 1 cmd ▸`), collapsed by default with tap-to-expand details.
 - **Verification**: 30/30 Node smoke tests PASS, Release signed HAP `5.84 MB` (0 errors), verified live on both `Mate 90 Pro` phone and `MatePad Pro 13` tablet with 0 new crashes.
 
+### Phase 8 — Real-Device Polish, Localization, Queue UI, Collapsible Panes, Icon & Interactive Questions ✅
+- **Dynamic Reasoning Effort, Draft & Scroll Preservation, Transitions & Native Voice Input**:
+  - Replaced hardcoded effort lists with live server `modelCapabilityProfiles` (`low` / `medium` / `high` / `xhigh` / `max`), filtered synthetic `"Background task completed."` messages into collapsed activity strips, added persistent per-thread `ComposerDraftStore`, preserved scroll state across tab/settings transitions, added smooth ArkUI transitions, and integrated on-device HarmonyOS **`CoreSpeechKit`** (`recognitionMode: 0`) voice dictation (`VoiceInputManager.ets`).
+- **Complete Chinese Localization**:
+  - Localized all 28 `.ets` files across `chats`, `workspace`, `forge`, `settings`, `t3runtime`, and `entry`, including all 11 live server settings pages and reactive runtime status/tool/effort/time formatters (`I18n.ets`).
+- **Queued Messages UI (`QueuedMessagesBar.ets`)**:
+  - Full official-parity queued message tray with inline Composer edit banner, live Queue/Steer toggle, Send Now / Promote / Reorder / Remove / Resume Queue controls, and `activeRunId` fix excluding queued runs.
+- **Collapsible Sidebars (`WorkspaceShell.ets`, `SettingsHub.ets`, `Index.ets`)**:
+  - Added smooth 220ms collapsible left sidebar & right inspector toggles for tablet and foldable layouts with fixed-width inner columns so content never squishes during animation.
+- **Official Layered App Icon (`layered_image.json`)**:
+  - Generated 1024×1024 HarmonyOS NEXT layered icon (`background.png` + 3D beveled `T3` `foreground.png` with `HarmonyOS Sans` badge in the bottom-right `2/3` safe zone) plus 512×512 `startIcon.png`.
+- **Interactive Question & Approval Cards (`PendingUserInputCard.ets`, `ApprovalCard.ets`, `projectors.ts`)**:
+  - Fixed v2 protocol projection to join `runtimeRequests[]` against `turnItems` (`user_input_request` & `approval_request`) by `requestId`, added resolved `question_answer` history rows in `ThreadTimeline`, and docked collapsible `PendingUserInputCard` (single/multi-select, custom answers, `dismissUserInput`) + `ApprovalCard` directly above the Composer.
+- **Verification**: 37/37 offline Node smoke tests PASS, Release signed HAP `6.31 MB` (0 errors), live-verified on real HarmonyOS NEXT phone and tablet.
+
 ---
 
 ## Gate 0 — Emulator & Live Server Verification ✅ PASSED

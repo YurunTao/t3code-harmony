@@ -1,164 +1,134 @@
-# T3 Code — HarmonyOS
+<p align="center">
+  <img src="products/entry/src/main/resources/base/media/startIcon.png" alt="T3 Code HarmonyOS" width="112" height="112" />
+</p>
 
-A native **HarmonyOS** client for the [`t3`](https://github.com/t3dotcode/t3) coding-agent server, built
-with **Plan A2**: pure ArkUI V2 screens driven by the official `@t3tools/client-runtime` connection graph,
-with the platform's high-complexity rich views (terminal, previews) delegated to isolated `ArkWeb`
-micro-components later.
+<h1 align="center">T3 Code — HarmonyOS</h1>
 
-The goal is one HAP that runs on **phone, foldable, tablet, and HarmonyOS 2in1 PC**, giving full remote
-control of a `t3` server running on a desktop or VPS — no React Native, no browser shell, no rewritten
-protocol layer.
+<p align="center">
+  A native <strong>HarmonyOS NEXT</strong> remote-control client for the
+  <a href="https://github.com/pingdotgg/t3code">T3 Code</a> coding-agent server.<br/>
+  Pure ArkUI V2 UI driven by the official <code>@t3tools/client-runtime</code> connection graph.
+</p>
 
-> **Status: runtime verified; core builds on SDK API 26; Phase 1–4 feature modules scaffolded & integrated.**
-> The client-runtime graph is bundled, adapted to HarmonyOS kits, and proven to build and run offline via a
-> Node smoke test; the `T3Runtime` facade (shell / commands / thread snapshots) is verified the same way. The
-> core (`t3runtime`, `uikit`, `entry`) compiles in DevEco 26 / SDK API 26 (`hvigorw assembleHap`). The Phase
-> 1–4 feature HARs (`chats`, `workspace`, `forge`, `settings`) and the entry integration that composes them are
-> built as a **structural scaffold** — they need the on-device build/iteration pass (Gate 0) in
-> [`docs/PROGRESS.md`](docs/PROGRESS.md), since this environment has no ArkTS compiler or device. Phase 2–4
-> data wiring (git/diff/forge facade APIs) and device features (Share/Live-View/Form kits) are the next layer.
+---
+
+## Highlights
+
+- **Zero rewritten protocol**: Bundles the real upstream `@t3tools/client-runtime`, `@t3tools/contracts`, `@t3tools/shared`, `effect`, and `@noble/curves` ES256 DPoP relay signer into one minified ES2021 ESM module (`t3runtime.js`, ~1.7 MB) on top of a ~20-method HarmonyOS native host bridge.
+- **One HAP for Phone, Foldable, Tablet & 2in1**:
+  - Compact Phone (`<600vp`): bottom navigation bar, hierarchical back navigation (`onBackPress`), full-screen edge-to-edge immersion.
+  - Foldable (`600–840vp`) & Tablet / 2in1 (`>=840vp`): responsive 2-pane / 3-pane `WorkspaceShell` with **collapsible left sidebar & right inspector** toggles and centered `680vp` overlays.
+- **T3 Connect & Local Pairing**:
+  - Direct local LAN pairing (`t3 pair` URL paste, manual Host + Code, or `@kit.ScanKit` QR scanner) with native `webSocket.connect(url, { header })` direct auth headers (`directWebSocketHeaders: true`).
+  - **T3 Connect** cloud account sign-in via Google OAuth, GitHub OAuth (Huawei System Browser, zero GMS), and Email OTP / Password, plus cloud environment discovery and Host Request approvals.
+- **Official Chat & Agent Workflow Parity**:
+  - Virtualized 120Hz `ThreadTimeline` (`LazyForEach` + LRU-cached native Markdown renderer), compact default-collapsed Thinking & Tool Activity strips, Proposed Plan approval cards, and full-screen `ImageLightbox`.
+  - **Interactive Question & Approval Cards**: docked `PendingUserInputCard` above the Composer (single/multi-select, custom answers, collapse pill, dismiss support) + `ApprovalCard` + resolved Q&A history in the timeline.
+  - **Queued Messages**: live `QueuedMessagesBar`, inline Composer edit mode, and Queue / Steer dispatch switching.
+  - **Dynamic Model & Reasoning Effort**: server-driven capability profiles (`low` / `medium` / `high` / `xhigh` / `max`), per-thread persistent drafts, and native HarmonyOS **`CoreSpeechKit`** on-device voice dictation.
+- **Workspace & Forge**:
+  - Git status & commit history, native LCS file Diff viewer with inline `"Comment to Agent"`, remote File Browser, live PTY Terminal, ArkWeb Preview, Pull Requests, Issues, Workflows, and live Usage Quotas + Cost/Token Analytics.
+- **Full 21-Page Settings Hub & Localization**:
+  - Searchable Master-Detail Settings Hub syncing both local client preferences and live server config (`server.getConfig` / `server.updateSettings`), 6 official OKLCH themes (`t3-code`, `t3-chat`, `grove`, `ocean`, `ember`, `iris`) in Light & Dark modes, and complete **Chinese / English** reactive localization (`@kit.LocalizationKit`).
+- **Low-Power Native Runtime**: Event-driven `connection.createNetConnection()`, background suspension of WebSocket UI projections, async `@kit.CoreFileKit` I/O, and Release HAP signing (~6.3 MB).
 
 ---
 
 ## Architecture
 
+```text
+┌─ products/entry (HAP) ─────────────────────────────────────────────────────┐
+│  EntryAbility (runtime start, edge-to-edge immersion, avoidArea, deeplink) │
+│  pages/Index  (responsive WorkspaceShell + docked Request/Queue/Composer)  │
+├─ feature HARs ─────────────────────────────────────────────────────────────┤
+│  chats:     SessionList · ThreadTimeline · Composer · MarkdownView ·       │
+│             PendingUserInputCard · ApprovalCard · QueuedMessagesBar ·      │
+│             ModelPickerSheet · NewChatSheet · ImageLightbox                │
+│  workspace: GitPanel · DiffReviewView · FileBrowser · TerminalView ·       │
+│             PreviewView · WorkspaceStore                                   │
+│  forge:     PullRequestList · IssueList · WorkflowView · UsageDashboard    │
+│  settings:  SettingsHub · ClientPreferencePages · ServerSettingsPages ·    │
+│             WelcomeScreen · T3ConnectScreen · PairingScreen ·              │
+│             EnvironmentList · ThemeSettings                                │
+├─ commons/uikit (HAR) ──────────────────────────────────────────────────────┤
+│  Breakpoints.ets (compact / medium / expanded) · WorkspaceShell.ets        │
+├─ commons/t3runtime (HAR) ──────────────────────────────────────────────────┤
+│  src/main/js/t3runtime.js  ← bundled @t3tools/client-runtime + contracts   │
+│  src/main/ets/                                                             │
+│    HarmonyNativeHost.ets   ← NativeHost on HarmonyOS Kits (SDK API 12–26)  │
+│    VoiceInputManager.ets   ← CoreSpeechKit on-device speech recognition    │
+│    T3RuntimeClient.ets     ← ArkTS singleton facade                        │
+│    store/{Theme,I18n,Preferences,DraftStore,ServerSettingsStore,Stores}.ets│
+└────────────────────────────────────────────────────────────────────────────┘
 ```
-┌─ products/entry (HAP) ───────────────────────────────────────────────┐
-│  EntryAbility (runtime start, window→breakpoint, colorMode→theme,      │
-│  deeplink) · pages/Index (composes the feature HARs into WorkspaceShell)│
-├─ feature HARs ───────────────────────────────────────────────────────┤
-│  chats:     SessionList · ThreadTimeline · Composer · MarkdownView ·    │
-│             NewChatSheet · ApprovalCard                                 │
-│  workspace: GitPanel · DiffReviewView · FileBrowser · TerminalView ·    │
-│             PreviewView · WorkspaceStore                                │
-│  forge:     PullRequestList · IssueList · WorkflowView · UsageDashboard │
-│  settings:  PairingScreen · EnvironmentList · ThemeSettings             │
-├─ commons/uikit (HAR) ────────────────────────────────────────────────┤
-│  Breakpoint.ets (compact/medium/expanded) · WorkspaceShell.ets        │
-├─ commons/t3runtime (HAR) ────────────────────────────────────────────┤
-│  src/main/js/t3runtime.js  ← bundled @t3tools/client-runtime +         │
-│                              contracts + shared + effect + noble       │
-│  src/main/ets/                                                         │
-│    HarmonyNativeHost.ets ← NativeHost on HarmonyOS kits (SDK API 26)   │
-│    T3RuntimeClient.ets   ← ArkTS singleton (getRuntime)                │
-│    store/{Theme,Models,Stores}.ets ← @ObservedV2 state ← facade        │
-│    AppStateManager.ets   ← foreground/background signal source         │
-└────────────────────────────────────────────────────────────────────────┘
-```
-
-The runtime never rewrites T3's protocol. `tools/bundle-client-runtime.mjs` bundles the real
-`@t3tools/client-runtime` (resolved from a sibling `t3code-check` checkout) into a single ESM file. The
-ArkTS layer implements a small `NativeHost` contract — WebSocket with handshake headers, HTTP, secure
-storage, file cache, crypto, network/app-state signals — and the bundled `Connection.layerWithOptions`
-graph runs on top of it through a `ManagedRuntime`. The `T3Runtime` facade exposes shell/command/thread
- APIs as Promises + callbacks; `@ObservedV2` stores in `t3runtime/store` bridge those to ArkUI V2.
-
-### Why this shape works
-
-- **`client-runtime` is UI-agnostic.** Web, desktop, and mobile all share it; it only needs a platform
-  host for transport, storage, and signals. That host is ~20 methods, not a protocol reimplementation.
-- **`directWebSocketHeaders: true`.** HarmonyOS `webSocket.connect(url, { header })` carries `Authorization`
-  / `DPoP` natively, so the client skips the browser-only websocket-ticket round trip.
-- **DPoP in pure JS.** The relay signer uses `@noble/curves` P-256, mirroring the server's verification in
-  `packages/shared/src/dpop.ts` byte-for-byte — no keystore native module required.
 
 ---
 
 ## Prerequisites
 
-| Need | Why |
+| Requirement | Purpose |
 | --- | --- |
-| **DevEco Studio 5.0+** (HarmonyOS NEXT SDK, API 12+) | Build/sign/run the HAP |
-| **Node.js 18+** | Run the bundler and the smoke test |
-| **A sibling `t3code-check` checkout** of `t3` | The bundler resolves `@t3tools/*` from `../t3code-check/packages/*` via junctions |
-| **A running `t3` server** (desktop or VPS) | Pair against it from the debug page |
+| **DevEco Studio 5.0+** (HarmonyOS NEXT SDK API 12+, tested on SDK API 26) | Build, sign, and deploy the HAP |
+| **Node.js 18+** | Run the esbuild bundler, smoke tests, and `tools/dev-build.mjs` |
+| **Sibling `t3code` checkout** *(only needed when rebuilding `t3runtime.js`)* | `tools/bundle-client-runtime.mjs` resolves `@t3tools/*` from `../t3code-check/packages` (or `T3CODE_PACKAGES`) |
+| **A running T3 Code server** (desktop / VPS) or **T3 Connect** account | Target environment to control remotely |
 
-The bundler expects `t3code-check` to sit next to this repo:
-
-```
-<workspace>/
-  ├─ t3code-check\      ← the t3 monorepo (source of @t3tools/*)
-  └─ t3code-harmony\    ← this repo
-```
-
-If your layout differs, set the path in `tools/bundle-client-runtime.mjs` (`repoRoot`/junction targets).
+> `commons/t3runtime/src/main/js/t3runtime.js` is pre-bundled in the repository so you can open and build this project directly in DevEco Studio without needing the upstream monorepo.
 
 ---
 
-## Build
+## Quick Start
+
+### 1. Build in DevEco Studio
+1. Open the repository root in **DevEco Studio** and wait for hvigor sync.
+2. Configure signing (*File → Project Structure → Signing Configs → Automatically generate signature*).
+3. Run the `entry` module on a HarmonyOS NEXT phone, foldable, tablet, or emulator.
+
+### 2. Command-line build helper (`tools/dev-build.mjs`)
 
 ```powershell
-# 1. Install bundler deps (once). Uses a workspace-local npm cache to stay sandbox-friendly.
-$env:npm_config_cache = "$PWD\.npm-cache-t3harmony"
-cd tools; npm install --ignore-scripts; cd ..
+# Assemble Release signed HAP
+node tools/dev-build.mjs --release
 
-# 2. Link the @t3tools/* packages from the sibling checkout (once).
-#    Junctions live in tools/node_modules/@t3tools/* → ../t3code-check/packages/*
+# Rebuild t3runtime.js + run all offline Node smoke tests + assemble Release HAP
+node tools/dev-build.mjs --rebuild-bundle --release
 
-# 3. Bundle the client runtime → commons/t3runtime/src/main/js/t3runtime.js
-node tools/bundle-client-runtime.mjs        # add --minify for a production bundle
-
-# 4. (Optional) Generate placeholder icons — already committed, re-run only if missing.
-node tools/generate-icons.mjs
-
-# 5. Prove the graph builds offline (no device, no server):
-node tools/smoke/bundle-smoke.mjs
+# Build & cover-install (-r) to a connected device via hdc
+node tools/dev-build.mjs --release --device <device-id> --install
 ```
 
-Then open the repo root in **DevEco Studio**, let it sync the hvigor project, add a signing config
-(*File → Project Structure → Signing Configs*), and run the `entry` module on an emulator or device.
+### 3. Rebuilding `t3runtime.js` from upstream T3 Code
 
-> **Note on esbuild in sandboxes:** esbuild spawns a native service process. In a restricted sandbox that
-> spawn can be denied (`EPERM`); run the bundler with permission to spawn child processes. On a normal
-> dev machine this is a non-issue.
+```powershell
+# Optional: point to your local t3code packages directory
+$env:T3CODE_PACKAGES = "<workspace>/t3code-check/packages"
 
----
-
-## Phase 0 debug page
-
-`products/entry/src/main/ets/pages/Index.ets` is the smallest surface that exercises the whole stack:
-
-1. `EntryAbility.onCreate` starts `T3RuntimeClient` against the ability's `cacheDir`.
-2. The page calls `registerPairing({ pairingUrl })` — the runtime fetches the environment descriptor over
-   HTTP, pairs, and persists the catalog to AssetStore.
-3. `listEnvironments()` reads the catalog back and renders it.
-
-This validates the native host, the bundled connection graph, secure-storage persistence, and the ArkUI
-layer together on device.
+cd tools; npm install --ignore-scripts; cd ..
+node tools/bundle-client-runtime.mjs        # minified production bundle (default)
+node tools/smoke/bundle-smoke.mjs           # 37 offline runtime & projector checks
+```
 
 ---
 
-## Roadmap
-
-| Phase | Scope | Status |
-| --- | --- | --- |
-| **0** | Bundle pipeline, native-host adapters, runtime facade, Stage skeleton, debug page, offline smoke test | ✅ Done (on-device Gate 0 pending) |
-| **1** | One-design responsive shell, session list, `NewChat`, 120Hz native Markdown chat timeline, composer, approval cards | ⬜ Next |
-| **2** | Native code review (Diff), Git workflow, file browser, Checkpoint rollback | ⬜ |
-| **3** | Ghostty terminal (ArkWeb + WASM), live preview, T3 Connect cloud account | ⬜ |
-| **4** | Forge (PR/Issues/Workflows/Usage), Share Kit, Live View / Form Kit, 2in1 keyboard | ⬜ |
-
-See [`docs/PROGRESS.md`](docs/PROGRESS.md) for the detailed, per-task log.
-
----
-
-## Key files
+## Key Files
 
 | Path | Role |
 | --- | --- |
-| `tools/bundle-client-runtime.mjs` | Bundles `@t3tools/client-runtime` → `t3runtime.js` |
-| `runtime/src/entry.ts` | Bundle entry: re-exports the facade + native-host contract |
-| `runtime/src/nativeHost.ts` | The `NativeHost` contract (the only platform surface) |
-| `runtime/src/ohos*.ts` | The six adapters (websocket/http/crypto/storage/cache/platform) + relay |
-| `runtime/src/ohosHostLayer.ts` | Assembles the layers under `Connection.layerWithOptions` |
-| `runtime/src/runtime.ts` | `T3Runtime` facade over a `ManagedRuntime` |
-| `commons/t3runtime/src/main/ets/HarmonyNativeHost.ets` | `NativeHost` implemented on HarmonyOS kits |
-| `commons/t3runtime/src/main/ets/T3RuntimeClient.ets` | ArkTS singleton facade |
-| `products/entry/src/main/ets/entryability/EntryAbility.ets` | App entry, runtime lifecycle |
-| `products/entry/src/main/ets/pages/Index.ets` | Phase 0 debug page |
+| `tools/bundle-client-runtime.mjs` | Bundles `@t3tools/client-runtime` → `commons/t3runtime/src/main/js/t3runtime.js` |
+| `tools/dev-build.mjs` | One-command bundle / smoke test / `hvigorw assembleHap` / `hdc install -r` helper |
+| `tools/smoke/bundle-smoke.mjs` | Offline Node smoke & projector regression tests |
+| `runtime/src/nativeHost.ts` | Platform abstraction contract (~20 methods) |
+| `runtime/src/ohos*.ts` | HarmonyOS adapters (WebSocket, HTTP, Crypto, AssetStore, Cache, Relay, Clerk, Themes) |
+| `runtime/src/projectors.ts` | Pure-TS view-model projectors (Thread, Requests, Queue, Diff, Usage, Settings) |
+| `runtime/src/runtime.ts` | `T3Runtime` Promise + callback facade over `ManagedRuntime` |
+| `commons/t3runtime/src/main/ets/HarmonyNativeHost.ets` | `NativeHost` implementation on HarmonyOS Kits |
+| `products/entry/src/main/ets/entryability/EntryAbility.ets` | App lifecycle, edge-to-edge immersion, deep links |
+| `products/entry/src/main/ets/pages/Index.ets` | Adaptive root shell composing all feature HARs |
+
+See [`docs/PROGRESS.md`](docs/PROGRESS.md) for the complete milestone and verification log.
 
 ---
 
 ## License
 
-MIT. The bundled `@t3tools/*` code retains its upstream license; see the `t3` repository.
+MIT. The bundled `@t3tools/*` runtime retains its upstream license from the [T3 Code](https://github.com/pingdotgg/t3code) repository.
