@@ -4,6 +4,7 @@
  */
 
 export { WorkspaceStore } from "./src/main/ets/WorkspaceStore.ets";
+export type { WorkspaceTab } from "./src/main/ets/WorkspaceStore.ets";
 export { GitPanel } from "./src/main/ets/GitPanel.ets";
 export { DiffReviewView } from "./src/main/ets/DiffReviewView.ets";
 export { FileBrowser } from "./src/main/ets/FileBrowser.ets";

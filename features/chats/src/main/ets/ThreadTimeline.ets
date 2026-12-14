@@ -17,6 +17,7 @@ import {
   type ThreadTimelineItem,
   type ToolCallDetailView,
   type ToolCategoryIcon,
+  type ToolCallVisibilityPref,
 } from "t3runtime";
 import { MarkdownView } from "./MarkdownView.ets";
 import { ApprovalCard } from "./ApprovalCard.ets";
@@ -56,6 +57,100 @@ function toolStatusColor(status: string): string {
   return themeStore.p.muted;
 }
 
+function timelineItemSame(a: ThreadTimelineItem, b: ThreadTimelineItem): boolean {
+  return (
+    a.id === b.id &&
+    a.kind === b.kind &&
+    a.text.length === b.text.length &&
+    a.text === b.text &&
+    a.toolCalls.length === b.toolCalls.length &&
+    a.streaming === b.streaming &&
+    a.toolStatus === b.toolStatus &&
+    a.awaitingInput === b.awaitingInput
+  );
+}
+
+/**
+ * Virtualized `LazyForEach` data source for the thread timeline.
+ * Performs targeted tail updates (`onDataChange` / `onDataAdd`) during live streaming so
+ * off-screen messages stay unmounted and historical rows are never rebuilt.
+ */
+class TimelineDataSource implements IDataSource {
+  private items: ThreadTimelineItem[] = [];
+  private listeners: DataChangeListener[] = [];
+
+  totalCount(): number {
+    return this.items.length;
+  }
+
+  getData(index: number): ThreadTimelineItem {
+    return this.items[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    if (this.listeners.indexOf(listener) < 0) {
+      this.listeners.push(listener);
+    }
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    const idx = this.listeners.indexOf(listener);
+    if (idx >= 0) {
+      this.listeners.splice(idx, 1);
+    }
+  }
+
+  update(next: ThreadTimelineItem[]): void {
+    const prev = this.items;
+    const prevLen = prev.length;
+    const nextLen = next.length;
+
+    // Fast-path 1: streaming delta mutating ONLY the last item in place.
+    if (prevLen === nextLen && prevLen > 0) {
+      let prefixEqual = true;
+      for (let i = 0; i < prevLen - 1; i++) {
+        if (!timelineItemSame(prev[i], next[i])) {
+          prefixEqual = false;
+          break;
+        }
+      }
+      if (prefixEqual) {
+        if (timelineItemSame(prev[prevLen - 1], next[nextLen - 1])) {
+          return;
+        }
+        this.items = next;
+        for (let l = 0; l < this.listeners.length; l++) {
+          this.listeners[l].onDataChange(prevLen - 1);
+        }
+        return;
+      }
+    }
+
+    // Fast-path 2: single item appended at the end.
+    if (nextLen === prevLen + 1) {
+      let prefixEqual = true;
+      for (let i = 0; i < prevLen; i++) {
+        if (!timelineItemSame(prev[i], next[i])) {
+          prefixEqual = false;
+          break;
+        }
+      }
+      if (prefixEqual) {
+        this.items = next;
+        for (let l = 0; l < this.listeners.length; l++) {
+          this.listeners[l].onDataAdd(prevLen);
+        }
+        return;
+      }
+    }
+
+    this.items = next;
+    for (let l = 0; l < this.listeners.length; l++) {
+      this.listeners[l].onDataReloaded();
+    }
+  }
+}
+
 @ComponentV2
 export struct ThreadTimeline {
   @Param threadId: string = "";
@@ -64,34 +159,62 @@ export struct ThreadTimeline {
   @Param isRunning: boolean = false;
   @Param activeToolLabel: string = "";
   @Param revision: number = 0;
+  @Param toolCallVisibility: ToolCallVisibilityPref = "showAll";
   @Event onRespondApproval: (requestId: string, decision: string) => void = (): void => {};
   @Event onSubmitUserInput: (requestId: string, answers: Object) => void = (): void => {};
   @Event onApprovePlan: (planId: string) => void = (): void => {};
 
   private scroller: Scroller = new Scroller();
+  private timelineSource: TimelineDataSource = new TimelineDataSource();
   @Local expandedIds: Record<string, boolean> = {};
   @Local copiedId: string = "";
   @Local atBottom: boolean = true;
 
   private lastThreadId: string = "";
   private lastItemCount: number = 0;
+  private scrollTimerId: number = -1;
+  private copyTimerId: number = -1;
 
-  @Monitor("threadId", "revision")
+  aboutToAppear(): void {
+    this.lastThreadId = this.threadId;
+    this.lastItemCount = this.items.length;
+    this.timelineSource.update(this.computeVisibleItems());
+  }
+
+  aboutToDisappear(): void {
+    if (this.scrollTimerId !== -1) {
+      clearTimeout(this.scrollTimerId);
+      this.scrollTimerId = -1;
+    }
+    if (this.copyTimerId !== -1) {
+      clearTimeout(this.copyTimerId);
+      this.copyTimerId = -1;
+    }
+  }
+
+  private scheduleScrollToBottom(delayMs: number): void {
+    if (this.scrollTimerId !== -1) {
+      clearTimeout(this.scrollTimerId);
+    }
+    this.scrollTimerId = setTimeout(() => {
+      this.scrollTimerId = -1;
+      this.scrollToBottom();
+    }, delayMs);
+  }
+
+  @Monitor("threadId", "revision", "items", "toolCallVisibility")
   onTimelineChange(): void {
     const switched = this.threadId !== this.lastThreadId;
     const grew = this.items.length > this.lastItemCount;
     this.lastThreadId = this.threadId;
     this.lastItemCount = this.items.length;
+    this.timelineSource.update(this.computeVisibleItems());
     if (switched) {
       this.expandedIds = {};
       this.atBottom = true;
-      setTimeout(() => {
-        this.scrollToBottom();
-      }, 60);
+      this.scheduleScrollToBottom(60);
     } else if (this.atBottom && (grew || this.isRunning)) {
-      setTimeout(() => {
-        this.scrollToBottom();
-      }, 30);
+      this.scheduleScrollToBottom(30);
     }
   }
 
@@ -124,17 +247,21 @@ export struct ThreadTimeline {
     }
     T3RuntimeClient.shared().copyToClipboard(text).catch(() => undefined);
     this.copiedId = id;
-    setTimeout(() => {
+    if (this.copyTimerId !== -1) {
+      clearTimeout(this.copyTimerId);
+    }
+    this.copyTimerId = setTimeout(() => {
+      this.copyTimerId = -1;
       if (this.copiedId === id) {
         this.copiedId = "";
       }
     }, 1300);
   }
 
-  private visibleItems(): ThreadTimelineItem[] {
-    const mode = preferencesStore.toolCallVisibility;
+  private computeVisibleItems(): ThreadTimelineItem[] {
+    const mode = this.toolCallVisibility;
     if (mode === "showAll") {
-      return this.items;
+      return this.items.slice();
     }
     const out: ThreadTimelineItem[] = [];
     for (let i = 0; i < this.items.length; i++) {
@@ -193,7 +320,7 @@ export struct ThreadTimeline {
           .alignItems(HorizontalAlign.Center)
         } else {
           List({ space: 10, scroller: this.scroller }) {
-            ForEach(this.visibleItems(), (item: ThreadTimelineItem) => {
+            LazyForEach(this.timelineSource, (item: ThreadTimelineItem) => {
               ListItem() {
                 if (item.kind === "user") {
                   // ---- Official right-aligned user bubble ----
@@ -523,7 +650,7 @@ export struct ThreadTimeline {
                   .backgroundColor(themeStore.p.subtle)
                 }
               }
-            }, (item: ThreadTimelineItem) => `${item.id}-${item.text.length}-${item.toolCalls.length}-${item.streaming ? 1 : 0}-${this.isExpanded(item.id) ? 1 : 0}-${this.copiedId === item.id ? 1 : 0}`)
+            }, (item: ThreadTimelineItem) => `${item.id}-${item.text.length}-${item.toolCalls.length}-${item.streaming ? 1 : 0}-${item.toolStatus}`)
 
             ForEach(this.pendingRequests, (req: PendingRuntimeRequestView) => {
               ListItem() {
@@ -539,6 +666,7 @@ export struct ThreadTimeline {
               }
             }, (req: PendingRuntimeRequestView) => req.requestId)
           }
+          .cachedCount(4)
           .width("100%")
           .constraintSize({ maxWidth: this.chatMaxWidth() })
           .height("100%")

@@ -87,6 +87,9 @@ function toUsageSummaries(views: UsageSummaryView[]): UsageSummary[] {
   return out;
 }
 
+export type ForgeTab = "prs" | "issues" | "usage";
+export type ForgeUsageSubTab = "limits" | "workflows";
+
 @ObservedV2
 export class ForgeStore {
   @Trace pullRequests: PullRequestRow[] = [];
@@ -100,25 +103,97 @@ export class ForgeStore {
   private runtime: T3Runtime | null = null;
   private environmentId: string = "";
   private disposeWorkflows: Disposer | null = null;
+  private activeTab: ForgeTab | null = null;
+  private activeUsageSubTab: ForgeUsageSubTab = "limits";
+  private loadedPrs: boolean = false;
+  private loadedIssues: boolean = false;
+  private loadedUsage: boolean = false;
 
-  bind(runtime: T3Runtime, environmentId: string): void {
+  /**
+   * Passively register the target environment without issuing any RPCs or opening streams.
+   * Data is fetched lazily when the user opens a Forge tab via `activate()`.
+   */
+  setTarget(runtime: T3Runtime, environmentId: string): void {
     if (environmentId.length === 0) {
       this.unbind();
       return;
     }
-    if (this.runtime === runtime && this.environmentId === environmentId && this.disposeWorkflows !== null) {
+    if (this.runtime === runtime && this.environmentId === environmentId) {
       return;
     }
-    this.unbind();
+    this.stopWorkflowsWatch();
     this.runtime = runtime;
     this.environmentId = environmentId;
-    this.disposeWorkflows = runtime.watchWorkflows(environmentId, (runs: readonly WorkflowRunView[]) => {
-      this.workflows = toWorkflows(runs);
-    });
-    this.refresh();
+    this.pullRequests = [];
+    this.issues = [];
+    this.workflows = [];
+    this.usageList = [];
+    this.usage = null;
+    this.error = null;
+    this.loadedPrs = false;
+    this.loadedIssues = false;
+    this.loadedUsage = false;
   }
 
-  refresh(): void {
+  /** Legacy alias kept passive; callers should use `setTarget()` + `activate()`. */
+  bind(runtime: T3Runtime, environmentId: string): void {
+    this.setTarget(runtime, environmentId);
+  }
+
+  /** Activate a specific Forge tab and fetch only that tab's data (and WS stream if needed). */
+  activate(tab: ForgeTab, usageSubTab: ForgeUsageSubTab = "limits", force: boolean = false): void {
+    this.activeTab = tab;
+    this.activeUsageSubTab = usageSubTab;
+    if (this.runtime === null || this.environmentId.length === 0) {
+      return;
+    }
+    if (tab === "prs") {
+      this.stopWorkflowsWatch();
+      if (force || !this.loadedPrs) {
+        this.refreshPullRequests();
+      }
+    } else if (tab === "issues") {
+      this.stopWorkflowsWatch();
+      if (force || !this.loadedIssues) {
+        this.refreshIssues();
+      }
+    } else if (usageSubTab === "workflows") {
+      this.startWorkflowsWatch();
+    } else {
+      this.stopWorkflowsWatch();
+      if (force || !this.loadedUsage) {
+        this.refreshUsage();
+      }
+    }
+  }
+
+  /** Suspend live streams when leaving Forge tabs or entering background. */
+  deactivate(): void {
+    this.activeTab = null;
+    this.stopWorkflowsWatch();
+  }
+
+  private startWorkflowsWatch(): void {
+    const runtime = this.runtime;
+    const envId = this.environmentId;
+    if (runtime === null || envId.length === 0 || this.disposeWorkflows !== null) {
+      return;
+    }
+    this.disposeWorkflows = runtime.watchWorkflows(envId, (runs: readonly WorkflowRunView[]) => {
+      if (this.environmentId === envId) {
+        this.workflows = toWorkflows(runs);
+      }
+    });
+  }
+
+  private stopWorkflowsWatch(): void {
+    if (this.disposeWorkflows !== null) {
+      this.disposeWorkflows();
+      this.disposeWorkflows = null;
+    }
+  }
+
+  refreshPullRequests(): void {
     const runtime = this.runtime;
     const envId = this.environmentId;
     if (runtime === null || envId.length === 0) {
@@ -126,30 +201,62 @@ export class ForgeStore {
     }
     this.loading = true;
     this.error = null;
-
     runtime
       .listPullRequests(envId, "open")
       .then((list: PullRequestView[]) => {
         if (this.environmentId === envId) {
           this.pullRequests = toPullRequests(list);
+          this.loadedPrs = true;
         }
       })
       .catch((err: Error) => {
-        this.error = err instanceof Error ? err.message : String(err);
+        if (this.environmentId === envId) {
+          this.error = err instanceof Error ? err.message : String(err);
+        }
       })
       .finally(() => {
-        this.loading = false;
+        if (this.environmentId === envId) {
+          this.loading = false;
+        }
       });
+  }
 
+  refreshIssues(): void {
+    const runtime = this.runtime;
+    const envId = this.environmentId;
+    if (runtime === null || envId.length === 0) {
+      return;
+    }
+    this.loading = true;
+    this.error = null;
     runtime
       .listIssues(envId, "open")
       .then((list: IssueView[]) => {
         if (this.environmentId === envId) {
           this.issues = toIssues(list);
+          this.loadedIssues = true;
         }
       })
-      .catch(() => undefined);
+      .catch((err: Error) => {
+        if (this.environmentId === envId) {
+          this.error = err instanceof Error ? err.message : String(err);
+        }
+      })
+      .finally(() => {
+        if (this.environmentId === envId) {
+          this.loading = false;
+        }
+      });
+  }
 
+  refreshUsage(): void {
+    const runtime = this.runtime;
+    const envId = this.environmentId;
+    if (runtime === null || envId.length === 0) {
+      return;
+    }
+    this.loading = true;
+    this.error = null;
     runtime
       .getServerOverview(envId)
       .then((overview: ServerOverviewView) => {
@@ -157,23 +264,42 @@ export class ForgeStore {
           const summaries = toUsageSummaries(overview.usage);
           this.usageList = summaries;
           this.usage = summaries.length > 0 ? summaries[0] : null;
+          this.loadedUsage = true;
         }
       })
-      .catch(() => undefined);
+      .catch((err: Error) => {
+        if (this.environmentId === envId) {
+          this.error = err instanceof Error ? err.message : String(err);
+        }
+      })
+      .finally(() => {
+        if (this.environmentId === envId) {
+          this.loading = false;
+        }
+      });
+  }
+
+  refresh(): void {
+    if (this.activeTab !== null) {
+      this.activate(this.activeTab, this.activeUsageSubTab, true);
+      return;
+    }
+    this.refreshPullRequests();
   }
 
   unbind(): void {
-    if (this.disposeWorkflows !== null) {
-      this.disposeWorkflows();
-      this.disposeWorkflows = null;
-    }
+    this.stopWorkflowsWatch();
     this.runtime = null;
     this.environmentId = "";
+    this.activeTab = null;
     this.pullRequests = [];
     this.issues = [];
     this.workflows = [];
     this.usageList = [];
     this.usage = null;
+    this.loadedPrs = false;
+    this.loadedIssues = false;
+    this.loadedUsage = false;
     this.error = null;
   }
 }

@@ -4,49 +4,18 @@
  * `error`, `settled`, `archived`, `idle`), relative timestamps, branch & model badges, and PR badges.
  */
 
-import { projectMonogram } from "../../js/t3runtime.js";
+import {
+  projectMonogram,
+  type ProjectSummaryView,
+  type ThreadStatusView,
+  type ThreadSummaryView,
+} from "../../js/t3runtime.js";
 
-export interface ProjectRow {
-  readonly id: string;
-  readonly title: string;
-  readonly workspaceRoot: string;
-  readonly monogramInitial: string;
-  readonly monogramBg: string;
-  readonly monogramFg: string;
-}
+export type ProjectRow = ProjectSummaryView;
 
-export type ThreadStatus =
-  | "idle"
-  | "preparing"
-  | "queued"
-  | "running"
-  | "waiting"
-  | "approval"
-  | "user_input"
-  | "error"
-  | "settled"
-  | "archived"
-  | "unknown";
+export type ThreadStatus = ThreadStatusView;
 
-export interface ThreadRow {
-  readonly id: string;
-  readonly title: string;
-  readonly projectId: string;
-  readonly branch: string;
-  readonly worktreePath: string;
-  readonly status: ThreadStatus;
-  readonly updatedAt: string;
-  readonly relativeTime: string;
-  readonly pinned: boolean;
-  readonly unread: boolean;
-  readonly settled: boolean;
-  readonly archived: boolean;
-  readonly modelName: string;
-  readonly providerDriver: string;
-  readonly prNumber: number;
-  readonly prState: string;
-  readonly prUrl: string;
-}
+export type ThreadRow = ThreadSummaryView;
 
 export interface ParsedShell {
   readonly status: string;

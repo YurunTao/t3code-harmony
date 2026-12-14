@@ -9,6 +9,7 @@
 
 import { WorkspaceShell, breakpointStore } from "uikit";
 import {
+  AppStateManager,
   CloudStore,
   EnvironmentStore,
   preferencesStore,
@@ -78,9 +79,26 @@ struct Index {
   @Local isBusy: boolean = false;
   @Local statusMessage: string = "";
 
+  private disposeAppState: (() => void) | null = null;
+  private wasExpanded: boolean = false;
+
   aboutToAppear(): void {
     const rt = this.runtime();
     this.cloudStore.bind(rt);
+    this.disposeAppState = AppStateManager.subscribe((state: "active" | "background") => {
+      if (state === "background") {
+        this.forgeStore.deactivate();
+        this.serverSettingsStore.stopScheduledTasksWatch();
+        this.workspaceStore.detachTerminal();
+      } else {
+        if (this.mainTab === "prs" || this.mainTab === "issues" || this.mainTab === "usage") {
+          this.forgeStore.activate(this.mainTab, this.usageSubTab);
+        }
+        if (this.isInspectorVisible() && this.inspectorTab === "terminal") {
+          this.workspaceStore.connectTerminal();
+        }
+      }
+    });
     this.envStore.bind(rt, (environmentId: string) => {
       if (environmentId.length > 0) {
         this.bindEnvironmentStores(environmentId);
@@ -96,6 +114,10 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    if (this.disposeAppState !== null) {
+      this.disposeAppState();
+      this.disposeAppState = null;
+    }
     this.threadStore.unbind();
     this.shellStore.unbind();
     this.workspaceStore.unbind();
@@ -109,15 +131,47 @@ struct Index {
     return T3RuntimeClient.shared().getRuntime();
   }
 
+  private isInspectorVisible(): boolean {
+    return this.mainTab === "chats" && (breakpointStore.isExpanded || this.showInspectorOverlay);
+  }
+
+  private switchMainTab(tab: MainTab): void {
+    if (this.mainTab !== tab) {
+      this.mainTab = tab;
+    }
+    if (tab === "prs" || tab === "issues" || tab === "usage") {
+      this.forgeStore.activate(tab, this.usageSubTab);
+    } else {
+      this.forgeStore.deactivate();
+    }
+    if (tab !== "settings") {
+      this.serverSettingsStore.stopScheduledTasksWatch();
+    }
+    if (tab === "chats" && this.isInspectorVisible()) {
+      this.ensureWorkspaceBound(this.inspectorTab);
+    }
+  }
+
   private bindEnvironmentStores(environmentId: string): void {
     if (environmentId.length === 0) {
       return;
     }
-    this.shellStore.bind(this.runtime(), environmentId);
-    this.forgeStore.bind(this.runtime(), environmentId);
-    this.serverSettingsStore.bind(this.runtime(), environmentId);
+    const rt = this.runtime();
+    this.shellStore.bind(rt, environmentId);
+    // Passive registration: zero eager RPCs or hidden WS streams on startup.
+    this.forgeStore.setTarget(rt, environmentId);
+    if (this.mainTab === "prs" || this.mainTab === "issues" || this.mainTab === "usage") {
+      this.forgeStore.activate(this.mainTab, this.usageSubTab);
+    }
+    this.serverSettingsStore.bind(rt, environmentId);
     const cwd = this.shellStore.workspaceRootFor("");
-    this.workspaceStore.bind(this.runtime(), environmentId, this.selectedThreadId, cwd);
+    this.workspaceStore.bind(
+      rt,
+      environmentId,
+      this.selectedThreadId,
+      cwd,
+      this.isInspectorVisible() ? this.inspectorTab : undefined,
+    );
   }
 
   private selectEnvironment(environmentId: string): void {
@@ -132,12 +186,18 @@ struct Index {
   private selectThread(row: ThreadRow): void {
     const envId = this.envStore.selectedId;
     this.selectedThreadId = row.id;
-    this.mainTab = "chats";
+    this.switchMainTab("chats");
     this.showInspectorOverlay = false;
     this.showThreadMenu = false;
     this.threadStore.bind(this.runtime(), envId, row.id);
     const cwd = row.worktreePath.length > 0 ? row.worktreePath : this.shellStore.workspaceRootFor(row.projectId);
-    this.workspaceStore.bind(this.runtime(), envId, row.id, cwd);
+    this.workspaceStore.bind(
+      this.runtime(),
+      envId,
+      row.id,
+      cwd,
+      this.isInspectorVisible() ? this.inspectorTab : undefined,
+    );
   }
 
   private openNewChat(projectId?: string): void {
@@ -190,7 +250,13 @@ struct Index {
         this.selectedThreadId = threadId;
         this.threadStore.bind(this.runtime(), envId, threadId);
         const cwd = this.shellStore.workspaceRootFor(options.projectId);
-        this.workspaceStore.bind(this.runtime(), envId, threadId, cwd);
+        this.workspaceStore.bind(
+          this.runtime(),
+          envId,
+          threadId,
+          cwd,
+          this.isInspectorVisible() ? this.inspectorTab : undefined,
+        );
       })
       .catch((error: Error) => {
         this.statusMessage = `New chat failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -251,12 +317,13 @@ struct Index {
     return this.shellStore.workspaceRootFor("");
   }
 
-  private ensureWorkspaceBound(): void {
+  private ensureWorkspaceBound(tab?: InspectorTab): void {
     const envId = this.envStore.selectedId;
     if (envId.length === 0) {
       return;
     }
-    this.workspaceStore.bind(this.runtime(), envId, this.selectedThreadId, this.activeCwd());
+    const targetTab: InspectorTab = tab ?? this.inspectorTab;
+    this.workspaceStore.bind(this.runtime(), envId, this.selectedThreadId, this.activeCwd(), targetTab);
   }
 
   private shouldShowWelcome(): boolean {
@@ -351,7 +418,9 @@ struct Index {
           .onClick(() => {
             this.showInspectorOverlay = !this.showInspectorOverlay;
             if (this.showInspectorOverlay) {
-              this.ensureWorkspaceBound();
+              this.ensureWorkspaceBound(this.inspectorTab);
+            } else {
+              this.workspaceStore.detachTerminal();
             }
           })
 
@@ -438,7 +507,9 @@ struct Index {
             .onClick(() => {
               this.showInspectorOverlay = !this.showInspectorOverlay;
               if (this.showInspectorOverlay) {
-                this.ensureWorkspaceBound();
+                this.ensureWorkspaceBound(this.inspectorTab);
+              } else {
+                this.workspaceStore.detachTerminal();
               }
             })
         }
@@ -460,11 +531,7 @@ struct Index {
       .backgroundColor(this.mainTab === tab ? themeStore.p.primary : themeStore.p.cardAlt)
       .fontColor(this.mainTab === tab ? themeStore.p.primaryForeground : themeStore.p.foreground)
       .onClick(() => {
-        this.mainTab = tab;
-        if ((tab === "prs" || tab === "issues" || tab === "usage") && this.envStore.selectedId.length > 0) {
-          this.forgeStore.bind(this.runtime(), this.envStore.selectedId);
-          this.forgeStore.refresh();
-        }
+        this.switchMainTab(tab);
       })
   }
 
@@ -484,11 +551,7 @@ struct Index {
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
     .onClick(() => {
-      this.mainTab = tab;
-      if ((tab === "prs" || tab === "issues" || tab === "usage") && this.envStore.selectedId.length > 0) {
-        this.forgeStore.bind(this.runtime(), this.envStore.selectedId);
-        this.forgeStore.refresh();
-      }
+      this.switchMainTab(tab);
     })
   }
 
@@ -736,6 +799,7 @@ struct Index {
           isRunning: this.threadStore.isRunning,
           activeToolLabel: this.threadStore.activeToolLabel,
           revision: this.threadStore.revision,
+          toolCallVisibility: preferencesStore.toolCallVisibility,
           onRespondApproval: (requestId: string, decision: string) => {
             this.threadStore.respondApproval(requestId, decision);
           },
@@ -787,7 +851,7 @@ struct Index {
       .fontColor(this.inspectorTab === tab ? themeStore.p.primaryForeground : themeStore.p.foreground)
       .onClick(() => {
         this.inspectorTab = tab;
-        this.ensureWorkspaceBound();
+        this.ensureWorkspaceBound(tab);
         if (tab === "terminal") {
           this.workspaceStore.connectTerminal();
         }
@@ -821,8 +885,8 @@ struct Index {
               this.inspectorTab = "diff";
             },
             onRefresh: () => {
-              this.ensureWorkspaceBound();
-              this.workspaceStore.refresh();
+              this.ensureWorkspaceBound("git");
+              this.workspaceStore.refresh("git");
             },
             onPull: () => {
               this.workspaceStore.pull();
@@ -872,7 +936,7 @@ struct Index {
             output: this.workspaceStore.terminalOutput,
             connected: this.workspaceStore.terminalConnected,
             onConnect: () => {
-              this.ensureWorkspaceBound();
+              this.ensureWorkspaceBound("terminal");
               this.workspaceStore.connectTerminal();
             },
             onSendInput: (data: string) => {
@@ -917,7 +981,7 @@ struct Index {
         pairingStatus: this.statusMessage,
         onSelectEnvironment: (id: string) => {
           this.selectEnvironment(id);
-          this.mainTab = "chats";
+          this.switchMainTab("chats");
         },
         onRemoveEnvironment: (id: string) => {
           this.envStore.remove(id);
@@ -929,7 +993,7 @@ struct Index {
           this.pair(input);
         },
         onConnectedCloud: () => {
-          this.mainTab = "chats";
+          this.switchMainTab("chats");
         },
       })
     }
@@ -951,8 +1015,9 @@ struct Index {
           .fontColor(this.usageSubTab === "limits" ? themeStore.p.primaryForeground : themeStore.p.foreground)
           .onClick(() => {
             this.usageSubTab = "limits";
+            this.forgeStore.activate("usage", "limits");
           })
-        Button(`Workflows (${this.forgeStore.workflows.length})`)
+        Button(this.forgeStore.workflows.length > 0 ? `Workflows (${this.forgeStore.workflows.length})` : "Workflows")
           .fontSize(13)
           .height(34)
           .borderRadius(12)
@@ -961,6 +1026,7 @@ struct Index {
           .fontColor(this.usageSubTab === "workflows" ? themeStore.p.primaryForeground : themeStore.p.foreground)
           .onClick(() => {
             this.usageSubTab = "workflows";
+            this.forgeStore.activate("usage", "workflows");
           })
       }
       .width("100%")
@@ -1205,6 +1271,11 @@ struct Index {
       const w = Number(newArea.width);
       if (w > 0) {
         breakpointStore.update(w);
+        const nowExpanded = breakpointStore.isExpanded;
+        if (nowExpanded && !this.wasExpanded && this.mainTab === "chats" && this.envStore.selectedId.length > 0) {
+          this.ensureWorkspaceBound(this.inspectorTab);
+        }
+        this.wasExpanded = nowExpanded;
       }
     })
   }

@@ -36,7 +36,13 @@ function createStubHost() {
   const secure = new Map();
   const cache = new Map();
   const noopSub = { remove() {} };
+  let appState = "active";
+  const appListeners = new Set();
   return {
+    setAppState(next) {
+      appState = next;
+      for (const fn of appListeners) fn(next);
+    },
     log() {},
     async request() {
       return { status: 404, headers: [["content-type", "application/json"]], bodyText: "{}" };
@@ -53,8 +59,11 @@ function createStubHost() {
     },
     currentNetworkPath: () => ({ status: "online", kind: "wifi" }),
     onNetworkPathChange: () => noopSub,
-    currentAppState: () => "active",
-    onAppStateChange: () => noopSub,
+    currentAppState: () => appState,
+    onAppStateChange(fn) {
+      appListeners.add(fn);
+      return { remove: () => appListeners.delete(fn) };
+    },
     monotonicNowMs: () => Date.now(),
     async getSecureItem(key) {
       return secure.get(key);
@@ -126,6 +135,7 @@ const FACADE_METHODS = [
   "retryEnvironment",
   "getShell",
   "watchShell",
+  "watchShellView",
   "getThreadSnapshot",
   "watchThread",
   "watchThreadSnapshot",
@@ -208,7 +218,8 @@ async function main() {
   check("projectMonogram produces initial & color", mono.initial === "T" && mono.foreground.startsWith("#"));
 
   const { T3Runtime, hasNativeHost } = bundle;
-  const runtime = T3Runtime.create(createStubHost());
+  const host = createStubHost();
+  const runtime = T3Runtime.create(host);
   check("T3Runtime.create builds the runtime", runtime instanceof T3Runtime);
   check("hasNativeHost() is true after create", hasNativeHost() === true);
 
@@ -247,6 +258,27 @@ async function main() {
   check("getDiagnosticsReport returns structured text", typeof diag === "string" && diag.includes("T3 Code HarmonyOS Diagnostics"));
   const cacheBytes = await runtime.getCacheSizeBytes();
   check("getCacheSizeBytes returns number", typeof cacheBytes === "number" && cacheBytes >= 0);
+
+  // watchEnvironments deduplicates unchanged snapshots & cleanly unsubscribes on background/dispose.
+  let envEmissions = 0;
+  const stopEnvWatch = runtime.watchEnvironments(() => {
+    envEmissions += 1;
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  host.setAppState("background");
+  host.setAppState("active");
+  await new Promise((r) => setTimeout(r, 80));
+  stopEnvWatch();
+  check("watchEnvironments deduplicates idle emissions", envEmissions === 1, `got ${envEmissions}`);
+
+  // watchShellView reports unknown environment error gracefully without throwing.
+  let shellViewErr = null;
+  const stopShellView = runtime.watchShellView(fake, (view) => {
+    shellViewErr = view.error;
+  });
+  await new Promise((r) => setTimeout(r, 60));
+  stopShellView();
+  check("watchShellView(unknown) reports catchable error", typeof shellViewErr === "string" && shellViewErr.length > 0);
 
   let disposedOk = true;
   try {

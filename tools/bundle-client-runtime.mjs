@@ -6,8 +6,8 @@
  * `tools/node_modules` — into one self-contained ESM file that the ArkTS HAR imports directly.
  *
  * Usage:
- *   node tools/bundle-client-runtime.mjs            # readable bundle + sourcemap
- *   node tools/bundle-client-runtime.mjs --minify   # production bundle
+ *   node tools/bundle-client-runtime.mjs            # minified production bundle (default)
+ *   node tools/bundle-client-runtime.mjs --dev      # readable bundle + sourcemap
  */
 
 import { build } from "esbuild";
@@ -59,7 +59,13 @@ function ensurePackageJunctions() {
   return created;
 }
 
-const minify = process.argv.includes("--minify");
+const minify = !process.argv.includes("--dev");
+
+// Drop stale sourcemap when building minified output so hvigor never packs it.
+const mapOutPath = path.join(outDir, "t3runtime.js.map");
+if (minify && existsSync(mapOutPath)) {
+  rmSync(mapOutPath, { force: true });
+}
 
 const created = ensurePackageJunctions();
 if (created > 0) {
@@ -127,7 +133,13 @@ const result = await build({
   banner: {
     js: readFileSync(earlyPolyfillsPath, "utf8"),
   },
-  minify,
+  // Note: keep `minifySyntax: false` because esbuild's syntax minifier folds statements preceding
+  // `while (true)` into `for (yield* ...; ;)`, which triggers an es2abc parser bug on HarmonyOS.
+  minifyWhitespace: minify,
+  minifyIdentifiers: minify,
+  minifySyntax: false,
+  treeShaking: true,
+  drop: minify ? ["debugger"] : [],
   sourcemap: !minify,
   logLevel: "info",
   metafile: true,

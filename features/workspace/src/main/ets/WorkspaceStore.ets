@@ -89,6 +89,8 @@ function toFileNodes(entries: FileEntryView[]): FileNode[] {
   return out;
 }
 
+export type WorkspaceTab = "git" | "diff" | "files" | "terminal" | "preview";
+
 @ObservedV2
 export class WorkspaceStore {
   @Trace gitStatus: GitStatus = EMPTY_GIT_STATUS;
@@ -110,14 +112,28 @@ export class WorkspaceStore {
   private threadId: string = "";
   private cwd: string = "";
   private disposeTerminal: Disposer | null = null;
+  private loadedTabs: Set<string> = new Set<string>();
 
-  bind(runtime: T3Runtime, environmentId: string, threadId: string, cwd: string = ""): void {
+  /**
+   * Bind workspace target passively by default so switching threads while the inspector is closed
+   * triggers zero RPCs. Pass `activeTab` when the inspector pane is actually visible.
+   */
+  bind(
+    runtime: T3Runtime,
+    environmentId: string,
+    threadId: string,
+    cwd: string = "",
+    activeTab?: WorkspaceTab,
+  ): void {
     const sameTarget =
       this.runtime === runtime &&
       this.environmentId === environmentId &&
       this.threadId === threadId &&
       this.cwd === cwd;
     if (sameTarget) {
+      if (activeTab !== undefined) {
+        this.refreshTab(activeTab, false);
+      }
       return;
     }
     this.detachTerminal();
@@ -126,99 +142,165 @@ export class WorkspaceStore {
     this.threadId = threadId;
     this.cwd = cwd;
     this.currentDirectory = "";
+    this.gitStatus = EMPTY_GIT_STATUS;
+    this.commits = [];
+    this.fileTree = [];
     this.selectedDiff = null;
     this.threadDiffs = [];
     this.selectedFileContent = null;
+    this.previews = [];
+    this.preview = { kind: "none", url: "", title: "" };
+    this.loadedTabs.clear();
     this.error = null;
-    this.refresh();
+    if (activeTab !== undefined) {
+      this.refreshTab(activeTab, true);
+    }
   }
 
-  refresh(): void {
+  /** Fetch only the RPC(s) required for the currently visible inspector tab. */
+  refreshTab(tab: WorkspaceTab, force: boolean = false): void {
     const runtime = this.runtime;
     const envId = this.environmentId;
-    const cwd = this.cwd;
     if (runtime === null || envId.length === 0) {
       return;
     }
-    if (cwd.length > 0) {
-      this.loading = true;
-      runtime
-        .getGitStatus(envId, cwd)
-        .then((status: GitStatusView) => {
-          if (this.environmentId === envId && this.cwd === cwd) {
-            this.gitStatus = toGitStatus(status);
-          }
-        })
-        .catch((err: Error) => {
+    if (!force && this.loadedTabs.has(tab)) {
+      return;
+    }
+    if (tab === "git") {
+      this.fetchGitTab();
+    } else if (tab === "diff") {
+      this.fetchDiffTab();
+    } else if (tab === "files") {
+      if (this.cwd.length > 0) {
+        this.loadedTabs.add("files");
+        this.loadDirectory(this.currentDirectory);
+      }
+    } else if (tab === "preview") {
+      this.fetchPreviewTab();
+    }
+  }
+
+  private fetchGitTab(): void {
+    const runtime = this.runtime;
+    const envId = this.environmentId;
+    const cwd = this.cwd;
+    if (runtime === null || envId.length === 0 || cwd.length === 0) {
+      return;
+    }
+    this.loadedTabs.add("git");
+    this.loading = true;
+    runtime
+      .getGitStatus(envId, cwd)
+      .then((status: GitStatusView) => {
+        if (this.environmentId === envId && this.cwd === cwd) {
+          this.gitStatus = toGitStatus(status);
+        }
+      })
+      .catch((err: Error) => {
+        if (this.environmentId === envId) {
           this.error = err instanceof Error ? err.message : String(err);
-        })
-        .finally(() => {
+        }
+      })
+      .finally(() => {
+        if (this.environmentId === envId) {
           this.loading = false;
-        });
+        }
+      });
 
-      runtime
-        .getBranchCommits(envId, cwd)
-        .then((list: CommitView[]) => {
-          if (this.environmentId === envId && this.cwd === cwd) {
-            this.commits = toCommits(list);
+    runtime
+      .getBranchCommits(envId, cwd)
+      .then((list: CommitView[]) => {
+        if (this.environmentId === envId && this.cwd === cwd) {
+          this.commits = toCommits(list);
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  private fetchDiffTab(): void {
+    const runtime = this.runtime;
+    const envId = this.environmentId;
+    const tid = this.threadId;
+    if (runtime === null || envId.length === 0 || tid.length === 0) {
+      return;
+    }
+    this.loadedTabs.add("diff");
+    runtime
+      .getThreadDiff(envId, tid)
+      .then((bundle: ThreadDiffBundleView) => {
+        if (this.environmentId === envId && this.threadId === tid) {
+          const converted: FileDiff[] = [];
+          for (let i = 0; i < bundle.diffs.length; i++) {
+            converted.push(toFileDiff(bundle.diffs[i]));
           }
-        })
-        .catch(() => undefined);
+          this.threadDiffs = converted;
+          if (this.selectedDiff === null && converted.length > 0) {
+            this.selectedDiff = converted[0];
+          }
+          if (this.gitStatus.files.length === 0 && bundle.files.length > 0) {
+            const rows: DiffFileRow[] = [];
+            for (let i = 0; i < bundle.files.length; i++) {
+              rows.push({
+                path: bundle.files[i].path,
+                oldPath: bundle.files[i].oldPath,
+                kind: bundle.files[i].kind,
+                additions: bundle.files[i].additions,
+                deletions: bundle.files[i].deletions,
+              });
+            }
+            this.gitStatus = {
+              branch: this.gitStatus.branch,
+              ahead: this.gitStatus.ahead,
+              behind: this.gitStatus.behind,
+              files: rows,
+              clean: false,
+            };
+          }
+        }
+      })
+      .catch(() => undefined);
+  }
 
+  private fetchPreviewTab(): void {
+    const runtime = this.runtime;
+    const envId = this.environmentId;
+    const tid = this.threadId;
+    if (runtime === null || envId.length === 0 || tid.length === 0) {
+      return;
+    }
+    this.loadedTabs.add("preview");
+    runtime
+      .listPreviews(envId, tid)
+      .then((sessions: PreviewSessionView[]) => {
+        if (this.environmentId === envId && this.threadId === tid) {
+          this.previews = sessions.slice();
+          if (sessions.length > 0 && this.preview.url.length === 0) {
+            this.preview = {
+              kind: sessions[0].kind === "localhost" ? "localhost" : "html",
+              url: sessions[0].url,
+              title: sessions[0].title,
+            };
+          }
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  refresh(tab?: WorkspaceTab): void {
+    if (tab !== undefined) {
+      this.refreshTab(tab, true);
+      return;
+    }
+    this.fetchGitTab();
+    if (this.loadedTabs.has("diff")) {
+      this.fetchDiffTab();
+    }
+    if (this.loadedTabs.has("files") && this.cwd.length > 0) {
       this.loadDirectory(this.currentDirectory);
     }
-    if (this.threadId.length > 0) {
-      const tid = this.threadId;
-      runtime
-        .getThreadDiff(envId, tid)
-        .then((bundle: ThreadDiffBundleView) => {
-          if (this.environmentId === envId && this.threadId === tid) {
-            const converted: FileDiff[] = [];
-            for (let i = 0; i < bundle.diffs.length; i++) {
-              converted.push(toFileDiff(bundle.diffs[i]));
-            }
-            this.threadDiffs = converted;
-            if (this.selectedDiff === null && converted.length > 0) {
-              this.selectedDiff = converted[0];
-            }
-            if (this.gitStatus.files.length === 0 && bundle.files.length > 0) {
-              const rows: DiffFileRow[] = [];
-              for (let i = 0; i < bundle.files.length; i++) {
-                rows.push({
-                  path: bundle.files[i].path,
-                  oldPath: bundle.files[i].oldPath,
-                  kind: bundle.files[i].kind,
-                  additions: bundle.files[i].additions,
-                  deletions: bundle.files[i].deletions,
-                });
-              }
-              this.gitStatus = {
-                branch: this.gitStatus.branch,
-                ahead: this.gitStatus.ahead,
-                behind: this.gitStatus.behind,
-                files: rows,
-                clean: false,
-              };
-            }
-          }
-        })
-        .catch(() => undefined);
-
-      runtime
-        .listPreviews(envId, tid)
-        .then((sessions: PreviewSessionView[]) => {
-          if (this.environmentId === envId && this.threadId === tid) {
-            this.previews = sessions.slice();
-            if (sessions.length > 0 && this.preview.url.length === 0) {
-              this.preview = {
-                kind: sessions[0].kind === "localhost" ? "localhost" : "html",
-                url: sessions[0].url,
-                title: sessions[0].title,
-              };
-            }
-          }
-        })
-        .catch(() => undefined);
+    if (this.loadedTabs.has("preview")) {
+      this.fetchPreviewTab();
     }
   }
 
@@ -392,6 +474,7 @@ export class WorkspaceStore {
     this.previews = [];
     this.preview = { kind: "none", url: "", title: "" };
     this.terminalOutput = "";
+    this.loadedTabs.clear();
     this.error = null;
   }
 

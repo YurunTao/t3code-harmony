@@ -78,6 +78,11 @@ interface SettingsMenuItem {
   readonly requiresServer: boolean;
 }
 
+interface SettingsGroupBucket {
+  readonly group: string;
+  readonly items: SettingsMenuItem[];
+}
+
 const MENU_ITEMS: SettingsMenuItem[] = [
   // Connections
   {
@@ -279,6 +284,10 @@ export struct SettingsHub {
   @Local activePage: SettingsPageId = "appearance";
   @Local compactDetailOpen: boolean = false;
 
+  aboutToDisappear(): void {
+    this.serverStore.stopScheduledTasksWatch();
+  }
+
   private resolvedPage(): SettingsPageId {
     return this.activePage.length > 0 ? this.activePage : "appearance";
   }
@@ -286,6 +295,11 @@ export struct SettingsHub {
   private openPage(id: SettingsPageId): void {
     this.activePage = id;
     this.compactDetailOpen = true;
+    if (id === "scheduled-tasks") {
+      this.serverStore.ensureScheduledTasksWatch();
+    } else {
+      this.serverStore.stopScheduledTasksWatch();
+    }
     if (id === "archive") {
       this.serverStore.refreshArchivedThreads();
     } else if (id === "about") {
@@ -348,30 +362,30 @@ export struct SettingsHub {
     return "";
   }
 
-  private itemsInGroup(group: string): SettingsMenuItem[] {
+  @Computed
+  get filteredGroups(): SettingsGroupBucket[] {
     const q = this.searchQuery.trim().toLowerCase();
-    const out: SettingsMenuItem[] = [];
-    for (let i = 0; i < MENU_ITEMS.length; i++) {
-      const item = MENU_ITEMS[i];
-      if (item.group !== group) continue;
-      if (
-        q.length === 0 ||
-        item.title.toLowerCase().includes(q) ||
-        item.keywords.toLowerCase().includes(q) ||
-        item.group.toLowerCase().includes(q)
-      ) {
-        out.push(item);
+    const out: SettingsGroupBucket[] = [];
+    for (let g = 0; g < GROUP_ORDER.length; g++) {
+      const groupName = GROUP_ORDER[g];
+      const matched: SettingsMenuItem[] = [];
+      for (let i = 0; i < MENU_ITEMS.length; i++) {
+        const item = MENU_ITEMS[i];
+        if (item.group !== groupName) continue;
+        if (
+          q.length === 0 ||
+          item.title.toLowerCase().includes(q) ||
+          item.keywords.toLowerCase().includes(q) ||
+          item.group.toLowerCase().includes(q)
+        ) {
+          matched.push(item);
+        }
+      }
+      if (matched.length > 0) {
+        out.push({ group: groupName, items: matched });
       }
     }
     return out;
-  }
-
-  private totalMatchingItems(): number {
-    let count = 0;
-    for (let i = 0; i < GROUP_ORDER.length; i++) {
-      count += this.itemsInGroup(GROUP_ORDER[i]).length;
-    }
-    return count;
   }
 
   @Builder
@@ -396,36 +410,34 @@ export struct SettingsHub {
 
       Scroll() {
         Column({ space: 16 }) {
-          if (this.totalMatchingItems() === 0) {
+          if (this.filteredGroups.length === 0) {
             SettingsNote({ text: `No settings match "${this.searchQuery.trim()}".` })
           } else {
-            ForEach(GROUP_ORDER, (groupName: string) => {
-              if (this.itemsInGroup(groupName).length > 0) {
-                SettingsSection({
-                  title: groupName
-                }) {
-                    ForEach(
-                      this.itemsInGroup(groupName),
-                      (item: SettingsMenuItem, idx: number) => {
-                        SettingsNavRow({
-                          icon: item.icon,
-                          title: item.title,
-                          detail: this.detailBadge(item.id),
-                          selected: isSplit && this.resolvedPage() === item.id,
-                          disabled: false,
-                          showChevron: !isSplit,
-                          showDivider: idx < this.itemsInGroup(groupName).length - 1,
-                          onTap: () => {
-                            this.openPage(item.id);
-                          },
-                        })
+            ForEach(this.filteredGroups, (bucket: SettingsGroupBucket) => {
+              SettingsSection({
+                title: bucket.group
+              }) {
+                ForEach(
+                  bucket.items,
+                  (item: SettingsMenuItem, idx: number) => {
+                    SettingsNavRow({
+                      icon: item.icon,
+                      title: item.title,
+                      detail: this.detailBadge(item.id),
+                      selected: isSplit && this.resolvedPage() === item.id,
+                      disabled: false,
+                      showChevron: !isSplit,
+                      showDivider: idx < bucket.items.length - 1,
+                      onTap: () => {
+                        this.openPage(item.id);
                       },
-                      (item: SettingsMenuItem) =>
-                        `${item.id}-${isSplit && this.resolvedPage() === item.id ? 1 : 0}-${this.detailBadge(item.id)}`,
-                    )
-                  }
+                    })
+                  },
+                  (item: SettingsMenuItem) =>
+                    `${item.id}-${isSplit && this.resolvedPage() === item.id ? 1 : 0}-${this.detailBadge(item.id)}`,
+                )
               }
-            }, (groupName: string) => `${groupName}-${this.searchQuery}-${this.activePage}-${this.environments.length}-${themeStore.themeId}`)
+            }, (bucket: SettingsGroupBucket) => `${bucket.group}-${bucket.items.length}-${this.searchQuery}-${this.activePage}-${this.environments.length}-${themeStore.themeId}`)
           }
         }
         .width("100%")
@@ -456,6 +468,7 @@ export struct SettingsHub {
             .fontColor(themeStore.p.foreground)
             .onClick(() => {
               this.compactDetailOpen = false;
+              this.serverStore.stopScheduledTasksWatch();
             })
         }
 

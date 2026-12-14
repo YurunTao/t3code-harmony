@@ -12,8 +12,60 @@
  */
 
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
+import { projectMonogram } from "./ohosThemes.ts";
 
 // ---- Shared plain view-model types (mirrored 1:1 in t3runtime.d.ts) ----
+
+export type ThreadStatusView =
+  | "idle"
+  | "preparing"
+  | "queued"
+  | "running"
+  | "waiting"
+  | "approval"
+  | "user_input"
+  | "error"
+  | "settled"
+  | "archived"
+  | "unknown";
+
+export interface ProjectSummaryView {
+  readonly id: string;
+  readonly title: string;
+  readonly workspaceRoot: string;
+  readonly monogramInitial: string;
+  readonly monogramBg: string;
+  readonly monogramFg: string;
+}
+
+export interface ThreadSummaryView {
+  readonly id: string;
+  readonly title: string;
+  readonly projectId: string;
+  readonly branch: string;
+  readonly worktreePath: string;
+  readonly status: ThreadStatusView;
+  readonly updatedAt: string;
+  readonly relativeTime: string;
+  readonly pinned: boolean;
+  readonly unread: boolean;
+  readonly settled: boolean;
+  readonly archived: boolean;
+  readonly modelName: string;
+  readonly providerDriver: string;
+  readonly prNumber: number;
+  readonly prState: string;
+  readonly prUrl: string;
+}
+
+export interface ShellView {
+  readonly environmentId: string;
+  readonly status: string;
+  readonly generation: number;
+  readonly projects: ProjectSummaryView[];
+  readonly threads: ThreadSummaryView[];
+  readonly error: string | null;
+}
 
 export type ThreadItemKind =
   | "user"
@@ -266,9 +318,13 @@ function num(value: unknown, fallback = 0): number {
 function isoTime(value: unknown): string {
   if (typeof value === "string") return value;
   if (value !== null && typeof value === "object") {
-    const asObj = value as { toString?: () => string; epochMillis?: number };
+    const asObj = value as { toJSON?: () => unknown; toString?: () => string; epochMillis?: number };
     if (typeof asObj.epochMillis === "number") {
       return new Date(asObj.epochMillis).toISOString();
+    }
+    if (typeof asObj.toJSON === "function") {
+      const jsonVal = asObj.toJSON();
+      if (typeof jsonVal === "string") return jsonVal;
     }
     if (typeof asObj.toString === "function") {
       const s = asObj.toString();
@@ -1674,4 +1730,165 @@ export function projectArchivedThreads(raw: unknown): ArchivedThreadView[] {
     });
   }
   return out;
+}
+
+// ---- Zero-copy Shell projection (replaces JSON.stringify -> JSON.parse roundtrip) ----
+
+const SHELL_BUSY_STATUSES: ReadonlySet<string> = new Set([
+  "preparing",
+  "queued",
+  "running",
+  "waiting",
+]);
+
+function formatShellRelativeTime(iso: string): string {
+  if (iso.length === 0) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return "now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d`;
+  const d = new Date(ms);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+function normalizeShellThreadStatus(
+  raw: string,
+  hasError: boolean,
+  settled: boolean,
+  archived: boolean,
+): ThreadStatusView {
+  if (archived) return "archived";
+  const lowered = raw.toLowerCase();
+  if (SHELL_BUSY_STATUSES.has(lowered)) {
+    return lowered as ThreadStatusView;
+  }
+  if (lowered === "failed" || lowered === "error" || hasError) {
+    return "error";
+  }
+  if (settled || lowered === "settled") {
+    return "settled";
+  }
+  return "idle";
+}
+
+function firstNonEmptyString(record: Rec, keys: readonly string[]): string {
+  for (let i = 0; i < keys.length; i++) {
+    const v = record[keys[i]];
+    if (typeof v === "string" && v.length > 0) return v;
+  }
+  return "";
+}
+
+export function projectShellView(
+  environmentId: string,
+  status: string,
+  generation: number,
+  snapshotRaw: unknown,
+  error: string | null,
+): ShellView {
+  if (snapshotRaw === null || snapshotRaw === undefined) {
+    return { environmentId, status, generation, projects: [], threads: [], error };
+  }
+  const root = rec(snapshotRaw);
+  const projects: ProjectSummaryView[] = [];
+  for (const pRaw of arr(root["projects"])) {
+    const record = rec(pRaw);
+    const id = firstNonEmptyString(record, ["id", "projectId"]);
+    if (id.length === 0) continue;
+    const title = firstNonEmptyString(record, ["title", "name", "label"]);
+    const displayTitle = title.length > 0 ? title : id;
+    const mono = projectMonogram(displayTitle);
+    projects.push({
+      id,
+      title: displayTitle,
+      workspaceRoot: firstNonEmptyString(record, ["workspaceRoot", "root", "path"]),
+      monogramInitial: mono.initial,
+      monogramBg: mono.background,
+      monogramFg: mono.foreground,
+    });
+  }
+
+  const threads: ThreadSummaryView[] = [];
+  for (const tRaw of arr(root["threads"])) {
+    const record = rec(tRaw);
+    const id = firstNonEmptyString(record, ["id", "threadId"]);
+    if (id.length === 0) continue;
+    const settledAt = isoTime(record["settledAt"]);
+    const archivedAt = isoTime(record["archivedAt"]);
+    const settled = settledAt.length > 0;
+    const archived = record["archived"] === true || archivedAt.length > 0;
+    const pendingApprovalCount = num(record["pendingApprovalCount"]);
+    const pendingUserInputCount = num(record["pendingUserInputCount"]);
+    const hasError = record["hasError"] === true || firstNonEmptyString(record, ["lastError"]).length > 0;
+
+    const rawStatus = firstNonEmptyString(record, ["latestRunStatus", "status", "state", "phase"]);
+    let threadStatus = normalizeShellThreadStatus(rawStatus, hasError, settled, archived);
+    if (pendingApprovalCount > 0 || record["hasPendingApproval"] === true) {
+      threadStatus = "approval";
+    } else if (pendingUserInputCount > 0 || record["hasPendingUserInput"] === true) {
+      threadStatus = "user_input";
+    }
+
+    const title = firstNonEmptyString(record, ["title", "name"]);
+    const pinnedAt = isoTime(record["pinnedAt"]);
+    const pinned = record["pinned"] === true || pinnedAt.length > 0;
+    const updatedAt = isoTime(record["updatedAt"] ?? record["updated"] ?? record["createdAt"]);
+
+    const modelSel = rec(record["modelSelection"]);
+    const modelName = extractShortModelName(firstNonEmptyString(modelSel, ["model"]));
+    const providerDriver = firstNonEmptyString(modelSel, ["provider"]);
+
+    let prNumber = 0;
+    let prState = "";
+    let prUrl = "";
+    const linkedPr = rec(record["linkedPullRequest"]);
+    if (num(linkedPr["number"]) > 0) {
+      prNumber = num(linkedPr["number"]);
+      prState = firstNonEmptyString(linkedPr, ["state"]);
+      prUrl = firstNonEmptyString(linkedPr, ["url"]);
+    } else {
+      const linkedPrs = arr(record["linkedPullRequests"]);
+      if (linkedPrs.length > 0) {
+        const firstPr = rec(linkedPrs[0]);
+        prNumber = num(firstPr["number"]);
+        prState = firstNonEmptyString(firstPr, ["state"]);
+        prUrl = firstNonEmptyString(firstPr, ["url"]);
+      }
+    }
+
+    const lastVisited = isoTime(record["lastVisitedAt"]);
+    const completedAt = isoTime(record["latestRunCompletedAt"]);
+    const unread =
+      record["unread"] === true ||
+      record["markedUnread"] === true ||
+      (completedAt.length > 0 && lastVisited.length > 0 && completedAt > lastVisited);
+
+    threads.push({
+      id,
+      title: title.length > 0 ? title : "Untitled",
+      projectId: firstNonEmptyString(record, ["projectId", "project"]),
+      branch: firstNonEmptyString(record, ["branch"]),
+      worktreePath: firstNonEmptyString(record, ["worktreePath"]),
+      status: threadStatus,
+      updatedAt,
+      relativeTime: formatShellRelativeTime(updatedAt),
+      pinned,
+      unread,
+      settled,
+      archived,
+      modelName,
+      providerDriver,
+      prNumber,
+      prState,
+      prUrl,
+    });
+  }
+
+  return { environmentId, status, generation, projects, threads, error };
 }

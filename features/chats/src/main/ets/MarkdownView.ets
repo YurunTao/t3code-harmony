@@ -7,7 +7,7 @@
  *  - Supports `variant: "default" | "userBubble"` so user bubbles keep crisp bubble contrast
  */
 
-import { T3RuntimeClient, themeStore } from "t3runtime";
+import { preferencesStore, T3RuntimeClient, themeStore } from "t3runtime";
 
 type BlockKind = "code" | "heading" | "quote" | "list" | "table" | "hr" | "text";
 type SpanKind = "plain" | "bold" | "italic" | "code" | "link";
@@ -253,6 +253,53 @@ function parseMarkdownBlocks(source: string): MdBlock[] {
   return blocks;
 }
 
+const MAX_BLOCK_CACHE = 128;
+const MAX_SPAN_CACHE = 256;
+const blockCache: Map<string, MdBlock[]> = new Map<string, MdBlock[]>();
+const spanCache: Map<string, InlineSpan[]> = new Map<string, InlineSpan[]>();
+
+function cachedParseInlineSpans(source: string): InlineSpan[] {
+  if (source.length === 0) {
+    return [];
+  }
+  const hit = spanCache.get(source);
+  if (hit !== undefined) {
+    spanCache.delete(source);
+    spanCache.set(source, hit);
+    return hit;
+  }
+  const parsed = parseInlineSpans(source);
+  if (spanCache.size >= MAX_SPAN_CACHE) {
+    const oldest = spanCache.keys().next().value as string | undefined;
+    if (oldest !== undefined) {
+      spanCache.delete(oldest);
+    }
+  }
+  spanCache.set(source, parsed);
+  return parsed;
+}
+
+function cachedParseMarkdownBlocks(source: string): MdBlock[] {
+  if (source.length === 0) {
+    return [];
+  }
+  const hit = blockCache.get(source);
+  if (hit !== undefined) {
+    blockCache.delete(source);
+    blockCache.set(source, hit);
+    return hit;
+  }
+  const parsed = parseMarkdownBlocks(source);
+  if (blockCache.size >= MAX_BLOCK_CACHE) {
+    const oldest = blockCache.keys().next().value as string | undefined;
+    if (oldest !== undefined) {
+      blockCache.delete(oldest);
+    }
+  }
+  blockCache.set(source, parsed);
+  return parsed;
+}
+
 @ComponentV2
 export struct MarkdownView {
   @Param text: string = "";
@@ -260,6 +307,19 @@ export struct MarkdownView {
   @Param variant: "default" | "userBubble" = "default";
 
   @Local copiedBlockIndex: number = -1;
+  private copyTimerId: number = -1;
+
+  aboutToDisappear(): void {
+    if (this.copyTimerId !== -1) {
+      clearTimeout(this.copyTimerId);
+      this.copyTimerId = -1;
+    }
+  }
+
+  @Computed
+  get blocks(): MdBlock[] {
+    return cachedParseMarkdownBlocks(this.text);
+  }
 
   private resolvedFontSize(): number {
     return this.fontSize > 0 ? this.fontSize : themeStore.bodyFontSize;
@@ -276,7 +336,11 @@ export struct MarkdownView {
   private copyCode(code: string, index: number): void {
     T3RuntimeClient.shared().copyToClipboard(code).catch(() => undefined);
     this.copiedBlockIndex = index;
-    setTimeout(() => {
+    if (this.copyTimerId !== -1) {
+      clearTimeout(this.copyTimerId);
+    }
+    this.copyTimerId = setTimeout(() => {
+      this.copyTimerId = -1;
       if (this.copiedBlockIndex === index) {
         this.copiedBlockIndex = -1;
       }
@@ -286,7 +350,7 @@ export struct MarkdownView {
   @Builder
   richText(content: string, size: number, color: string) {
     Text() {
-      ForEach(parseInlineSpans(content), (span: InlineSpan, idx: number) => {
+      ForEach(cachedParseInlineSpans(content), (span: InlineSpan, idx: number) => {
         if (span.kind === "bold") {
           Span(span.text)
             .fontWeight(FontWeight.Bold)
@@ -322,7 +386,7 @@ export struct MarkdownView {
 
   build() {
     Column({ space: 7 }) {
-      ForEach(parseMarkdownBlocks(this.text), (block: MdBlock, index: number) => {
+      ForEach(this.blocks, (block: MdBlock, index: number) => {
         if (block.kind === "code") {
           Column({ space: 0 }) {
             Row({ space: 8 }) {
@@ -346,18 +410,29 @@ export struct MarkdownView {
             .padding({ left: 12, right: 8, top: 6, bottom: 6 })
             .border({ width: { bottom: 1 }, color: themeStore.p.borderSubtle })
 
-            Scroll() {
+            if (preferencesStore.codeWordBreak) {
               Text(block.content)
                 .fontSize(themeStore.codeFontSize)
                 .lineHeight(themeStore.codeFontSize + 6)
                 .fontFamily("monospace")
                 .fontColor(themeStore.p.codeForeground)
                 .copyOption(CopyOptions.LocalDevice)
+                .width("100%")
+                .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+            } else {
+              Scroll() {
+                Text(block.content)
+                  .fontSize(themeStore.codeFontSize)
+                  .lineHeight(themeStore.codeFontSize + 6)
+                  .fontFamily("monospace")
+                  .fontColor(themeStore.p.codeForeground)
+                  .copyOption(CopyOptions.LocalDevice)
+              }
+              .scrollable(ScrollDirection.Horizontal)
+              .scrollBar(BarState.Auto)
+              .width("100%")
+              .padding({ left: 12, right: 12, top: 10, bottom: 10 })
             }
-            .scrollable(ScrollDirection.Horizontal)
-            .scrollBar(BarState.Auto)
-            .width("100%")
-            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
           }
           .alignItems(HorizontalAlign.Start)
           .width("100%")

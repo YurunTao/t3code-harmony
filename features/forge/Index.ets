@@ -3,6 +3,7 @@
  */
 
 export { ForgeStore } from "./src/main/ets/ForgeStore.ets";
+export type { ForgeTab, ForgeUsageSubTab } from "./src/main/ets/ForgeStore.ets";
 export { PullRequestList } from "./src/main/ets/PullRequestList.ets";
 export { IssueList } from "./src/main/ets/IssueList.ets";
 export { WorkflowView } from "./src/main/ets/WorkflowView.ets";

@@ -10,23 +10,23 @@ smoke-verified, and what remains for **emulator / device runtime verification (G
 
 | Layer | State | Verified? |
 | --- | --- | --- |
-| Bundle pipeline (`tools/`, `runtime/src`) | **Done** — `t3runtime.js` (4.0 MB, ES2021) | ✅ Node smoke (21/21) |
-| Native host contract + 6 adapters + DPoP relay + Clerk OAuth | **Done** — iterable HTTP headers, `Set-Cookie`, deferred WS `connect()`, `RpcPermissionGuard`, `ohosClerk`, `ohosThemes`, `openExternalUrl`, `copyToClipboard` | ✅ Smoke + `hvigorw` + Emulator |
-| `T3Runtime` facade v4 (55+ methods + T3 Connect Cloud) | **Done** — Pairing, T3 Connect (Google/GitHub/Email OAuth, Cloud Environments, Host Requests), Shell, Live Thread WS stream (`thinking` + grouped `tool_group` + Proposed Plans + `user_input` questions), Model/Effort/RuntimeMode/PlanMode, `getThreadDiff`, Git/Files/PTY/Previews, Forge | ✅ Smoke (21/21) |
-| `commons/t3runtime` HAR (`HarmonyNativeHost`, `Stores`, `Models`, `Theme`, `ohosUrlShim`) | **Done** — SDK API 26, `CloudStore`, 6 Official OKLCH themes + Text Size + Project Monograms, `UIAbilityContext` system browser & pasteboard bridge | ✅ `hvigorw assembleHap` + Emulator |
+| Bundle pipeline (`tools/`, `runtime/src`) | **Done** — `t3runtime.js` (1.69 MB / 1,727.7 KB minified, ES2021, zero `.map`) | ✅ Node smoke (28/28) |
+| Native host contract + 6 adapters + DPoP relay + Clerk OAuth | **Done** — event-driven `connection.createNetConnection()` (0 polling), async `@kit.CoreFileKit` I/O + per-path write queue, cached `cryptoFramework.Random`, iterable HTTP headers, `Set-Cookie`, deferred WS `connect()`, `RpcPermissionGuard`, `ohosClerk`, `ohosThemes`, `openExternalUrl`, `copyToClipboard` | ✅ Smoke + `hvigorw` + Emulator |
+| `T3Runtime` facade v5 (70+ methods + zero-copy `watchShellView` + background freeze) | **Done** — Pairing, T3 Connect, zero-copy `watchShellView`, adaptive zero-idle-poll `watchEnvironments`, 64ms throttled + background-frozen `watchThread`/`watchWorkflows`/`watchScheduledTasks`, full Client Prefs & Server Settings RPCs | ✅ Smoke (28/28) |
+| `commons/t3runtime` HAR (`HarmonyNativeHost`, `Stores`, `ServerSettingsStore`, `Preferences`, `Models`, `Theme`, `ohosUrlShim`) | **Done** — SDK API 26, passive `ServerSettingsStore` + on-demand `ensureScheduledTasksWatch()`, `PreferencesStore`, `CloudStore`, 6 Official OKLCH themes + Text Size + Project Monograms | ✅ `hvigorw assembleHap` + Emulator |
 | `commons/uikit` HAR (`Breakpoints`, `WorkspaceShell`) | **Done** — compact phone (`<600vp`) + foldable 2-pane (`600–840vp`, 288vp rail) + tablet/2in1 3-pane (`>=840vp`, 328vp rail + content + 356vp inspector), theme-matched dividers | ✅ Live Phone + Foldable + 13" Tablet |
-| `features/chats` HAR (`SessionList`, `ThreadTimeline`, `MarkdownView`, `Composer`, `ApprovalCard`, `ModelPickerSheet`, `NewChatSheet`) | **Done** — official UI parity: Project Folders + monograms, Active/All/Settled/Archived filters, collapsible Thought & Tool Groups, inline Markdown + code Copy + tables, Proposed Plan approval, User Input cards, floating Composer + Model & Permissions sheet | ✅ Live Phone + Foldable + Tablet |
-| `features/workspace` HAR (`WorkspaceStore`, `GitPanel`, `DiffReviewView`, `FileBrowser`, `TerminalView`, `PreviewView`) | **Done** — `getThreadDiff` file switcher + inline `"Comment to Agent"`, Git/Files/PTY/Preview RPCs + keyboard bar + ArkWeb | ✅ `hvigorw assembleHap` + Emulator |
-| `features/forge` HAR (`ForgeStore`, `PullRequestList`, `IssueList`, `WorkflowView`, `UsageDashboard`) | **Done** — wired to real `listPullRequests`, `listIssues`, `watchWorkflows`, `getServerOverview` (centered 880vp wide layout) | ✅ `hvigorw assembleHap` + Emulator |
-| `features/settings` HAR (`WelcomeScreen`, `T3ConnectScreen`, `PairingScreen`, `EnvironmentList`, `ThemeSettings`) | **Done** — pure-black Welcome hero, T3 Connect (Google/GitHub/Email OTP + Cloud Machines + Host Requests), `@kit.ScanKit` QR scan, 6 official OKLCH themes + Text Size | ✅ Live Phone + Foldable + Tablet |
-| `products/entry` HAP (`EntryAbility`, `pages/Index.ets`) | **Done** — integrates all 6 HARs, `.onAreaChange` + `windowSizeChange` responsive breakpoints, `com.t3tools.t3code://callback` OAuth deep links, bottom tab bar (phone) / top nav chips (foldable & tablet) | ✅ `hvigorw assembleHap` (0 errors, 9.12 MB) |
-| Dev build helper (`tools/dev-build.mjs`) | **Done** — one-command bundle + smoke + `hvigorw` + optional `hdc install` | ✅ Tested |
+| `features/chats` HAR (`SessionList`, `ThreadTimeline`, `MarkdownView`, `Composer`, `ApprovalCard`, `ModelPickerSheet`, `NewChatSheet`) | **Done** — LRU-cached `MarkdownView` (128 blocks / 256 spans), virtualized `LazyForEach` `ThreadTimeline` with tail-diff updates, `@Computed`-memoized `SessionList`, official UI parity | ✅ Live Phone + Foldable + Tablet |
+| `features/workspace` HAR (`WorkspaceStore`, `GitPanel`, `DiffReviewView`, `FileBrowser`, `TerminalView`, `PreviewView`) | **Done** — lazy per-tab RPCs (`refreshTab`), passive `bind()` while inspector hidden, `getThreadDiff` file switcher + `"Comment to Agent"`, Git/Files/PTY/Preview | ✅ `hvigorw assembleHap` + Emulator |
+| `features/forge` HAR (`ForgeStore`, `PullRequestList`, `IssueList`, `WorkflowView`, `UsageDashboard`) | **Done** — passive `setTarget()`, per-tab `activate()` / `deactivate()` (WS workflows stream only open on Workflows sub-tab) | ✅ `hvigorw assembleHap` + Emulator |
+| `features/settings` HAR (`SettingsHub`, `ClientPreferencePages`, `ServerSettingsPages`, `SettingsControls`, `WelcomeScreen`, `T3ConnectScreen`, `PairingScreen`, `EnvironmentList`, `ThemeSettings`) | **Done** — 21-page searchable Master-Detail Settings Hub with `@Computed filteredGroups`, on-demand `watchScheduledTasks` + async storage/diagnostics | ✅ Live Phone + Foldable + Tablet |
+| `products/entry` HAP (`EntryAbility`, `pages/Index.ets`) | **Done** — integrates all 6 HARs, `AppStateManager` background suspension, lazy tab/inspector activation, `.onAreaChange` + `windowSizeChange` breakpoints | ✅ `hvigorw assembleHap -p buildMode=release` (0 errors, 5.71 MB) |
+| Dev build helper (`tools/dev-build.mjs`) | **Done** — one-command minified bundle + smoke + `hvigorw` (`--release` / debug) + optional `hdc install` | ✅ Tested |
 
 **The honest boundary:** All 7 HarmonyOS modules (`t3runtime`, `uikit`, `chats`, `workspace`, `forge`,
-`settings`, `entry`) and the ES2021 `t3runtime.js` bundle compile cleanly with **0 errors** through
-DevEco Studio `26.0.1` (`hvigorw 6.26.22` + HarmonyOS SDK API 26 + `es2abc`), pass all **21/21**
+`settings`, `entry`) and the minified ES2021 `t3runtime.js` bundle (1,727.7 KB) compile cleanly with **0 errors** through
+DevEco Studio `26.0.1` (`hvigorw 6.26.22` + HarmonyOS SDK API 26 + `es2abc`), pass all **28/28**
 offline runtime smoke checks (`SMOKE OK`), and have been **live-verified across all 3 responsive
-device classes** (`entry-default-signed.hap`, 9.12 MB, 0 crashes):
+device classes** (Release signed HAP `5.71 MB`, `modules.abc` `5.62 MB`, idle/background CPU `0.0%`, 0 crashes):
 - **Phone (`Mate 90 Pro`, compact `<600vp`)**: Live `local-t3-server` server pairing, grouped Project Folders, live streaming Thread timeline with collapsible Thought & Tool Groups, Model & Permissions picker, and live **T3 Connect Google OAuth** (`clerk.t3.codes` accepted `com.t3tools.t3code://callback` and launched Huawei System Browser to `accounts.google.com` without GMS).
 - **Foldable (`Mate X8` unfolded, `2340×2424`, `749vp`, medium 2-pane)**: Verified 2-pane split layout, centered `680vp` overlays, top nav chips, and zero-clipping sidebar filter pills.
 - **Tablet (`2880×1920`, `1440vp`, expanded 3-pane)**: Verified 3-pane layout (`328vp` sidebar + center pane + `356vp` `Git/Diff/Files/Term/Web` inspector), centered `680vp` Settings/Connect overlays, and live Light ↔ Dark (`Iris`) OKLCH theme switching.
@@ -78,6 +78,38 @@ device classes** (`entry-default-signed.hap`, 9.12 MB, 0 crashes):
   scanning guarded by `canIUse("SystemCapability.Multimedia.Scan.ScanBarcode")`.
 - `products/entry/src/main/ets/pages/Index.ets` integrates all 6 HARs with clean navigation,
   inspector tabs, Forge/Settings/Pair/NewChat overlays, and `EntryAbility` lifecycle hooks.
+
+### Phase 5 — Full 21-Page Official Settings Hub ✅
+- Searchable 5-group Master-Detail `SettingsHub` covering all 21 official pages (Connections,
+  Preferences, Agents, Code, System), persistent `PreferencesStore`, and live `ServerSettingsStore`.
+
+### Phase 6 — Performance & Power Optimization ✅
+- **Zero idle polling & background freeze**:
+  - Replaced `HarmonyNativeHost` 3s `setInterval` network poller with event-driven
+    `connection.createNetConnection()` (`netAvailable`/`netCapabilitiesChange`/`netLost`/`netUnavailable`).
+  - Replaced `T3Runtime.watchEnvironments` 1.5s `setInterval` with fingerprint deduplication +
+    foreground-only adaptive backoff timer (0 timers once settled or backgrounded).
+  - Suspended UI projections & ArkUI emissions in `watchShellView`, `watchThread` (64ms throttle),
+    `watchWorkflows`, and `watchScheduledTasks` while `AppStateManager.current() === "background"`,
+    flushing a single latest view on foreground resume.
+  - Added `AppStateManager.subscribe` in `Index.ets` to deactivate Forge workflows, scheduled tasks
+    watch, and PTY terminal stream on background.
+- **Lazy stores & zero-copy shell**:
+  - Added `projectShellView` / `watchShellView` to eliminate `JSON.stringify` -> `JSON.parse` on
+    every shell tick.
+  - Made `ForgeStore`, `ServerSettingsStore`, and `WorkspaceStore` passive on startup; each tab
+    fetches only its own RPC/stream on demand (`activate()`, `ensureScheduledTasksWatch()`, `refreshTab()`).
+- **120Hz ArkUI rendering & async I/O**:
+  - Bounded LRU caches in `MarkdownView` (`128` block parses, `256` inline span parses) + timer cleanup.
+  - Virtualized `ThreadTimeline` with `LazyForEach` + `TimelineDataSource` tail-diff updates + `.cachedCount(4)`.
+  - Replaced repeated per-row allocations in `SessionList` and `SettingsHub` with `@Computed` getters.
+  - Converted `HarmonyNativeHost` cache/storage I/O to true async `@kit.CoreFileKit` with per-path write
+    serialization queue + singleton cached `cryptoFramework.Random`.
+- **Bundle & HAP shrinking**:
+  - Minified `t3runtime.js` by default (`minifyWhitespace + minifyIdentifiers`, keeping `minifySyntax: false`
+    for `es2abc` `for(yield* ...;;)` safety), shrinking `t3runtime.js` `3,635.5 KB -> 1,727.7 KB` (-52.5%).
+  - Added `--release` mode to `tools/dev-build.mjs`, shrinking `ets/modules.abc` `9.23 MB -> 5.62 MB` (-39.1%)
+    and signed HAP `10.52 MB -> 5.71 MB` (-45.7%). Verified `0.0% CPU` idle & background on 13" Tablet emulator with 0 crashes.
 
 ---
 

@@ -29,18 +29,37 @@ export class ServerSettingsStore {
   private runtime: T3Runtime | null = null;
   private tasksDisposer: Disposer | null = null;
 
+  /**
+   * Passively register the active environment without firing startup RPCs, WS streams,
+   * or filesystem cache scans. Settings, scheduled tasks, and diagnostics load lazily
+   * only when the user visits the corresponding Settings sub-page.
+   */
   bind(runtime: T3Runtime, environmentId: string): void {
-    this.unbind();
-    this.runtime = runtime;
-    this.environmentId = environmentId;
-    this.refreshCacheAndDiagnostics();
-    if (environmentId.length === 0) {
+    if (this.runtime === runtime && this.environmentId === environmentId) {
       return;
     }
-    this.refreshSettings();
-    this.tasksDisposer = runtime.watchScheduledTasks(
-      environmentId,
+    this.stopScheduledTasksWatch();
+    this.runtime = runtime;
+    this.environmentId = environmentId;
+    this.settings = null;
+    this.scheduledTasks = [];
+    this.archivedThreads = [];
+    this.error = "";
+    this.statusMessage = "";
+  }
+
+  /** Start the scheduled-tasks WS subscription ONLY while the Scheduled Tasks page is visible. */
+  ensureScheduledTasksWatch(): void {
+    if (this.runtime === null || this.environmentId.length === 0 || this.tasksDisposer !== null) {
+      return;
+    }
+    const envId = this.environmentId;
+    this.tasksDisposer = this.runtime.watchScheduledTasks(
+      envId,
       (tasks: readonly ScheduledTaskView[]) => {
+        if (this.environmentId !== envId) {
+          return;
+        }
         const next: ScheduledTaskView[] = [];
         for (let i = 0; i < tasks.length; i++) {
           next.push(tasks[i]);
@@ -50,11 +69,16 @@ export class ServerSettingsStore {
     );
   }
 
-  unbind(): void {
+  /** Dispose the scheduled-tasks WS subscription when leaving the page or backgrounding. */
+  stopScheduledTasksWatch(): void {
     if (this.tasksDisposer !== null) {
       this.tasksDisposer();
       this.tasksDisposer = null;
     }
+  }
+
+  unbind(): void {
+    this.stopScheduledTasksWatch();
     this.runtime = null;
     this.environmentId = "";
     this.settings = null;

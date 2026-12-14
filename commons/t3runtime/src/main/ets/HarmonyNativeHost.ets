@@ -28,7 +28,6 @@ import { AppStateManager } from "./AppStateManager.ets";
 
 const LOG_DOMAIN = 0x5433; // "T3"
 const LOG_TAG = "T3Runtime";
-const NET_POLL_INTERVAL_MS = 3000;
 // HarmonyOS AssetStore enforces a 1024-byte ceiling on SECRET; larger values (such as multi-environment
 // catalogs) fall back to atomic el2 files under filesDir/t3-secure.
 const ASSET_STORE_MAX_BYTES = 1024;
@@ -224,10 +223,12 @@ export class HarmonyNativeHost implements NativeHost {
   private readonly cacheRoot: string;
   private readonly secureRoot: string;
   private abilityContext: common.UIAbilityContext | undefined = undefined;
-  private netPollTimer: number = -1;
+  private netConnection: connection.NetConnection | undefined = undefined;
   private lastNetPath: NativeNetworkPath = { status: "unknown", kind: "other" };
   private netListeners: ((path: NativeNetworkPath) => void)[] = [];
   private appListeners: ((state: "active" | "background") => void)[] = [];
+  private cachedRandom: cryptoFramework.Random | undefined = undefined;
+  private writeChains: Map<string, Promise<void>> = new Map();
 
   readonly url: NativeUrlProviders = OHOS_URL_PROVIDERS;
 
@@ -363,7 +364,7 @@ export class HarmonyNativeHost implements NativeHost {
     });
   }
 
-  // ---- Network status ----
+  // ---- Network status (event-driven via connection.createNetConnection — zero polling!) ----
 
   currentNetworkPath(): NativeNetworkPath {
     return this.readNetPath();
@@ -371,7 +372,7 @@ export class HarmonyNativeHost implements NativeHost {
 
   onNetworkPathChange(listener: (path: NativeNetworkPath) => void): NativeSubscription {
     this.netListeners.push(listener);
-    this.ensureNetPolling();
+    this.ensureNetObserver();
     return {
       remove: (): void => {
         const index = this.netListeners.indexOf(listener);
@@ -379,32 +380,65 @@ export class HarmonyNativeHost implements NativeHost {
           this.netListeners.splice(index, 1);
         }
         if (this.netListeners.length === 0) {
-          this.stopNetPolling();
+          this.stopNetObserver();
         }
       },
     };
   }
 
-  private ensureNetPolling(): void {
-    if (this.netPollTimer >= 0) {
+  private notifyNetPathIfChanged(): void {
+    const next = this.readNetPath();
+    if (next.status !== this.lastNetPath.status || next.kind !== this.lastNetPath.kind) {
+      this.lastNetPath = next;
+      const snapshot = this.netListeners.slice();
+      for (let i = 0; i < snapshot.length; i++) {
+        snapshot[i](next);
+      }
+    }
+  }
+
+  private ensureNetObserver(): void {
+    if (this.netConnection !== undefined) {
       return;
     }
     this.lastNetPath = this.readNetPath();
-    this.netPollTimer = setInterval(() => {
-      const next = this.readNetPath();
-      if (next.status !== this.lastNetPath.status || next.kind !== this.lastNetPath.kind) {
-        this.lastNetPath = next;
-        for (let i = 0; i < this.netListeners.length; i++) {
-          this.netListeners[i](next);
+    try {
+      const conn = connection.createNetConnection();
+      this.netConnection = conn;
+      conn.on("netAvailable", (_handle: connection.NetHandle) => {
+        this.notifyNetPathIfChanged();
+      });
+      conn.on("netCapabilitiesChange", (_info: connection.NetCapabilityInfo) => {
+        this.notifyNetPathIfChanged();
+      });
+      conn.on("netLost", (_handle: connection.NetHandle) => {
+        this.notifyNetPathIfChanged();
+      });
+      conn.on("netUnavailable", () => {
+        this.notifyNetPathIfChanged();
+      });
+      conn.register((err: BusinessError) => {
+        if (err) {
+          this.log("warn", `NetConnection register failed: ${err.message ?? String(err)}`);
         }
-      }
-    }, NET_POLL_INTERVAL_MS);
+      });
+    } catch (err) {
+      this.log("warn", `Failed to initialize NetConnection observer: ${String(err)}`);
+      this.netConnection = undefined;
+    }
   }
 
-  private stopNetPolling(): void {
-    if (this.netPollTimer >= 0) {
-      clearInterval(this.netPollTimer);
-      this.netPollTimer = -1;
+  private stopNetObserver(): void {
+    if (this.netConnection !== undefined) {
+      const conn = this.netConnection;
+      this.netConnection = undefined;
+      try {
+        conn.unregister((_err: BusinessError) => {
+          // unregistered cleanly
+        });
+      } catch {
+        // ignore teardown errors
+      }
     }
   }
 
@@ -495,7 +529,7 @@ export class HarmonyNativeHost implements NativeHost {
     } catch {
       // Fall through to el2 file storage when asset does not exist or exceeds AssetStore limits.
     }
-    return this.readTextFile(this.secureFilePath(key));
+    return await this.readTextFile(this.secureFilePath(key));
   }
 
   async setSecureItem(key: string, value: string): Promise<void> {
@@ -508,19 +542,19 @@ export class HarmonyNativeHost implements NativeHost {
         attr.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_FIRST_UNLOCKED);
         attr.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE);
         await asset.add(attr);
-        this.unlinkIfExists(this.secureFilePath(key));
+        await this.unlinkIfExists(this.secureFilePath(key));
         return;
       } catch {
         // Fall back to el2 sandbox file if AssetStore rejects the item on an emulator/device.
       }
     }
     await this.removeAssetEntry(key);
-    this.writeTextFileAtomic(this.secureFilePath(key), value);
+    await this.writeTextFileAtomic(this.secureFilePath(key), value);
   }
 
   async removeSecureItem(key: string): Promise<void> {
     await this.removeAssetEntry(key);
-    this.unlinkIfExists(this.secureFilePath(key));
+    await this.unlinkIfExists(this.secureFilePath(key));
   }
 
   private async removeAssetEntry(key: string): Promise<void> {
@@ -537,24 +571,24 @@ export class HarmonyNativeHost implements NativeHost {
     return `${this.secureRoot}/${sanitizeKeyFilename(key)}`;
   }
 
-  // ---- File cache (el2 sandbox; atomic write via tmp + rename) ----
+  // ---- File cache (el2 sandbox; non-blocking async I/O + per-path atomic write queue) ----
 
   async readCacheFile(relativePath: string): Promise<string | undefined> {
-    return this.readTextFile(this.resolve(relativePath));
+    return await this.readTextFile(this.resolve(relativePath));
   }
 
   async writeCacheFile(relativePath: string, contents: string): Promise<void> {
-    this.writeTextFileAtomic(this.resolve(relativePath), contents);
+    await this.writeTextFileAtomic(this.resolve(relativePath), contents);
   }
 
   async removeCacheFiles(relativePath: string): Promise<void> {
     const absolute = this.resolve(relativePath);
     try {
-      const stat = fs.statSync(absolute);
+      const stat = await fs.stat(absolute);
       if (stat.isDirectory()) {
-        fs.rmdirSync(absolute);
+        await fs.rmdir(absolute);
       } else {
-        fs.unlinkSync(absolute);
+        await fs.unlink(absolute);
       }
     } catch {
       // missing is fine
@@ -564,61 +598,77 @@ export class HarmonyNativeHost implements NativeHost {
   async cacheFilesSize(relativeDirectory: string): Promise<number> {
     const absolute = this.resolve(relativeDirectory);
     try {
-      return this.directorySize(absolute);
+      return await this.directorySize(absolute);
     } catch {
       return 0;
     }
   }
 
-  private readTextFile(absolute: string): string | undefined {
+  private async readTextFile(absolute: string): Promise<string | undefined> {
     try {
-      if (!fs.accessSync(absolute)) {
+      const exists = await fs.access(absolute);
+      if (!exists) {
         return undefined;
       }
-      const file = fs.openSync(absolute, fs.OpenMode.READ_ONLY);
+      const stat = await fs.stat(absolute);
+      if (stat.size <= 0) {
+        return "";
+      }
+      const file = await fs.open(absolute, fs.OpenMode.READ_ONLY);
       try {
-        const stat = fs.statSync(absolute);
         const buffer = new ArrayBuffer(stat.size);
-        fs.readSync(file.fd, buffer);
+        await fs.read(file.fd, buffer);
         return decodeUtf8(new Uint8Array(buffer));
       } finally {
-        fs.closeSync(file);
+        await fs.close(file).catch(() => undefined);
       }
     } catch {
       return undefined;
     }
   }
 
-  private writeTextFileAtomic(absolute: string, contents: string): void {
-    this.ensureDir(dirname(absolute));
-    const tmp = `${absolute}.tmp`;
-    const file = fs.openSync(tmp, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
-    try {
-      fs.writeSync(file.fd, contents);
-    } finally {
-      fs.closeSync(file);
-    }
-    fs.moveFileSync(tmp, absolute, 0);
+  private writeTextFileAtomic(absolute: string, contents: string): Promise<void> {
+    const prev = this.writeChains.get(absolute) ?? Promise.resolve();
+    const next = prev
+      .catch(() => undefined)
+      .then(async (): Promise<void> => {
+        await this.ensureDir(dirname(absolute));
+        const tmp = `${absolute}.tmp`;
+        const file = await fs.open(tmp, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+        try {
+          await fs.write(file.fd, contents);
+        } finally {
+          await fs.close(file).catch(() => undefined);
+        }
+        await fs.moveFile(tmp, absolute, 0);
+      });
+    this.writeChains.set(absolute, next);
+    next.finally(() => {
+      if (this.writeChains.get(absolute) === next) {
+        this.writeChains.delete(absolute);
+      }
+    });
+    return next;
   }
 
-  private unlinkIfExists(absolute: string): void {
+  private async unlinkIfExists(absolute: string): Promise<void> {
     try {
-      if (fs.accessSync(absolute)) {
-        fs.unlinkSync(absolute);
+      if (await fs.access(absolute)) {
+        await fs.unlink(absolute);
       }
     } catch {
       // ignore
     }
   }
 
-  private directorySize(absolute: string): number {
+  private async directorySize(absolute: string): Promise<number> {
     let total = 0;
-    const entries: string[] = fs.listFileSync(absolute);
+    const entries: string[] = await fs.listFile(absolute);
     for (let i = 0; i < entries.length; i++) {
       const child = `${absolute}/${entries[i]}`;
-      const stat = fs.statSync(child);
+      const stat = await fs.stat(child);
       if (stat.isDirectory()) {
-        total += this.directorySize(child);
+        total += await this.directorySize(child);
       } else {
         total += stat.size;
       }
@@ -628,24 +678,26 @@ export class HarmonyNativeHost implements NativeHost {
 
   private resolve(relativePath: string): string {
     const cleaned = relativePath.replace(/^\/+/, "");
-    return `${this.cacheRoot}/${cleaned}`;
+    return cleaned.length > 0 ? `${this.cacheRoot}/${cleaned}` : this.cacheRoot;
   }
 
-  private ensureDir(path: string): void {
+  private async ensureDir(path: string): Promise<void> {
     try {
-      if (!fs.accessSync(path)) {
-        fs.mkdirSync(path, true);
+      if (!(await fs.access(path))) {
+        await fs.mkdir(path, true);
       }
     } catch {
-      fs.mkdirSync(path, true);
+      await fs.mkdir(path, true).catch(() => undefined);
     }
   }
 
-  // ---- Crypto ----
+  // ---- Crypto (reused Random instance) ----
 
   randomBytes(length: number): Uint8Array {
-    const random = cryptoFramework.createRandom();
-    const blob = random.generateRandomSync(length);
+    if (this.cachedRandom === undefined) {
+      this.cachedRandom = cryptoFramework.createRandom();
+    }
+    const blob = this.cachedRandom.generateRandomSync(length);
     return blob.data;
   }
 

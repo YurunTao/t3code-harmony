@@ -72,6 +72,7 @@ import {
   projectScheduledTasks,
   projectServerOverview,
   projectServerSettings,
+  projectShellView,
   projectThreadView,
   projectWorkflows,
   type ArchivedThreadView,
@@ -83,12 +84,16 @@ import {
   type IssueView,
   type McpServerView,
   type PreviewSessionView,
+  type ProjectSummaryView,
   type PullRequestView,
   type ScheduledTaskView,
   type ServerOverviewView,
   type ServerProviderStatusView,
   type ServerSettingsView,
+  type ShellView,
   type ThreadDiffBundleView,
+  type ThreadStatusView,
+  type ThreadSummaryView,
   type ThreadView,
   type WorkflowRunView,
 } from "./projectors.ts";
@@ -117,6 +122,7 @@ export type {
   PendingRuntimeRequestView,
   PendingUserQuestionView,
   PreviewSessionView,
+  ProjectSummaryView,
   ProviderInfoView,
   ProviderModelView,
   PullRequestView,
@@ -124,8 +130,11 @@ export type {
   ServerOverviewView,
   ServerProviderStatusView,
   ServerSettingsView,
+  ShellView,
   ThreadDiffBundleView,
   ThreadItemKind,
+  ThreadStatusView,
+  ThreadSummaryView,
   ThreadTimelineItem,
   ThreadView,
   ToolCallDetailView,
@@ -214,6 +223,7 @@ export interface SendMessageOptions {
 export type EnvironmentsWatcher = (environments: readonly EnvironmentSummary[]) => void;
 export type CloudAccountWatcher = (account: CloudAccountView | null) => void;
 export type ShellWatcher = (snapshot: ShellSnapshot) => void;
+export type ShellViewWatcher = (view: ShellView) => void;
 export type ThreadWatcher = (snapshot: ThreadSnapshot) => void;
 export type ThreadViewWatcher = (view: ThreadView) => void;
 export type TerminalOutputCallback = (chunk: string, reset: boolean) => void;
@@ -265,6 +275,38 @@ function projectShellState(environmentId: string, state: EnvironmentShellState):
     snapshotJson: Option.isSome(state.snapshot) ? safeStringify(state.snapshot.value) : null,
     error: Option.isSome(state.error) ? (state.error.value as string) : null,
   };
+}
+
+function projectShellStateView(environmentId: string, state: EnvironmentShellState): ShellView {
+  return projectShellView(
+    environmentId,
+    state.status,
+    state.generation,
+    Option.isSome(state.snapshot) ? state.snapshot.value : null,
+    Option.isSome(state.error) ? (state.error.value as string) : null,
+  );
+}
+
+function isTransitionalEnvPhase(phase: string): boolean {
+  const p = phase.toLowerCase();
+  return p === "idle" || p === "connecting" || p === "backoff" || p === "reconnecting" || p === "probing";
+}
+
+function fingerprintEnvironments(list: readonly EnvironmentSummary[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    parts.push(`${e.environmentId}|${e.phase}|${e.label}|${e.enabled ? 1 : 0}|${e.isCloud ? 1 : 0}|${e.errorDetail}`);
+  }
+  return parts.join("\n");
+}
+
+function isAppBackground(): boolean {
+  try {
+    return getNativeHost().currentAppState() === "background";
+  } catch {
+    return false;
+  }
 }
 
 function buildModelSelectionPayload(sel: ModelSelectionInput): Record<string, unknown> {
@@ -628,14 +670,62 @@ export class T3Runtime {
     this.assertLive();
     let disposed = false;
     let fiber: Fiber.RuntimeFiber<void, unknown> | undefined;
-    const push = async (): Promise<void> => {
-      const list = await this.listEnvironments().catch(() => [] as readonly EnvironmentSummary[]);
-      if (!disposed) callback(list);
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastFingerprint: string | null = null;
+    let inFlight = false;
+
+    const clearPoll = (): void => {
+      if (pollTimer !== undefined) {
+        clearTimeout(pollTimer);
+        pollTimer = undefined;
+      }
     };
+
+    const scheduleFollowup = (list: readonly EnvironmentSummary[]): void => {
+      clearPoll();
+      if (disposed || isAppBackground()) return;
+      const needsFollowup = list.some((e) => e.enabled && isTransitionalEnvPhase(e.phase));
+      if (needsFollowup) {
+        pollTimer = setTimeout(() => {
+          pollTimer = undefined;
+          void push();
+        }, 3000);
+      }
+    };
+
+    const push = async (): Promise<void> => {
+      if (disposed || inFlight) return;
+      inFlight = true;
+      try {
+        const list = await this.listEnvironments().catch(() => [] as readonly EnvironmentSummary[]);
+        if (disposed) return;
+        const fp = fingerprintEnvironments(list);
+        if (fp !== lastFingerprint) {
+          lastFingerprint = fp;
+          callback(list);
+        }
+        scheduleFollowup(list);
+      } finally {
+        inFlight = false;
+      }
+    };
+
     void push();
-    const pollTimer = setInterval(() => {
-      if (!disposed) void push();
-    }, 1500);
+
+    let appStateSub: { remove(): void } | undefined;
+    try {
+      appStateSub = getNativeHost().onAppStateChange((state) => {
+        if (disposed) return;
+        if (state === "background") {
+          clearPoll();
+        } else {
+          void push();
+        }
+      });
+    } catch {
+      // host unavailable
+    }
+
     fiber = this.managed.runFork(
       Effect.gen(function* () {
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -646,9 +736,11 @@ export class T3Runtime {
         );
       }) as Effect.Effect<void, unknown, never>,
     );
+
     return () => {
       disposed = true;
-      clearInterval(pollTimer);
+      clearPoll();
+      appStateSub?.remove();
       if (fiber !== undefined) {
         void this.managed.runPromise(Fiber.interrupt(fiber) as Effect.Effect<void, unknown, never>).catch(() => undefined);
       }
@@ -729,6 +821,85 @@ export class T3Runtime {
     };
   }
 
+  /**
+   * Zero-copy shell watcher: projects `EnvironmentShellState` directly into plain view-models
+   * (no `JSON.stringify` / `JSON.parse` roundtrip), deduplicates unchanged generations, and freezes
+   * UI emissions while the app is backgrounded (flushing once on resume).
+   */
+  watchShellView(environmentId: string, callback: ShellViewWatcher): Disposer {
+    this.assertLive();
+    let disposed = false;
+    let fiber: Fiber.RuntimeFiber<void, unknown> | undefined;
+    let lastMetaKey = "";
+    let lastSnapshotRef: unknown = undefined;
+    let pendingState: EnvironmentShellState | null = null;
+
+    const deliver = (next: EnvironmentShellState): void => {
+      if (disposed) return;
+      if (isAppBackground()) {
+        pendingState = next;
+        return;
+      }
+      const err = Option.isSome(next.error) ? (next.error.value as string) : "";
+      const snapRef = Option.isSome(next.snapshot) ? next.snapshot.value : null;
+      const metaKey = `${next.status}|${next.generation}|${err}`;
+      if (metaKey === lastMetaKey && snapRef === lastSnapshotRef) {
+        return;
+      }
+      lastMetaKey = metaKey;
+      lastSnapshotRef = snapRef;
+      callback(projectShellStateView(environmentId, next));
+    };
+
+    let appStateSub: { remove(): void } | undefined;
+    try {
+      appStateSub = getNativeHost().onAppStateChange((state) => {
+        if (!disposed && state === "active" && pendingState !== null) {
+          const flush = pendingState;
+          pendingState = null;
+          deliver(flush);
+        }
+      });
+    } catch {
+      // host unavailable
+    }
+
+    const start = async (): Promise<void> => {
+      const state = await this.shellStateFor(environmentId);
+      if (disposed) return;
+      const current = (await this.managed.runPromise(
+        SubscriptionRef.get(state) as Effect.Effect<EnvironmentShellState, unknown, never>,
+      )) as EnvironmentShellState;
+      deliver(current);
+      fiber = this.managed.runFork(
+        Stream.runForEach(SubscriptionRef.changes(state), (next) =>
+          Effect.sync(() => {
+            deliver(next as EnvironmentShellState);
+          }),
+        ) as Effect.Effect<void, unknown, never>,
+      );
+    };
+    void start().catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      try {
+        getNativeHost().log("error", `watchShellView(${environmentId}) failed: ${message}`);
+      } catch {
+        // host unavailable
+      }
+      if (!disposed) {
+        callback({ environmentId, status: "empty", generation: 0, projects: [], threads: [], error: message });
+      }
+    });
+    return () => {
+      disposed = true;
+      pendingState = null;
+      appStateSub?.remove();
+      if (fiber !== undefined) {
+        void this.managed.runPromise(Fiber.interrupt(fiber) as Effect.Effect<void, unknown, never>).catch(() => undefined);
+      }
+    };
+  }
+
   // ---- live incremental WebSocket thread streaming ----
 
   async getThreadSnapshot(environmentId: string, threadId: string): Promise<ThreadSnapshot | null> {
@@ -755,19 +926,48 @@ export class T3Runtime {
     let disposed = false;
     let streamState: ThreadStreamState = initialThreadStreamState;
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    let dirtyWhileBackground = false;
 
     const emitNow = (): void => {
       if (disposed || streamState.projection === null) return;
+      if (isAppBackground()) {
+        dirtyWhileBackground = true;
+        return;
+      }
+      dirtyWhileBackground = false;
       callback(projectThreadView(streamState.projection, threadId));
     };
 
     const scheduleEmit = (): void => {
-      if (disposed || flushTimer !== undefined) return;
+      if (disposed) return;
+      if (isAppBackground()) {
+        dirtyWhileBackground = true;
+        return;
+      }
+      if (flushTimer !== undefined) return;
       flushTimer = setTimeout(() => {
         flushTimer = undefined;
         emitNow();
-      }, 32);
+      }, 64);
     };
+
+    let appStateSub: { remove(): void } | undefined;
+    try {
+      appStateSub = getNativeHost().onAppStateChange((state) => {
+        if (disposed) return;
+        if (state === "background") {
+          if (flushTimer !== undefined) {
+            clearTimeout(flushTimer);
+            flushTimer = undefined;
+            dirtyWhileBackground = true;
+          }
+        } else if (dirtyWhileBackground) {
+          emitNow();
+        }
+      });
+    } catch {
+      // host unavailable
+    }
 
     void this.getThreadSnapshot(environmentId, threadId)
       .then((snap) => {
@@ -775,7 +975,11 @@ export class T3Runtime {
         try {
           const parsed = JSON.parse(snap.snapshotJson) as { projection?: unknown };
           if (parsed.projection !== undefined) {
-            callback(projectThreadView(parsed.projection, threadId));
+            if (isAppBackground()) {
+              dirtyWhileBackground = true;
+            } else {
+              callback(projectThreadView(parsed.projection, threadId));
+            }
           }
         } catch {
           // ignore malformed preview
@@ -813,6 +1017,7 @@ export class T3Runtime {
 
     return () => {
       disposed = true;
+      appStateSub?.remove();
       if (flushTimer !== undefined) {
         clearTimeout(flushTimer);
         flushTimer = undefined;
@@ -1389,6 +1594,23 @@ export class T3Runtime {
   watchScheduledTasks(environmentId: string, callback: ScheduledTasksWatcher): Disposer {
     this.assertLive();
     let disposed = false;
+    let pendingRaw: unknown = undefined;
+    let hasPending = false;
+
+    let appStateSub: { remove(): void } | undefined;
+    try {
+      appStateSub = getNativeHost().onAppStateChange((state) => {
+        if (!disposed && state === "active" && hasPending) {
+          const raw = pendingRaw;
+          pendingRaw = undefined;
+          hasPending = false;
+          callback(projectScheduledTasks(raw));
+        }
+      });
+    } catch {
+      // host unavailable
+    }
+
     const fiber = this.managed.runFork(
       Effect.gen(function* () {
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -1397,7 +1619,13 @@ export class T3Runtime {
           environmentId as never,
           Stream.runForEach(stream, (update) =>
             Effect.sync(() => {
-              if (!disposed) callback(projectScheduledTasks(update));
+              if (disposed) return;
+              if (isAppBackground()) {
+                pendingRaw = update;
+                hasPending = true;
+                return;
+              }
+              callback(projectScheduledTasks(update));
             }),
           ) as Effect.Effect<void, unknown, never>,
         );
@@ -1405,6 +1633,9 @@ export class T3Runtime {
     );
     return () => {
       disposed = true;
+      pendingRaw = undefined;
+      hasPending = false;
+      appStateSub?.remove();
       void this.managed.runPromise(Fiber.interrupt(fiber) as Effect.Effect<void, unknown, never>).catch(() => undefined);
     };
   }
@@ -1475,6 +1706,23 @@ export class T3Runtime {
   watchWorkflows(environmentId: string, callback: WorkflowsWatcher): Disposer {
     this.assertLive();
     let disposed = false;
+    let pendingRaw: unknown = undefined;
+    let hasPending = false;
+
+    let appStateSub: { remove(): void } | undefined;
+    try {
+      appStateSub = getNativeHost().onAppStateChange((state) => {
+        if (!disposed && state === "active" && hasPending) {
+          const raw = pendingRaw;
+          pendingRaw = undefined;
+          hasPending = false;
+          callback(projectWorkflows(raw));
+        }
+      });
+    } catch {
+      // host unavailable
+    }
+
     const fiber = this.managed.runFork(
       Effect.gen(function* () {
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -1483,7 +1731,13 @@ export class T3Runtime {
           environmentId as never,
           Stream.runForEach(stream, (update) =>
             Effect.sync(() => {
-              if (!disposed) callback(projectWorkflows(update));
+              if (disposed) return;
+              if (isAppBackground()) {
+                pendingRaw = update;
+                hasPending = true;
+                return;
+              }
+              callback(projectWorkflows(update));
             }),
           ) as Effect.Effect<void, unknown, never>,
         );
@@ -1491,6 +1745,9 @@ export class T3Runtime {
     );
     return () => {
       disposed = true;
+      pendingRaw = undefined;
+      hasPending = false;
+      appStateSub?.remove();
       void this.managed.runPromise(Fiber.interrupt(fiber) as Effect.Effect<void, unknown, never>).catch(() => undefined);
     };
   }

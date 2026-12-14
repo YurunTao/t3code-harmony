@@ -15,12 +15,10 @@ import {
   type PendingRuntimeRequestView,
   type SendMessageOptions,
   type ServerOverviewView,
-  type ShellSnapshot,
+  type ShellView,
   type ThreadView,
 } from "../../js/t3runtime.js";
 import {
-  parseShell,
-  type ParsedShell,
   type ProjectRow,
   type ThreadRow,
 } from "./Models.ets";
@@ -395,12 +393,11 @@ export class ShellStore {
     this.unbind();
     this.runtime = runtime;
     this.environmentId = environmentId;
-    this.disposeWatch = runtime.watchShell(environmentId, (snapshot: ShellSnapshot) => {
-      const parsed: ParsedShell = parseShell(snapshot.snapshotJson, snapshot.status, snapshot.generation);
-      this.projects = parsed.projects;
-      this.threads = parsed.threads;
-      this.status = parsed.status;
-      this.error = parsed.error;
+    this.disposeWatch = runtime.watchShellView(environmentId, (view: ShellView) => {
+      this.projects = view.projects.slice();
+      this.threads = view.threads.slice();
+      this.status = view.status;
+      this.error = view.error;
     });
     this.refreshOverview();
   }

@@ -18,6 +18,13 @@ import {
 
 type FilterBucket = "active" | "all" | "settled" | "archived";
 
+interface BucketCounts {
+  readonly active: number;
+  readonly all: number;
+  readonly settled: number;
+  readonly archived: number;
+}
+
 interface ProjectGroup {
   readonly projectId: string;
   readonly title: string;
@@ -96,7 +103,8 @@ export struct SessionList {
   @Local collapsedProjects: Record<string, boolean> = {};
   @Local actionMenuThreadId: string = "";
 
-  private projectMap(): Map<string, ProjectRow> {
+  @Computed
+  get projectLookup(): Map<string, ProjectRow> {
     const map = new Map<string, ProjectRow>();
     for (let i = 0; i < this.projects.length; i++) {
       map.set(this.projects[i].id, this.projects[i]);
@@ -104,9 +112,28 @@ export struct SessionList {
     return map;
   }
 
-  private filteredThreads(): ThreadRow[] {
+  @Computed
+  get bucketCounts(): BucketCounts {
+    let active = 0;
+    let settled = 0;
+    let archived = 0;
+    for (let i = 0; i < this.threads.length; i++) {
+      const row = this.threads[i];
+      if (row.archived) {
+        archived += 1;
+      } else if (row.settled) {
+        settled += 1;
+      } else {
+        active += 1;
+      }
+    }
+    return { active, all: this.threads.length, settled, archived };
+  }
+
+  @Computed
+  get filteredThreadsList(): ThreadRow[] {
     const query = this.filterText.trim().toLowerCase();
-    const pMap = this.projectMap();
+    const pMap = this.projectLookup;
     const list: ThreadRow[] = [];
 
     for (let i = 0; i < this.threads.length; i++) {
@@ -148,9 +175,10 @@ export struct SessionList {
     return list;
   }
 
-  private groupedProjects(): ProjectGroup[] {
-    const filtered = this.filteredThreads();
-    const pMap = this.projectMap();
+  @Computed
+  get groupedProjectList(): ProjectGroup[] {
+    const filtered = this.filteredThreadsList;
+    const pMap = this.projectLookup;
     const bucketMap = new Map<string, ThreadRow[]>();
     const order: string[] = [];
 
@@ -197,23 +225,6 @@ export struct SessionList {
     this.collapsedProjects = next;
   }
 
-  private countForBucket(b: FilterBucket): number {
-    let count = 0;
-    for (let i = 0; i < this.threads.length; i++) {
-      const row = this.threads[i];
-      if (b === "all") {
-        count += 1;
-      } else if (b === "active" && !row.archived && !row.settled) {
-        count += 1;
-      } else if (b === "settled" && row.settled && !row.archived) {
-        count += 1;
-      } else if (b === "archived" && row.archived) {
-        count += 1;
-      }
-    }
-    return count;
-  }
-
   @Builder
   threadItemRow(row: ThreadRow, showMonogram: boolean) {
     Column({ space: 0 }) {
@@ -222,16 +233,16 @@ export struct SessionList {
         if (showMonogram && preferencesStore.showRowMonogram) {
           Column() {
             Text(
-              (this.projectMap().get(row.projectId)?.monogramInitial ?? "T"),
+              (this.projectLookup.get(row.projectId)?.monogramInitial ?? "T"),
             )
               .fontSize(11)
               .fontWeight(FontWeight.Bold)
-              .fontColor(this.projectMap().get(row.projectId)?.monogramFg ?? themeStore.p.primary)
+              .fontColor(this.projectLookup.get(row.projectId)?.monogramFg ?? themeStore.p.primary)
           }
           .width(24)
           .height(24)
           .borderRadius(7)
-          .backgroundColor(this.projectMap().get(row.projectId)?.monogramBg ?? `${themeStore.p.primary}26`)
+          .backgroundColor(this.projectLookup.get(row.projectId)?.monogramBg ?? `${themeStore.p.primary}26`)
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
           .margin({ top: 1 })
@@ -520,7 +531,7 @@ export struct SessionList {
       // ---- Official filter pills (Active / All / Settled / Archived) ----
       Scroll() {
         Row({ space: 4 }) {
-          Button(`Active (${this.countForBucket("active")})`)
+          Button(`Active (${this.bucketCounts.active})`)
             .fontSize(11)
             .height(27)
             .padding({ left: 8, right: 8, top: 0, bottom: 0 })
@@ -530,7 +541,7 @@ export struct SessionList {
             .onClick(() => {
               this.bucket = "active";
             })
-          Button(`All (${this.countForBucket("all")})`)
+          Button(`All (${this.bucketCounts.all})`)
             .fontSize(11)
             .height(27)
             .padding({ left: 8, right: 8, top: 0, bottom: 0 })
@@ -540,7 +551,7 @@ export struct SessionList {
             .onClick(() => {
               this.bucket = "all";
             })
-          Button(`Settled (${this.countForBucket("settled")})`)
+          Button(`Settled (${this.bucketCounts.settled})`)
             .fontSize(11)
             .height(27)
             .padding({ left: 8, right: 8, top: 0, bottom: 0 })
@@ -550,7 +561,7 @@ export struct SessionList {
             .onClick(() => {
               this.bucket = "settled";
             })
-          Button(`Archived (${this.countForBucket("archived")})`)
+          Button(`Archived (${this.bucketCounts.archived})`)
             .fontSize(11)
             .height(27)
             .padding({ left: 8, right: 8, top: 0, bottom: 0 })
@@ -570,7 +581,7 @@ export struct SessionList {
       Divider().color(themeStore.p.borderSubtle)
 
       // ---- Threads list (grouped by Project Folder OR flat) ----
-      if (this.filteredThreads().length === 0) {
+      if (this.filteredThreadsList.length === 0) {
         Column({ space: 10 }) {
           Text(
             this.selectedEnvironmentId.length === 0
@@ -611,7 +622,7 @@ export struct SessionList {
         .padding(24)
       } else if (this.groupByProject) {
         List({ space: 4 }) {
-          ForEach(this.groupedProjects(), (group: ProjectGroup) => {
+          ForEach(this.groupedProjectList, (group: ProjectGroup) => {
             ListItem() {
               Column({ space: 2 }) {
                 // Project folder header
@@ -677,17 +688,19 @@ export struct SessionList {
             }
           }, (group: ProjectGroup) => `${group.projectId}-${group.threads.length}-${this.isProjectCollapsed(group.projectId) ? 1 : 0}`)
         }
+        .cachedCount(6)
         .layoutWeight(1)
         .width("100%")
         .padding({ left: 6, right: 6, top: 4, bottom: 12 })
       } else {
         List({ space: 2 }) {
-          ForEach(this.filteredThreads(), (row: ThreadRow) => {
+          ForEach(this.filteredThreadsList, (row: ThreadRow) => {
             ListItem() {
               this.threadItemRow(row, true)
             }
           }, (row: ThreadRow) => `${row.id}-${row.status}-${row.updatedAt}-${row.pinned ? 1 : 0}-${this.selectedThreadId === row.id ? 1 : 0}-${this.actionMenuThreadId === row.id ? 1 : 0}`)
         }
+        .cachedCount(6)
         .layoutWeight(1)
         .width("100%")
         .padding({ left: 6, right: 6, top: 4, bottom: 12 })

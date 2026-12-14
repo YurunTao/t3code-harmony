@@ -144,6 +144,57 @@ export interface ShellSnapshot {
   readonly error: string | null;
 }
 
+export type ThreadStatusView =
+  | "idle"
+  | "preparing"
+  | "queued"
+  | "running"
+  | "waiting"
+  | "approval"
+  | "user_input"
+  | "error"
+  | "settled"
+  | "archived"
+  | "unknown";
+
+export interface ProjectSummaryView {
+  readonly id: string;
+  readonly title: string;
+  readonly workspaceRoot: string;
+  readonly monogramInitial: string;
+  readonly monogramBg: string;
+  readonly monogramFg: string;
+}
+
+export interface ThreadSummaryView {
+  readonly id: string;
+  readonly title: string;
+  readonly projectId: string;
+  readonly branch: string;
+  readonly worktreePath: string;
+  readonly status: ThreadStatusView;
+  readonly updatedAt: string;
+  readonly relativeTime: string;
+  readonly pinned: boolean;
+  readonly unread: boolean;
+  readonly settled: boolean;
+  readonly archived: boolean;
+  readonly modelName: string;
+  readonly providerDriver: string;
+  readonly prNumber: number;
+  readonly prState: string;
+  readonly prUrl: string;
+}
+
+export interface ShellView {
+  readonly environmentId: string;
+  readonly status: string;
+  readonly generation: number;
+  readonly projects: ProjectSummaryView[];
+  readonly threads: ThreadSummaryView[];
+  readonly error: string | null;
+}
+
 export interface ThreadSnapshot {
   readonly threadId: string;
   readonly snapshotJson: string;
@@ -537,6 +588,7 @@ export interface UserInputResponse {
 export type EnvironmentsWatcher = (environments: readonly EnvironmentSummary[]) => void;
 export type CloudAccountWatcher = (account: CloudAccountView | null) => void;
 export type ShellWatcher = (snapshot: ShellSnapshot) => void;
+export type ShellViewWatcher = (view: ShellView) => void;
 export type ThreadWatcher = (snapshot: ThreadSnapshot) => void;
 export type ThreadViewWatcher = (view: ThreadView) => void;
 export type TerminalOutputCallback = (chunk: string, reset: boolean) => void;
@@ -589,6 +641,7 @@ export declare class T3Runtime {
   // Shell
   getShell(environmentId: string): Promise<ShellSnapshot>;
   watchShell(environmentId: string, callback: ShellWatcher): Disposer;
+  watchShellView(environmentId: string, callback: ShellViewWatcher): Disposer;
 
   // Thread
   getThreadSnapshot(environmentId: string, threadId: string): Promise<ThreadSnapshot | null>;
