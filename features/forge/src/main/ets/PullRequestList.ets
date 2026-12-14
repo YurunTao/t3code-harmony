@@ -2,7 +2,7 @@
  * Pull request list. Presentational; the entry binds it to ForgeStore.pullRequests.
  */
 
-import { themeStore } from "t3runtime";
+import { localizeForgeState, themeStore, tr } from "t3runtime";
 import type { PullRequestRow, PullRequestState } from "./ForgeModels.ets";
 
 function stateColor(state: PullRequestState): string {
@@ -24,10 +24,15 @@ export struct PullRequestList {
     Column() {
       if (this.pullRequests.length === 0) {
         Column({ space: 6 }) {
-          Text("No pull requests found")
+          Text(tr("No pull requests found", "暂无拉取请求 (PR)"))
             .fontSize(15)
             .fontColor(themeStore.text)
-          Text("Open or recent PRs for the active workspace repository appear here.")
+          Text(
+            tr(
+              "Open or recent PRs for the active workspace repository appear here.",
+              "当前工作区仓库中打开或最近的 PR 会显示在这里。",
+            ),
+          )
             .fontSize(12)
             .fontColor(themeStore.textMuted)
         }
@@ -47,7 +52,7 @@ export struct PullRequestList {
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .width("100%")
                 Row({ space: 8 }) {
-                  Text(pr.state)
+                  Text(localizeForgeState(pr.state))
                     .fontSize(11)
                     .fontColor(stateColor(pr.state))
                   Text(pr.author)

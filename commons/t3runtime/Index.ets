@@ -10,7 +10,21 @@ export { voiceInputManager, VoiceInputManager } from "./src/main/ets/VoiceInputM
 // Reactive state stores + view-models.
 export { CloudStore, EnvironmentStore, ShellStore, ThreadStore } from "./src/main/ets/store/Stores.ets";
 export { ServerSettingsStore } from "./src/main/ets/store/ServerSettingsStore.ets";
-export { activeLanguage, formatDisplayTimestamp, tr } from "./src/main/ets/store/I18n.ets";
+export {
+  activeLanguage,
+  formatDisplayTimestamp,
+  localizeApprovalOption,
+  localizeEffortChoice,
+  localizeEnvPhase,
+  localizeForgeState,
+  localizeHostRequestStatus,
+  localizePlanStatus,
+  localizeRelativeTime,
+  localizeThemeLabel,
+  localizeToolSummary,
+  localizeUsageBucketLabel,
+  tr,
+} from "./src/main/ets/store/I18n.ets";
 export type { ResolvedLang } from "./src/main/ets/store/I18n.ets";
 export { DEFAULT_NAV_TAB_ORDER, preferencesStore, PreferencesStore } from "./src/main/ets/store/Preferences.ets";
 export { composerDraftStore, ComposerDraftStore } from "./src/main/ets/store/DraftStore.ets";

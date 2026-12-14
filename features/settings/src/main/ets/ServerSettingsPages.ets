@@ -14,10 +14,13 @@
  */
 
 import {
+  activeLanguage,
+  localizeEnvPhase,
   preferencesStore,
   ServerSettingsStore,
   T3RuntimeClient,
   themeStore,
+  tr,
   type ArchivedThreadView,
   type EnvironmentSummary,
   type McpServerView,
@@ -70,28 +73,40 @@ export struct ProvidersSettingsPage {
   }
 
   private statusLabel(p: ServerProviderStatusView): string {
-    if (!p.enabled) return "Turned off";
-    if (!p.installed) return "Not installed";
-    if (p.authStatus === "authenticated") return "Signed in";
-    if (p.authStatus === "unauthenticated") return "Not signed in";
-    return p.authStatus.length > 0 ? p.authStatus : "Ready";
+    if (!p.enabled) return tr("Turned off", "已关闭");
+    if (!p.installed) return tr("Not installed", "未安装");
+    if (p.authStatus === "authenticated") return tr("Signed in", "已登录");
+    if (p.authStatus === "unauthenticated") return tr("Not signed in", "未登录");
+    return p.authStatus.length > 0 ? p.authStatus : tr("Ready", "就绪");
   }
 
   build() {
     Column({ space: 16 }) {
       if (this.serverStore.environmentId.length === 0) {
-        SettingsNote({ text: "Connect an environment first to inspect and manage its AI providers." })
+        SettingsNote({
+          text: tr(
+            "Connect an environment first to inspect and manage its AI providers.",
+            "请先连接开发主机，以查看和管理其模型提供商。",
+          ),
+        })
       } else if (this.serverStore.settings === null) {
         SettingsNote({
-          text: this.serverStore.loading ? "Loading providers from server…" : "No provider configuration loaded yet.",
+          text: this.serverStore.loading
+            ? tr("Loading providers from server…", "正在从主机加载提供商配置…")
+            : tr("No provider configuration loaded yet.", "暂未加载到提供商配置。"),
         })
       } else {
         Row({ space: 8 }) {
-          Text(`${this.serverStore.settings.providers.length} configured providers`)
+          Text(
+            tr(
+              `${this.serverStore.settings.providers.length} configured providers`,
+              `已配置 ${this.serverStore.settings.providers.length} 个提供商`,
+            ),
+          )
             .fontSize(13)
             .fontColor(themeStore.p.muted)
             .layoutWeight(1)
-          Button(this.serverStore.saving ? "Refreshing…" : "Refresh")
+          Button(this.serverStore.saving ? tr("Refreshing…", "刷新中…") : tr("Refresh", "刷新"))
             .fontSize(12)
             .height(30)
             .borderRadius(10)
@@ -105,10 +120,10 @@ export struct ProvidersSettingsPage {
         .width("100%")
 
         SettingsSection({
-          title: "Provider accounts"
+          title: tr("Provider accounts", "提供商账号")
         }) {
             if (this.serverStore.settings !== null && this.serverStore.settings.providers.length === 0) {
-              Text("No providers advertised by this server.")
+              Text(tr("No providers advertised by this server.", "当前主机未上报任何可用提供商。"))
                 .fontSize(14)
                 .fontColor(themeStore.p.muted)
                 .padding(14)
@@ -136,7 +151,12 @@ export struct ProvidersSettingsPage {
                             .fontSize(15)
                             .fontWeight(FontWeight.Bold)
                             .fontColor(themeStore.p.foreground)
-                          Text(`${p.driver} · ${this.statusLabel(p)} · ${p.modelCount} models`)
+                          Text(
+                            tr(
+                              `${p.driver} · ${this.statusLabel(p)} · ${p.modelCount} models`,
+                              `${p.driver} · ${this.statusLabel(p)} · ${p.modelCount} 个模型`,
+                            ),
+                          )
                             .fontSize(12)
                             .fontColor(themeStore.p.muted)
                         }
@@ -148,8 +168,8 @@ export struct ProvidersSettingsPage {
                       if (p.authEmail.length > 0) {
                         Text(
                           this.isEmailRevealed(p.instanceId)
-                            ? `Account: ${p.authEmail} (tap to hide)`
-                            : "Account: ••••••@•••••• (tap to reveal)",
+                            ? tr(`Account: ${p.authEmail} (tap to hide)`, `账号：${p.authEmail}（点击隐藏）`)
+                            : tr("Account: ••••••@•••••• (tap to reveal)", "账号：••••••@••••••（点击查看）"),
                         )
                           .fontSize(12)
                           .fontColor(themeStore.p.secondary)
@@ -159,7 +179,7 @@ export struct ProvidersSettingsPage {
                       }
 
                       if (p.defaultModel.length > 0) {
-                        Text(`Default model: ${p.defaultModel}`)
+                        Text(tr(`Default model: ${p.defaultModel}`, `默认模型：${p.defaultModel}`))
                           .fontSize(11)
                           .fontFamily("monospace")
                           .fontColor(themeStore.p.muted)
@@ -167,7 +187,11 @@ export struct ProvidersSettingsPage {
 
                       Row({ space: 8 }) {
                         if (p.canAuthenticate && p.enabled && p.installed) {
-                          Button(p.authStatus === "authenticated" ? "Change account" : "Sign in")
+                          Button(
+                            p.authStatus === "authenticated"
+                              ? tr("Change account", "切换账号")
+                              : tr("Sign in", "登录"),
+                          )
                             .fontSize(12)
                             .height(32)
                             .borderRadius(10)
@@ -179,7 +203,7 @@ export struct ProvidersSettingsPage {
                             })
                         }
                         if (p.authStatus === "authenticated" && p.canLogout) {
-                          Button("Sign out")
+                          Button(tr("Sign out", "退出登录"))
                             .fontSize(12)
                             .height(32)
                             .borderRadius(10)
@@ -191,7 +215,7 @@ export struct ProvidersSettingsPage {
                             })
                         }
                         if (p.documentationUrl.length > 0) {
-                          Button("Docs")
+                          Button(tr("Docs", "文档"))
                             .fontSize(12)
                             .height(32)
                             .borderRadius(10)
@@ -212,7 +236,7 @@ export struct ProvidersSettingsPage {
                     }
                   }
                 },
-                (p: ServerProviderStatusView) => `${p.instanceId}-${p.authStatus}-${p.enabled ? 1 : 0}-${this.isEmailRevealed(p.instanceId) ? 1 : 0}`,
+                (p: ServerProviderStatusView) => `${p.instanceId}-${p.authStatus}-${p.enabled ? 1 : 0}-${this.isEmailRevealed(p.instanceId) ? 1 : 0}-${activeLanguage()}`,
               )
             }
           }
@@ -237,24 +261,34 @@ export struct ThreadsServerSettingsPage {
   build() {
     Column({ space: 16 }) {
       if (this.serverStore.environmentId.length === 0) {
-        SettingsNote({ text: "Connect an environment to change its thread defaults and auto-settle rules." })
+        SettingsNote({
+          text: tr(
+            "Connect an environment to change its thread defaults and auto-settle rules.",
+            "连接开发主机后即可修改默认会话策略与自动完结规则。",
+          ),
+        })
       } else if (this.s() === null) {
         SettingsNote({
-          text: this.serverStore.loading ? "Loading server settings…" : "Server settings unavailable.",
+          text: this.serverStore.loading
+            ? tr("Loading server settings…", "正在加载服务端设置…")
+            : tr("Server settings unavailable.", "暂无法获取服务端设置。"),
         })
       } else {
         if (this.s()!.managedOrganization.length > 0) {
           SettingsNote({
-            text: `Some settings are managed by ${this.s()!.managedOrganization}.`,
+            text: tr(
+              `Some settings are managed by ${this.s()!.managedOrganization}.`,
+              `部分设置由组织 ${this.s()!.managedOrganization} 统一托管。`,
+            ),
           })
         }
 
         SettingsSection({
-          title: "Default workspace"
+          title: tr("Default workspace", "默认工作空间")
         }) {
             SettingsChoiceRow({
-              title: "Inherit",
-              description: "Use the repository's t3.json, or the current checkout.",
+              title: tr("Inherit", "继承仓库配置"),
+              description: tr("Use the repository's t3.json, or the current checkout.", "优先遵循仓库 t3.json 配置，否则使用当前目录。"),
               selected: this.s()!.defaultThreadEnvMode === "",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -262,8 +296,8 @@ export struct ThreadsServerSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Current checkout",
-              description: "Start new threads in the existing workspace.",
+              title: tr("Current checkout", "当前工作目录"),
+              description: tr("Start new threads in the existing workspace.", "直接在现有工作区目录中开启新会话。"),
               selected: this.s()!.defaultThreadEnvMode === "local",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -271,8 +305,8 @@ export struct ThreadsServerSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "New worktree",
-              description: "Give each new thread a separate Git worktree checkout.",
+              title: tr("New worktree", "独立 Git 工作树 (Worktree)"),
+              description: tr("Give each new thread a separate Git worktree checkout.", "为每个新会话自动创建隔离的 Git Worktree 目录。"),
               selected: this.s()!.defaultThreadEnvMode === "worktree",
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -283,11 +317,11 @@ export struct ThreadsServerSettingsPage {
           }
 
         SettingsSection({
-          title: "Default permissions"
+          title: tr("Default permissions", "默认执行权限")
         }) {
             SettingsChoiceRow({
-              title: "Supervised",
-              description: "Ask before commands and file changes.",
+              title: tr("Supervised", "人工审批"),
+              description: tr("Ask before commands and file changes.", "执行命令和修改文件前均询问确认。"),
               selected: this.s()!.defaultRuntimeMode === "approval-required",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -295,8 +329,8 @@ export struct ThreadsServerSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Auto-accept edits",
-              description: "Auto-approve edits, ask before other actions.",
+              title: tr("Auto-accept edits", "自动允许修改文件"),
+              description: tr("Auto-approve edits, ask before other actions.", "自动批准文件编辑，其他操作仍询问确认。"),
               selected: this.s()!.defaultRuntimeMode === "auto-accept-edits",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -304,8 +338,8 @@ export struct ThreadsServerSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Auto",
-              description: "Supported providers approve routine actions; others still ask.",
+              title: tr("Auto", "自动模式"),
+              description: tr("Supported providers approve routine actions; others still ask.", "支持的提供商自动放行常规操作，其余操作询问确认。"),
               selected: this.s()!.defaultRuntimeMode === "auto",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -313,8 +347,8 @@ export struct ThreadsServerSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Full access",
-              description: "Allow commands and edits without prompts.",
+              title: tr("Full access", "完全权限"),
+              description: tr("Allow commands and edits without prompts.", "无需确认直接允许所有命令与文件修改。"),
               selected: this.s()!.defaultRuntimeMode === "full-access",
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -325,11 +359,11 @@ export struct ThreadsServerSettingsPage {
           }
 
         SettingsSection({
-          title: "Response streaming"
+          title: tr("Response streaming", "回复输出方式")
         }) {
             SettingsChoiceRow({
-              title: "Finished paragraphs",
-              description: "Show each paragraph or code block as it completes.",
+              title: tr("Finished paragraphs", "逐段流式展示"),
+              description: tr("Show each paragraph or code block as it completes.", "每完成一个段落或代码块即刻显示。"),
               selected: this.s()!.responseStreamingMode === "paragraph",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -337,8 +371,8 @@ export struct ThreadsServerSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "After the turn",
-              description: "Show the full answer once the agent finishes its turn.",
+              title: tr("After the turn", "回合结束后统一展示"),
+              description: tr("Show the full answer once the agent finishes its turn.", "等智能体完整结束本轮回复后再一次性展示。"),
               selected: this.s()!.responseStreamingMode === "turn",
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -349,11 +383,11 @@ export struct ThreadsServerSettingsPage {
           }
 
         SettingsSection({
-          title: "Preview browser & Suggestions"
+          title: tr("Preview browser & Suggestions", "内置浏览器与快捷建议")
         }) {
             SettingsToggleRow({
-              title: "Agent browser access",
-              description: "Allow agents to drive the in-app preview browser.",
+              title: tr("Agent browser access", "允许智能体控制预览浏览器"),
+              description: tr("Allow agents to drive the in-app preview browser.", "允许智能体操作应用内置的网页预览浏览器。"),
               value: this.s()!.enableAgentBrowserAccess,
               disabled: this.serverStore.saving,
               onChange: (v: boolean) => {
@@ -361,8 +395,8 @@ export struct ThreadsServerSettingsPage {
               },
             })
             SettingsToggleRow({
-              title: "Prompt suggestions",
-              description: "Generate contextual follow-up prompt chips after turns.",
+              title: tr("Prompt suggestions", "后续提示词建议"),
+              description: tr("Generate contextual follow-up prompt chips after turns.", "每轮对话结束后自动推荐下一步可追问的快捷提示。"),
               value: this.s()!.promptSuggestionsEnabled,
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -373,11 +407,11 @@ export struct ThreadsServerSettingsPage {
           }
 
         SettingsSection({
-          title: "Usage limits"
+          title: tr("Usage limits", "额度限流处理")
         }) {
             SettingsToggleRow({
-              title: "Resume after usage limits",
-              description: "Automatically resume threads when provider rate limits reset.",
+              title: tr("Resume after usage limits", "额度恢复后自动继续"),
+              description: tr("Automatically resume threads when provider rate limits reset.", "当提供商限流/配额窗口重置后自动恢复中断的会话。"),
               value: this.s()!.autoResumeLimitedThreads,
               disabled: this.serverStore.saving,
               onChange: (v: boolean) => {
@@ -385,8 +419,8 @@ export struct ThreadsServerSettingsPage {
               },
             })
             SettingsToggleRow({
-              title: "Snooze until limits reset",
-              description: "Snooze threads until their provider usage limits reset.",
+              title: tr("Snooze until limits reset", "限流期间自动暂挂"),
+              description: tr("Snooze threads until their provider usage limits reset.", "触发限流时自动延后会话，直至配额恢复。"),
               value: this.s()!.snoozeLimitedThreads,
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -397,11 +431,11 @@ export struct ThreadsServerSettingsPage {
           }
 
         SettingsSection({
-          title: "Auto-settle"
+          title: tr("Auto-settle", "自动完结规则")
         }) {
             SettingsToggleRow({
-              title: "Auto-settle merged threads",
-              description: "Automatically settle threads when their pull request is merged.",
+              title: tr("Auto-settle merged threads", "PR 合并后自动完结会话"),
+              description: tr("Automatically settle threads when their pull request is merged.", "关联的 Pull Request 合并后自动将会话标记为已完结。"),
               value: this.s()!.sidebarAutoSettleOnMerge,
               disabled: this.serverStore.saving,
               onChange: (v: boolean) => {
@@ -409,7 +443,7 @@ export struct ThreadsServerSettingsPage {
               },
             })
             SettingsToggleRow({
-              title: "Keep threads with open PRs",
+              title: tr("Keep threads with open PRs", "保留存在未合并 PR 的会话"),
               value: this.s()!.sidebarAutoSettleKeepPullRequests,
               disabled: this.serverStore.saving,
               onChange: (v: boolean) => {
@@ -417,7 +451,7 @@ export struct ThreadsServerSettingsPage {
               },
             })
             SettingsToggleRow({
-              title: "Auto-settle inactive threads",
+              title: tr("Auto-settle inactive threads", "自动完结长期不活跃会话"),
               value: this.s()!.sidebarAutoSettleAfterDays !== null,
               disabled: this.serverStore.saving,
               showDivider: this.s()!.sidebarAutoSettleAfterDays !== null,
@@ -427,8 +461,8 @@ export struct ThreadsServerSettingsPage {
             })
             if (this.s()!.sidebarAutoSettleAfterDays !== null) {
               SettingsStepperRow({
-                title: "Inactive days",
-                valueLabel: `${this.s()!.sidebarAutoSettleAfterDays} d`,
+                title: tr("Inactive days", "不活跃天数阈值"),
+                valueLabel: tr(`${this.s()!.sidebarAutoSettleAfterDays} d`, `${this.s()!.sidebarAutoSettleAfterDays} 天`),
                 canDecrease: (this.s()!.sidebarAutoSettleAfterDays ?? 7) > 1,
                 canIncrease: (this.s()!.sidebarAutoSettleAfterDays ?? 7) < 90,
                 disabled: this.serverStore.saving,
@@ -475,14 +509,24 @@ export struct ScheduledTasksSettingsPage {
   build() {
     Column({ space: 16 }) {
       if (this.serverStore.environmentId.length === 0) {
-        SettingsNote({ text: "Connect an environment to view and create scheduled agent tasks." })
+        SettingsNote({
+          text: tr(
+            "Connect an environment to view and create scheduled agent tasks.",
+            "连接开发主机后即可查看与创建定时智能体任务。",
+          ),
+        })
       } else {
         Row({ space: 8 }) {
-          Text(`${this.serverStore.scheduledTasks.length} scheduled tasks`)
+          Text(
+            tr(
+              `${this.serverStore.scheduledTasks.length} scheduled tasks`,
+              `共 ${this.serverStore.scheduledTasks.length} 个定时任务`,
+            ),
+          )
             .fontSize(13)
             .fontColor(themeStore.p.muted)
             .layoutWeight(1)
-          Button(this.showCreateForm ? "Cancel" : "+ New Task")
+          Button(this.showCreateForm ? tr("Cancel", "取消") : tr("+ New Task", "+ 新建任务"))
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .height(32)
@@ -497,10 +541,13 @@ export struct ScheduledTasksSettingsPage {
 
         if (this.showCreateForm) {
           SettingsSection({
-            title: "New scheduled task"
+            title: tr("New scheduled task", "新建定时任务")
           }) {
               Column({ space: 10 }) {
-                TextInput({ placeholder: "Task title (e.g. Daily test sweep)", text: this.titleDraft })
+                TextInput({
+                  placeholder: tr("Task title (e.g. Daily test sweep)", "任务名称（如：每日测试巡检）"),
+                  text: this.titleDraft,
+                })
                   .width("100%")
                   .height(40)
                   .fontSize(14)
@@ -512,7 +559,10 @@ export struct ScheduledTasksSettingsPage {
                     this.titleDraft = v;
                   })
 
-                TextArea({ placeholder: "Prompt sent to the agent when this task runs…", text: this.promptDraft })
+                TextArea({
+                  placeholder: tr("Prompt sent to the agent when this task runs…", "定时触发时发送给智能体的指令…"),
+                  text: this.promptDraft,
+                })
                   .width("100%")
                   .height(84)
                   .fontSize(14)
@@ -552,7 +602,7 @@ export struct ScheduledTasksSettingsPage {
                 }
 
                 Row({ space: 8 }) {
-                  Button("Daily")
+                  Button(tr("Daily", "每天定时"))
                     .fontSize(12)
                     .height(32)
                     .borderRadius(10)
@@ -564,7 +614,7 @@ export struct ScheduledTasksSettingsPage {
                     .onClick(() => {
                       this.scheduleKind = "daily";
                     })
-                  Button("Every N min")
+                  Button(tr("Every N min", "按分钟间隔"))
                     .fontSize(12)
                     .height(32)
                     .borderRadius(10)
@@ -592,8 +642,8 @@ export struct ScheduledTasksSettingsPage {
                     })
                 } else {
                   SettingsStepperRow({
-                    title: "Interval",
-                    valueLabel: `${this.intervalMinutes}m`,
+                    title: tr("Interval", "执行间隔"),
+                    valueLabel: tr(`${this.intervalMinutes}m`, `${this.intervalMinutes} 分钟`),
                     canDecrease: this.intervalMinutes > 15,
                     canIncrease: this.intervalMinutes < 720,
                     showDivider: false,
@@ -606,7 +656,7 @@ export struct ScheduledTasksSettingsPage {
                   })
                 }
 
-                Button("Create Scheduled Task")
+                Button(tr("Create Scheduled Task", "创建定时任务"))
                   .fontSize(14)
                   .fontWeight(FontWeight.Bold)
                   .width("100%")
@@ -638,10 +688,10 @@ export struct ScheduledTasksSettingsPage {
         }
 
         SettingsSection({
-          title: "Automations"
+          title: tr("Automations", "自动化列表")
         }) {
             if (this.serverStore.scheduledTasks.length === 0) {
-              Text("No scheduled tasks configured on this computer yet.")
+              Text(tr("No scheduled tasks configured on this computer yet.", "当前主机暂未配置定时任务。"))
                 .fontSize(14)
                 .fontColor(themeStore.p.muted)
                 .padding(14)
@@ -658,7 +708,7 @@ export struct ScheduledTasksSettingsPage {
                           .fontWeight(FontWeight.Bold)
                           .fontColor(themeStore.p.foreground)
                           .layoutWeight(1)
-                        Text(task.enabled ? "Active" : "Paused")
+                        Text(task.enabled ? tr("Active", "启用中") : tr("Paused", "已暂停"))
                           .fontSize(11)
                           .fontWeight(FontWeight.Bold)
                           .fontColor(task.enabled ? themeStore.p.online : themeStore.p.muted)
@@ -670,13 +720,13 @@ export struct ScheduledTasksSettingsPage {
                         .fontColor(themeStore.p.secondary)
 
                       if (task.lastRunError.length > 0) {
-                        Text(`Last run error: ${task.lastRunError}`)
+                        Text(tr(`Last run error: ${task.lastRunError}`, `上次运行报错：${task.lastRunError}`))
                           .fontSize(12)
                           .fontColor(themeStore.p.danger)
                       }
 
                       Row({ space: 8 }) {
-                        Button("Run now")
+                        Button(tr("Run now", "立即执行"))
                           .fontSize(12)
                           .height(30)
                           .borderRadius(10)
@@ -685,7 +735,7 @@ export struct ScheduledTasksSettingsPage {
                           .onClick(() => {
                             this.serverStore.runTaskNow(task.id);
                           })
-                        Button(task.enabled ? "Pause" : "Resume")
+                        Button(task.enabled ? tr("Pause", "暂停") : tr("Resume", "恢复"))
                           .fontSize(12)
                           .height(30)
                           .borderRadius(10)
@@ -694,7 +744,7 @@ export struct ScheduledTasksSettingsPage {
                           .onClick(() => {
                             this.serverStore.setTaskEnabled(task.id, !task.enabled);
                           })
-                        Button("Delete")
+                        Button(tr("Delete", "删除"))
                           .fontSize(12)
                           .height(30)
                           .borderRadius(10)
@@ -714,7 +764,7 @@ export struct ScheduledTasksSettingsPage {
                     }
                   }
                 },
-                (task: ScheduledTaskView) => `${task.id}-${task.enabled ? 1 : 0}-${task.lastRunError}`,
+                (task: ScheduledTaskView) => `${task.id}-${task.enabled ? 1 : 0}-${task.lastRunError}-${activeLanguage()}`,
               )
             }
           }
@@ -735,14 +785,22 @@ export struct McpToolsSettingsPage {
   build() {
     Column({ space: 16 }) {
       if (this.serverStore.environmentId.length === 0 || this.serverStore.settings === null) {
-        SettingsNote({ text: "Connect an environment to view and toggle its MCP servers and skills." })
+        SettingsNote({
+          text: tr(
+            "Connect an environment to view and toggle its MCP servers and skills.",
+            "连接开发主机后即可查看与开关 MCP 服务和 Skills 技能。",
+          ),
+        })
       } else {
         SettingsSection({
-          title: "MCP Gateway",
-          footer: "Expose T3's managed MCP server gateway to agent sessions on this environment."
+          title: tr("MCP Gateway", "MCP 网关"),
+          footer: tr(
+            "Expose T3's managed MCP server gateway to agent sessions on this environment.",
+            "向当前主机的智能体会话开放 T3 托管的 MCP 服务网关。",
+          ),
         }) {
             SettingsToggleRow({
-              title: "Enable MCP Gateway",
+              title: tr("Enable MCP Gateway", "启用 MCP 网关"),
               value: this.serverStore.settings!.mcpGatewayEnabled,
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -753,10 +811,13 @@ export struct McpToolsSettingsPage {
           }
 
         SettingsSection({
-          title: `Configured MCP Servers (${this.serverStore.settings.mcpServers.length})`
+          title: tr(
+            `Configured MCP Servers (${this.serverStore.settings.mcpServers.length})`,
+            `已配置的 MCP 服务 (${this.serverStore.settings.mcpServers.length})`,
+          ),
         }) {
             if (this.serverStore.settings!.mcpServers.length === 0) {
-              Text("No custom MCP servers registered in T3 settings on this computer.")
+              Text(tr("No custom MCP servers registered in T3 settings on this computer.", "该主机暂未在 T3 设置中注册自定义 MCP 服务。"))
                 .fontSize(14)
                 .fontColor(themeStore.p.muted)
                 .padding(14)
@@ -767,7 +828,7 @@ export struct McpToolsSettingsPage {
                 (srv: McpServerView, idx: number) => {
                   SettingsToggleRow({
                     title: `${srv.name} (${srv.transport})`,
-                    description: srv.target.length > 0 ? srv.target : "Configured on host",
+                    description: srv.target.length > 0 ? srv.target : tr("Configured on host", "已在主机上配置"),
                     value: !srv.disabledForAgents && srv.enabled,
                     disabled: this.serverStore.saving,
                     showDivider: idx < this.serverStore.settings!.mcpServers.length - 1,
@@ -776,14 +837,17 @@ export struct McpToolsSettingsPage {
                     },
                   })
                 },
-                (srv: McpServerView) => `${srv.name}-${srv.disabledForAgents ? 0 : 1}`,
+                (srv: McpServerView) => `${srv.name}-${srv.disabledForAgents ? 0 : 1}-${activeLanguage()}`,
               )
             }
           }
 
         if (this.serverStore.settings.disabledSkills.length > 0) {
           SettingsSection({
-            title: `Disabled Skills (${this.serverStore.settings.disabledSkills.length})`
+            title: tr(
+              `Disabled Skills (${this.serverStore.settings.disabledSkills.length})`,
+              `已禁用的 Skills (${this.serverStore.settings.disabledSkills.length})`,
+            ),
           }) {
               Text(this.serverStore.settings!.disabledSkills.join(", "))
                 .fontSize(13)
@@ -818,14 +882,21 @@ export struct ProjectsSettingsPage {
   build() {
     Column({ space: 16 }) {
       if (this.serverStore.environmentId.length === 0) {
-        SettingsNote({ text: "Connect an environment to manage its projects and checkouts." })
+        SettingsNote({
+          text: tr("Connect an environment to manage its projects and checkouts.", "连接开发主机后即可管理其项目与代码目录。"),
+        })
       } else {
         Row({ space: 8 }) {
-          Text(`${this.projects.length} projects on connected computer`)
+          Text(
+            tr(
+              `${this.projects.length} projects on connected computer`,
+              `当前主机共有 ${this.projects.length} 个项目`,
+            ),
+          )
             .fontSize(13)
             .fontColor(themeStore.p.muted)
             .layoutWeight(1)
-          Button(this.showAddForm ? "Cancel" : "+ Add Project")
+          Button(this.showAddForm ? tr("Cancel", "取消") : tr("+ Add Project", "+ 添加项目"))
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .height(32)
@@ -840,10 +911,10 @@ export struct ProjectsSettingsPage {
 
         if (this.showAddForm) {
           SettingsSection({
-            title: "Add project folder"
+            title: tr("Add project folder", "添加项目目录")
           }) {
               Column({ space: 10 }) {
-                TextInput({ placeholder: "Project display name", text: this.newTitle })
+                TextInput({ placeholder: tr("Project display name", "项目显示名称"), text: this.newTitle })
                   .width("100%")
                   .height(40)
                   .fontSize(14)
@@ -853,7 +924,13 @@ export struct ProjectsSettingsPage {
                   .onChange((v: string) => {
                     this.newTitle = v;
                   })
-                TextInput({ placeholder: "Absolute folder path on host (e.g. D:\\code\\my-app)", text: this.newPath })
+                TextInput({
+                  placeholder: tr(
+                    "Absolute folder path on host (e.g. D:\\code\\my-app)",
+                    "主机上的绝对路径（如 D:\\code\\my-app）",
+                  ),
+                  text: this.newPath,
+                })
                   .width("100%")
                   .height(40)
                   .fontSize(14)
@@ -863,7 +940,7 @@ export struct ProjectsSettingsPage {
                   .onChange((v: string) => {
                     this.newPath = v;
                   })
-                Button("Add Project")
+                Button(tr("Add Project", "添加项目"))
                   .fontSize(14)
                   .fontWeight(FontWeight.Bold)
                   .width("100%")
@@ -885,10 +962,10 @@ export struct ProjectsSettingsPage {
         }
 
         SettingsSection({
-          title: "Projects"
+          title: tr("Projects", "项目列表")
         }) {
             if (this.projects.length === 0) {
-              Text("No projects found on this environment.")
+              Text(tr("No projects found on this environment.", "当前环境暂无项目。"))
                 .fontSize(14)
                 .fontColor(themeStore.p.muted)
                 .padding(14)
@@ -932,7 +1009,7 @@ export struct ProjectsSettingsPage {
 
                     if (this.editingProjectId === proj.id) {
                       Row({ space: 8 }) {
-                        TextInput({ placeholder: "New title", text: this.renameDraft })
+                        TextInput({ placeholder: tr("New title", "输入新名称"), text: this.renameDraft })
                           .layoutWeight(1)
                           .height(36)
                           .fontSize(13)
@@ -942,7 +1019,7 @@ export struct ProjectsSettingsPage {
                           .onChange((v: string) => {
                             this.renameDraft = v;
                           })
-                        Button("Save")
+                        Button(tr("Save", "保存"))
                           .fontSize(12)
                           .height(36)
                           .borderRadius(10)
@@ -959,7 +1036,7 @@ export struct ProjectsSettingsPage {
                     }
 
                     Row({ space: 6 }) {
-                      Button("Rename")
+                      Button(tr("Rename", "重命名"))
                         .fontSize(12)
                         .height(30)
                         .borderRadius(10)
@@ -969,7 +1046,7 @@ export struct ProjectsSettingsPage {
                           this.editingProjectId = this.editingProjectId === proj.id ? "" : proj.id;
                           this.renameDraft = proj.title;
                         })
-                      Button("Pin")
+                      Button(tr("Pin", "置顶"))
                         .fontSize(12)
                         .height(30)
                         .borderRadius(10)
@@ -978,7 +1055,11 @@ export struct ProjectsSettingsPage {
                         .onClick(() => {
                           this.serverStore.updateProject(proj.id, { pinned: true });
                         })
-                      Button(this.confirmingDeleteId === proj.id ? "Tap again to remove" : "Remove")
+                      Button(
+                        this.confirmingDeleteId === proj.id
+                          ? tr("Tap again to remove", "再次点击确认移除")
+                          : tr("Remove", "移除"),
+                      )
                         .fontSize(12)
                         .height(30)
                         .borderRadius(10)
@@ -1002,7 +1083,7 @@ export struct ProjectsSettingsPage {
                     Divider().color(themeStore.p.borderSubtle).margin({ left: 14 })
                   }
                 }
-              }, (proj: ProjectRow) => `${proj.id}-${this.editingProjectId === proj.id ? 1 : 0}-${this.confirmingDeleteId === proj.id ? 1 : 0}`)
+              }, (proj: ProjectRow) => `${proj.id}-${this.editingProjectId === proj.id ? 1 : 0}-${this.confirmingDeleteId === proj.id ? 1 : 0}-${activeLanguage()}`)
             }
           }
       }
@@ -1022,14 +1103,22 @@ export struct SourceControlSettingsPage {
   build() {
     Column({ space: 16 }) {
       if (this.serverStore.environmentId.length === 0 || this.serverStore.settings === null) {
-        SettingsNote({ text: "Connect an environment to configure Git, Pull Requests, and clone settings." })
+        SettingsNote({
+          text: tr(
+            "Connect an environment to configure Git, Pull Requests, and clone settings.",
+            "连接开发主机后即可配置 Git、拉取请求与克隆规则。",
+          ),
+        })
       } else {
         SettingsSection({
-          title: "Pull requests"
+          title: tr("Pull requests", "拉取请求 (PR)")
         }) {
             SettingsToggleRow({
-              title: "Remove agent credits when merging",
-              description: "Strip agent co-author credits from merge and squash commits on hosts that support it.",
+              title: tr("Remove agent credits when merging", "合并时移除智能体署名"),
+              description: tr(
+                "Strip agent co-author credits from merge and squash commits on hosts that support it.",
+                "在支持的代码托管平台上，合并或压缩提交时自动去除智能体 Co-Author 署名。",
+              ),
               value: this.serverStore.settings!.removeAgentCreditsOnMerge,
               disabled: this.serverStore.saving,
               onChange: (v: boolean) => {
@@ -1037,8 +1126,11 @@ export struct SourceControlSettingsPage {
               },
             })
             SettingsToggleRow({
-              title: "Review guides",
-              description: "Generate structured AI review summaries for pull requests.",
+              title: tr("Review guides", "AI 代码审查导读"),
+              description: tr(
+                "Generate structured AI review summaries for pull requests.",
+                "为 Pull Request 自动生成结构化 AI 审查摘要。",
+              ),
               value: this.serverStore.settings!.reviewGuidesEnabled,
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -1049,10 +1141,10 @@ export struct SourceControlSettingsPage {
           }
 
         SettingsSection({
-          title: "Default merge method"
+          title: tr("Default merge method", "默认合并方式")
         }) {
             SettingsChoiceRow({
-              title: "Repository default",
+              title: tr("Repository default", "跟随仓库默认"),
               selected: this.serverStore.settings!.pullRequestMergeMethod === "",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -1060,7 +1152,7 @@ export struct SourceControlSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Squash and merge",
+              title: tr("Squash and merge", "压缩并合并 (Squash)"),
               selected: this.serverStore.settings!.pullRequestMergeMethod === "squash",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -1068,7 +1160,7 @@ export struct SourceControlSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Create merge commit",
+              title: tr("Create merge commit", "创建合并提交 (Merge)"),
               selected: this.serverStore.settings!.pullRequestMergeMethod === "merge",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -1076,7 +1168,7 @@ export struct SourceControlSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Rebase and merge",
+              title: tr("Rebase and merge", "变基并合并 (Rebase)"),
               selected: this.serverStore.settings!.pullRequestMergeMethod === "rebase",
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -1087,11 +1179,14 @@ export struct SourceControlSettingsPage {
           }
 
         SettingsSection({
-          title: "Default branch & Clones"
+          title: tr("Default branch & Clones", "默认分支与克隆布局")
         }) {
             SettingsToggleRow({
-              title: "Automatically pull default branch",
-              description: "Keep the default branch up to date when there are no local changes.",
+              title: tr("Automatically pull default branch", "自动拉取默认分支"),
+              description: tr(
+                "Keep the default branch up to date when there are no local changes.",
+                "本地无未提交改动时自动同步默认分支最新代码。",
+              ),
               value: this.serverStore.settings!.defaultAutoPull,
               disabled: this.serverStore.saving,
               onChange: (v: boolean) => {
@@ -1099,8 +1194,11 @@ export struct SourceControlSettingsPage {
               },
             })
             SettingsToggleRow({
-              title: "Clone into host folders (ghq layout)",
-              description: "Place clones under host/owner/repo inside the base folder.",
+              title: tr("Clone into host folders (ghq layout)", "按主机目录克隆 (ghq 布局)"),
+              description: tr(
+                "Place clones under host/owner/repo inside the base folder.",
+                "在根目录下按 host/owner/repo 层级存放克隆的仓库。",
+              ),
               value: this.serverStore.settings!.ghqCloneLayout,
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -1144,15 +1242,22 @@ export struct WorktreesSettingsPage {
   build() {
     Column({ space: 16 }) {
       if (this.serverStore.environmentId.length === 0 || this.serverStore.settings === null) {
-        SettingsNote({ text: "Connect an environment to configure Git worktrees and branch naming." })
+        SettingsNote({
+          text: tr(
+            "Connect an environment to configure Git worktrees and branch naming.",
+            "连接开发主机后即可配置 Git 工作树与分支命名规则。",
+          ),
+        })
       } else {
         SettingsSection({
-          title: "New worktrees"
+          title: tr("New worktrees", "新建工作树")
         }) {
             SettingsToggleRow({
-              title: "Start from remote",
-              description:
+              title: tr("Start from remote", "基于远端最新提交创建"),
+              description: tr(
                 "Use the latest commit of the base branch's tracked remote branch; falls back to local branch if missing.",
+                "基于基分支追踪的远端最新提交创建工作树；若无远端则回退到本地分支。",
+              ),
               value: this.serverStore.settings!.newWorktreesStartFromOrigin,
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -1163,11 +1268,11 @@ export struct WorktreesSettingsPage {
           }
 
         SettingsSection({
-          title: "Worktree submodules"
+          title: tr("Worktree submodules", "工作树子模块 (Submodules)")
         }) {
             SettingsChoiceRow({
-              title: "Inherit",
-              description: "Use repository t3.json, or initialize recursively.",
+              title: tr("Inherit", "继承仓库配置"),
+              description: tr("Use repository t3.json, or initialize recursively.", "遵循仓库 t3.json，或默认递归初始化。"),
               selected: this.serverStore.settings!.worktreeSubmodules === "",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -1175,8 +1280,8 @@ export struct WorktreesSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Recursive",
-              description: "Initialize nested submodules too.",
+              title: tr("Recursive", "递归初始化"),
+              description: tr("Initialize nested submodules too.", "同时递归初始化嵌套的子模块。"),
               selected: this.serverStore.settings!.worktreeSubmodules === "recursive",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -1184,8 +1289,8 @@ export struct WorktreesSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Top level only",
-              description: "Skip submodules declared inside other submodules.",
+              title: tr("Top level only", "仅顶层子模块"),
+              description: tr("Skip submodules declared inside other submodules.", "跳过子模块内部嵌套声明的子模块。"),
               selected: this.serverStore.settings!.worktreeSubmodules === "top-level",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -1193,8 +1298,8 @@ export struct WorktreesSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Skip",
-              description: "Leave submodules empty for a setup script.",
+              title: tr("Skip", "跳过"),
+              description: tr("Leave submodules empty for a setup script.", "不初始化子模块，交由初始化脚本处理。"),
               selected: this.serverStore.settings!.worktreeSubmodules === "none",
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -1205,11 +1310,11 @@ export struct WorktreesSettingsPage {
           }
 
         SettingsSection({
-          title: "Worktree branch naming"
+          title: tr("Worktree branch naming", "工作树分支命名")
         }) {
             SettingsChoiceRow({
-              title: "Static prefix",
-              description: "Add a fixed prefix like t3/ to generated branch names.",
+              title: tr("Static prefix", "固定前缀"),
+              description: tr("Add a fixed prefix like t3/ to generated branch names.", "为生成的分支添加固定前缀（如 t3/）。"),
               selected: this.serverStore.settings!.branchNamingMode === "static",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -1217,8 +1322,11 @@ export struct WorktreesSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Semantic prefix",
-              description: "Let the model choose feat/, fix/, refactor/, or another prefix.",
+              title: tr("Semantic prefix", "语义化前缀"),
+              description: tr(
+                "Let the model choose feat/, fix/, refactor/, or another prefix.",
+                "由模型按改动类型自动选择 feat/、fix/、refactor/ 等前缀。",
+              ),
               selected: this.serverStore.settings!.branchNamingMode === "semantic",
               disabled: this.serverStore.saving,
               onSelect: () => {
@@ -1226,8 +1334,8 @@ export struct WorktreesSettingsPage {
               },
             })
             SettingsChoiceRow({
-              title: "Custom instructions",
-              description: "Generate the complete branch name from your instructions.",
+              title: tr("Custom instructions", "自定义命名规则"),
+              description: tr("Generate the complete branch name from your instructions.", "根据你编写的提示规则生成完整分支名。"),
               selected: this.serverStore.settings!.branchNamingMode === "custom",
               disabled: this.serverStore.saving,
               showDivider:
@@ -1240,12 +1348,17 @@ export struct WorktreesSettingsPage {
 
             if (this.serverStore.settings!.branchNamingMode === "static") {
               Column({ space: 8 }) {
-                Text("Use t3 or t3/ for t3/add-search. Leave empty for no prefix.")
+                Text(
+                  tr(
+                    "Use t3 or t3/ for t3/add-search. Leave empty for no prefix.",
+                    "填写 t3 或 t3/ 将生成如 t3/add-search 的分支名，留空则不加前缀。",
+                  ),
+                )
                   .fontSize(12)
                   .fontColor(themeStore.p.muted)
                   .width("100%")
                 TextInput({
-                  placeholder: "No prefix",
+                  placeholder: tr("No prefix", "无前缀"),
                   text: this.prefixDraft.length > 0 ? this.prefixDraft : this.serverStore.settings!.branchNamePrefix,
                 })
                   .width("100%")
@@ -1257,7 +1370,7 @@ export struct WorktreesSettingsPage {
                   .onChange((v: string) => {
                     this.prefixDraft = v;
                   })
-                Button("Save prefix")
+                Button(tr("Save prefix", "保存前缀"))
                   .fontSize(12)
                   .height(32)
                   .borderRadius(10)
@@ -1276,7 +1389,10 @@ export struct WorktreesSettingsPage {
             if (this.serverStore.settings!.branchNamingMode === "custom") {
               Column({ space: 8 }) {
                 TextArea({
-                  placeholder: "Use yourname/ followed by issue ID and short description.",
+                  placeholder: tr(
+                    "Use yourname/ followed by issue ID and short description.",
+                    "例如：使用 姓名/ 后跟议题编号和简短英文描述。",
+                  ),
                   text:
                     this.instructionsDraft.length > 0
                       ? this.instructionsDraft
@@ -1291,7 +1407,7 @@ export struct WorktreesSettingsPage {
                   .onChange((v: string) => {
                     this.instructionsDraft = v;
                   })
-                Button("Save instructions")
+                Button(tr("Save instructions", "保存规则"))
                   .fontSize(12)
                   .height(32)
                   .borderRadius(10)
@@ -1309,12 +1425,15 @@ export struct WorktreesSettingsPage {
           }
 
         SettingsSection({
-          title: "Worktrees directory",
-          footer: "Optional custom base path where the server creates Git worktrees."
+          title: tr("Worktrees directory", "工作树存放目录"),
+          footer: tr(
+            "Optional custom base path where the server creates Git worktrees.",
+            "可选自定义目录，用于存放主机创建的 Git 工作树。",
+          ),
         }) {
             Row({ space: 8 }) {
               TextInput({
-                placeholder: "Default (~/.t3/worktrees)",
+                placeholder: tr("Default (~/.t3/worktrees)", "默认 (~/.t3/worktrees)"),
                 text:
                   this.worktreesDirDraft.length > 0
                     ? this.worktreesDirDraft
@@ -1329,7 +1448,7 @@ export struct WorktreesSettingsPage {
                 .onChange((v: string) => {
                   this.worktreesDirDraft = v;
                 })
-              Button("Save")
+              Button(tr("Save", "保存"))
                 .fontSize(12)
                 .height(38)
                 .borderRadius(10)
@@ -1359,14 +1478,22 @@ export struct MaintenanceSettingsPage {
   build() {
     Column({ space: 16 }) {
       if (this.serverStore.environmentId.length === 0 || this.serverStore.settings === null) {
-        SettingsNote({ text: "Connect an environment to configure server updates, power, and access controls." })
+        SettingsNote({
+          text: tr(
+            "Connect an environment to configure server updates, power, and access controls.",
+            "连接开发主机后即可配置更新检查、电源管理与远程访问策略。",
+          ),
+        })
       } else {
         SettingsSection({
-          title: "Server Updates & Power"
+          title: tr("Server Updates & Power", "服务更新与电源管理")
         }) {
             SettingsToggleRow({
-              title: "Check provider updates",
-              description: "Check installed provider CLIs for newer versions and fetch model catalog updates.",
+              title: tr("Check provider updates", "检查提供商更新"),
+              description: tr(
+                "Check installed provider CLIs for newer versions and fetch model catalog updates.",
+                "检测主机已安装的 CLI 新版本，并自动拉取最新模型列表。",
+              ),
               value: this.serverStore.settings!.enableProviderUpdateChecks,
               disabled: this.serverStore.saving,
               onChange: (v: boolean) => {
@@ -1374,8 +1501,11 @@ export struct MaintenanceSettingsPage {
               },
             })
             SettingsToggleRow({
-              title: "Continue after restart",
-              description: "Resume interrupted threads after a server update or restart.",
+              title: tr("Continue after restart", "服务重启后自动续跑"),
+              description: tr(
+                "Resume interrupted threads after a server update or restart.",
+                "在主机服务更新或重启后自动恢复此前中断的会话。",
+              ),
               value: this.serverStore.settings!.continueThreadsAfterServerUpdate,
               disabled: this.serverStore.saving,
               onChange: (v: boolean) => {
@@ -1383,8 +1513,11 @@ export struct MaintenanceSettingsPage {
               },
             })
             SettingsToggleRow({
-              title: "Keep awake while agents work",
-              description: "Prevent the host computer from sleeping while agents are running.",
+              title: tr("Keep awake while agents work", "智能体运行时防止主机休眠"),
+              description: tr(
+                "Prevent the host computer from sleeping while agents are running.",
+                "当智能体执行任务期间阻止主机进入睡眠状态。",
+              ),
               value: this.serverStore.settings!.keepAwakeWhileAgentsWork,
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -1395,11 +1528,14 @@ export struct MaintenanceSettingsPage {
           }
 
         SettingsSection({
-          title: "Remote Access & Tunnels"
+          title: tr("Remote Access & Tunnels", "远程访问与隧道")
         }) {
             SettingsToggleRow({
-              title: "Require device approval (T3 Connect)",
-              description: "Require host approval before newly linked remote devices can connect.",
+              title: tr("Require device approval (T3 Connect)", "新设备接入需主机审批 (T3 Connect)"),
+              description: tr(
+                "Require host approval before newly linked remote devices can connect.",
+                "新绑定的远程设备连接前必须在主机端确认批准。",
+              ),
               value: this.serverStore.settings!.requireConnectDeviceApproval,
               disabled: this.serverStore.saving,
               onChange: (v: boolean) => {
@@ -1407,8 +1543,11 @@ export struct MaintenanceSettingsPage {
               },
             })
             SettingsToggleRow({
-              title: "Enable preview tunnel",
-              description: "Allow remote clients to view local dev servers through T3 preview tunnels.",
+              title: tr("Enable preview tunnel", "启用网页预览隧道"),
+              description: tr(
+                "Allow remote clients to view local dev servers through T3 preview tunnels.",
+                "允许远程客户端通过 T3 预览隧道访问主机上的本地开发服务器。",
+              ),
               value: this.serverStore.settings!.enablePreviewTunnel,
               disabled: this.serverStore.saving,
               showDivider: false,
@@ -1418,7 +1557,7 @@ export struct MaintenanceSettingsPage {
             })
           }
 
-        Button("Refresh server configuration")
+        Button(tr("Refresh server configuration", "刷新主机配置"))
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .width("100%")
@@ -1450,19 +1589,22 @@ export struct LabsSettingsPage {
         Column({ space: 14 }) {
           Text("⚗️")
             .fontSize(36)
-          Text("Labs features are not stable")
+          Text(tr("Labs features are not stable", "实验室功能尚处于测试阶段"))
             .fontSize(20)
             .fontWeight(FontWeight.Bold)
             .fontColor(themeStore.p.foreground)
             .textAlign(TextAlign.Center)
           Text(
-            "Features here are still being built and may change in any update. Turn on only what you want to try — you can turn any of them off anytime.",
+            tr(
+              "Features here are still being built and may change in any update. Turn on only what you want to try — you can turn any of them off anytime.",
+              "这里的功能仍在迭代完善中，后续更新可能调整或变更。按需开启试用，随时可以关闭。",
+            ),
           )
             .fontSize(14)
             .lineHeight(20)
             .fontColor(themeStore.p.secondary)
             .textAlign(TextAlign.Center)
-          Button("I understand")
+          Button(tr("I understand", "我知道了"))
             .fontSize(15)
             .fontWeight(FontWeight.Bold)
             .width("100%")
@@ -1483,11 +1625,14 @@ export struct LabsSettingsPage {
         .alignItems(HorizontalAlign.Center)
       } else {
         SettingsSection({
-          title: "Sidebar (Device)",
-          footer: "Group sidebar threads into collapsible project folders by default."
+          title: tr("Sidebar (Device)", "侧边栏（本机）"),
+          footer: tr(
+            "Group sidebar threads into collapsible project folders by default.",
+            "默认将侧边栏会话按可折叠的项目文件夹分组展示。",
+          ),
         }) {
             SettingsToggleRow({
-              title: "Boring sidebar (group by project)",
+              title: tr("Boring sidebar (group by project)", "经典侧边栏（按项目分组）"),
               value: preferencesStore.boringSidebarEnabled,
               showDivider: false,
               onChange: (v: boolean) => {
@@ -1498,14 +1643,16 @@ export struct LabsSettingsPage {
           }
 
         if (this.serverStore.settings === null) {
-          SettingsNote({ text: "Connect an environment to configure server-side beta features." })
+          SettingsNote({
+            text: tr("Connect an environment to configure server-side beta features.", "连接开发主机后即可配置服务端实验特性。"),
+          })
         } else {
           SettingsSection({
-            title: "Server Betas"
+            title: tr("Server Betas", "服务端实验特性")
           }) {
               SettingsToggleRow({
-                title: "Beta: Thread groups",
-                description: "Keep related threads together across projects and machines.",
+                title: tr("Beta: Thread groups", "测试：会话分组"),
+                description: tr("Keep related threads together across projects and machines.", "跨项目和跨主机聚合关联会话。"),
                 value: this.serverStore.settings!.threadGroupsEnabled,
                 disabled: this.serverStore.saving,
                 onChange: (v: boolean) => {
@@ -1513,8 +1660,11 @@ export struct LabsSettingsPage {
                 },
               })
               SettingsToggleRow({
-                title: "Beta: Fast worktree checkout",
-                description: "Clone new worktrees from a cached checkout instead of writing every file.",
+                title: tr("Beta: Fast worktree checkout", "测试：极速 Worktree 检出"),
+                description: tr(
+                  "Clone new worktrees from a cached checkout instead of writing every file.",
+                  "从缓存副本快速克隆新工作树，避免逐文件重新写入。",
+                ),
                 value: this.serverStore.settings!.fastWorktreeCheckout,
                 disabled: this.serverStore.saving,
                 onChange: (v: boolean) => {
@@ -1522,8 +1672,11 @@ export struct LabsSettingsPage {
                 },
               })
               SettingsToggleRow({
-                title: "Beta: Background compaction",
-                description: "Compact long thread histories in the background before context limits hit.",
+                title: tr("Beta: Background compaction", "测试：后台自动压缩上下文"),
+                description: tr(
+                  "Compact long thread histories in the background before context limits hit.",
+                  "在触及上下文上限前于后台自动摘要压缩长对话历史。",
+                ),
                 value: this.serverStore.settings!.backgroundCompactionEnabled,
                 disabled: this.serverStore.saving,
                 onChange: (v: boolean) => {
@@ -1531,8 +1684,8 @@ export struct LabsSettingsPage {
                 },
               })
               SettingsToggleRow({
-                title: "Beta: Workflows",
-                description: "Enable multi-step workflow runs on this environment.",
+                title: tr("Beta: Workflows", "测试：多步骤工作流"),
+                description: tr("Enable multi-step workflow runs on this environment.", "在当前主机上启用多步骤自动化工作流。"),
                 value: this.serverStore.settings!.workflowsEnabled,
                 disabled: this.serverStore.saving,
                 showDivider: false,
@@ -1543,11 +1696,11 @@ export struct LabsSettingsPage {
             }
 
           SettingsSection({
-            title: "Beta: Agent feedback"
+            title: tr("Beta: Agent feedback", "测试：智能体问题反馈")
           }) {
               SettingsChoiceRow({
-                title: "Off",
-                description: "Agents send no feedback to the T3 team.",
+                title: tr("Off", "关闭"),
+                description: tr("Agents send no feedback to the T3 team.", "智能体不向 T3 团队发送任何反馈。"),
                 selected: this.serverStore.settings!.agentFeedbackMode === "off",
                 disabled: this.serverStore.saving,
                 onSelect: () => {
@@ -1557,8 +1710,8 @@ export struct LabsSettingsPage {
                 },
               })
               SettingsChoiceRow({
-                title: "When I ask",
-                description: "Preview a short report and send only if you approve.",
+                title: tr("When I ask", "经我确认后发送"),
+                description: tr("Preview a short report and send only if you approve.", "生成简短报告供预览，仅在经你批准后才发送。"),
                 selected: this.serverStore.settings!.agentFeedbackMode === "on-request",
                 disabled: this.serverStore.saving,
                 onSelect: () => {
@@ -1568,8 +1721,8 @@ export struct LabsSettingsPage {
                 },
               })
               SettingsChoiceRow({
-                title: "Automatic",
-                description: "Agents report T3 Code problems they hit on their own.",
+                title: tr("Automatic", "自动上报"),
+                description: tr("Agents report T3 Code problems they hit on their own.", "智能体遇到 T3 Code 异常时自动提交问题报告。"),
                 selected: this.serverStore.settings!.agentFeedbackMode === "auto",
                 disabled: this.serverStore.saving,
                 showDivider: false,
@@ -1625,10 +1778,12 @@ export struct ArchiveSettingsPage {
   build() {
     Column({ space: 14 }) {
       if (this.serverStore.environmentId.length === 0) {
-        SettingsNote({ text: "Connect an environment to view and restore archived threads." })
+        SettingsNote({
+          text: tr("Connect an environment to view and restore archived threads.", "连接开发主机后即可查看与恢复已归档会话。"),
+        })
       } else {
         Row({ space: 8 }) {
-          TextInput({ placeholder: "Search archived threads…", text: this.searchQuery })
+          TextInput({ placeholder: tr("Search archived threads…", "搜索已归档会话…"), text: this.searchQuery })
             .layoutWeight(1)
             .height(38)
             .fontSize(14)
@@ -1639,7 +1794,7 @@ export struct ArchiveSettingsPage {
             .onChange((v: string) => {
               this.searchQuery = v;
             })
-          Button(this.sortOrder === "newest" ? "Newest" : "Oldest")
+          Button(this.sortOrder === "newest" ? tr("Newest", "最新优先") : tr("Oldest", "最早优先"))
             .fontSize(12)
             .height(38)
             .borderRadius(12)
@@ -1663,13 +1818,16 @@ export struct ArchiveSettingsPage {
         .width("100%")
 
         SettingsSection({
-          title: `Archived Threads (${this.filteredThreads().length})`
+          title: tr(
+            `Archived Threads (${this.filteredThreads().length})`,
+            `已归档会话 (${this.filteredThreads().length})`,
+          ),
         }) {
             if (this.filteredThreads().length === 0) {
               Text(
                 this.serverStore.loading
-                  ? "Loading archived threads…"
-                  : "No archived threads on this environment.",
+                  ? tr("Loading archived threads…", "正在加载已归档会话…")
+                  : tr("No archived threads on this environment.", "当前环境暂无已归档会话。"),
               )
                 .fontSize(14)
                 .fontColor(themeStore.p.muted)
@@ -1695,7 +1853,7 @@ export struct ArchiveSettingsPage {
                       .alignItems(HorizontalAlign.Start)
                       .layoutWeight(1)
 
-                      Button("Restore")
+                      Button(tr("Restore", "恢复"))
                         .fontSize(12)
                         .height(30)
                         .borderRadius(10)
@@ -1705,7 +1863,7 @@ export struct ArchiveSettingsPage {
                           this.serverStore.unarchiveThread(t.id);
                         })
 
-                      Button("Delete")
+                      Button(tr("Delete", "删除"))
                         .fontSize(12)
                         .height(30)
                         .borderRadius(10)
@@ -1723,7 +1881,7 @@ export struct ArchiveSettingsPage {
                     }
                   }
                 },
-                (t: ArchivedThreadView) => t.id,
+                (t: ArchivedThreadView) => `${t.id}-${activeLanguage()}`,
               )
             }
           }
@@ -1752,12 +1910,14 @@ export struct AboutSettingsPage {
   build() {
     Column({ space: 16 }) {
       SettingsSection({
-        title: "App",
-        footer:
-          "T3 Code for HarmonyOS Next, built natively on ArkUI V2. Shares @t3tools/client-runtime with the official clients."
+        title: tr("App", "应用信息"),
+        footer: tr(
+          "T3 Code for HarmonyOS Next, built natively on ArkUI V2. Shares @t3tools/client-runtime with the official clients.",
+          "T3 Code 鸿蒙原生客户端，基于 ArkUI V2 构建，与官方客户端共享 @t3tools/client-runtime 通信内核。",
+        ),
       }) {
           Row() {
-            Text("Version").fontSize(15).fontColor(themeStore.p.foreground).layoutWeight(1)
+            Text(tr("Version", "版本号")).fontSize(15).fontColor(themeStore.p.foreground).layoutWeight(1)
             Text("1.0.0").fontSize(14).fontColor(themeStore.p.muted)
           }
           .width("100%")
@@ -1766,8 +1926,8 @@ export struct AboutSettingsPage {
           Divider().color(themeStore.p.borderSubtle).margin({ left: 14 })
 
           Row() {
-            Text("Renderer").fontSize(15).fontColor(themeStore.p.foreground).layoutWeight(1)
-            Text("ArkUI V2 Native").fontSize(14).fontColor(themeStore.p.muted)
+            Text(tr("Renderer", "渲染引擎")).fontSize(15).fontColor(themeStore.p.foreground).layoutWeight(1)
+            Text(tr("ArkUI V2 Native", "ArkUI V2 原生渲染")).fontSize(14).fontColor(themeStore.p.muted)
           }
           .width("100%")
           .padding({ left: 14, right: 14, top: 12, bottom: 12 })
@@ -1775,7 +1935,7 @@ export struct AboutSettingsPage {
           Divider().color(themeStore.p.borderSubtle).margin({ left: 14 })
 
           Row() {
-            Text("Runtime Kernel").fontSize(15).fontColor(themeStore.p.foreground).layoutWeight(1)
+            Text(tr("Runtime Kernel", "运行内核")).fontSize(15).fontColor(themeStore.p.foreground).layoutWeight(1)
             Text("ArkJS + @t3tools/client-runtime").fontSize(13).fontColor(themeStore.p.muted)
           }
           .width("100%")
@@ -1784,7 +1944,7 @@ export struct AboutSettingsPage {
 
       if (this.environments.length > 0) {
         SettingsSection({
-          title: "Environments"
+          title: tr("Environments", "已连接环境")
         }) {
             ForEach(this.environments, (env: EnvironmentSummary, idx: number) => {
               Column({ space: 0 }) {
@@ -1798,7 +1958,7 @@ export struct AboutSettingsPage {
                     this.serverStore.settings !== null &&
                     this.serverStore.settings.serverVersion.length > 0
                       ? `T3 Code ${this.serverStore.settings.serverVersion}`
-                      : env.phase,
+                      : localizeEnvPhase(env.phase),
                   )
                     .fontSize(13)
                     .fontColor(themeStore.p.muted)
@@ -1810,19 +1970,21 @@ export struct AboutSettingsPage {
                   Divider().color(themeStore.p.borderSubtle).margin({ left: 14 })
                 }
               }
-            }, (env: EnvironmentSummary) => `${env.environmentId}-${env.phase}`)
+            }, (env: EnvironmentSummary) => `${env.environmentId}-${env.phase}-${activeLanguage()}`)
           }
       }
 
       // ---- Client Storage ----
       SettingsSection({
-        title: "Client Storage",
-        footer:
-          "Caches thread lists and server configs locally so screens paint immediately. Clearing cache keeps environments, sign-ins, and settings."
+        title: tr("Client Storage", "本地缓存与存储"),
+        footer: tr(
+          "Caches thread lists and server configs locally so screens paint immediately. Clearing cache keeps environments, sign-ins, and settings.",
+          "在本地缓存会话列表和主机配置以加速首屏渲染。清理缓存不会丢失已连接主机、登录态或偏好设置。",
+        ),
       }) {
           Row({ space: 10 }) {
             Column({ space: 2 }) {
-              Text("Local sandbox cache")
+              Text(tr("Local sandbox cache", "本地沙箱缓存"))
                 .fontSize(15)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(themeStore.p.foreground)
@@ -1833,7 +1995,7 @@ export struct AboutSettingsPage {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
 
-            Button(this.confirmClearCache ? "Tap again to clear" : "Clear Cache")
+            Button(this.confirmClearCache ? tr("Tap again to clear", "再次点击确认清理") : tr("Clear Cache", "清理缓存"))
               .fontSize(12)
               .height(34)
               .borderRadius(10)
@@ -1854,11 +2016,11 @@ export struct AboutSettingsPage {
 
       // ---- Diagnostics ----
       SettingsSection({
-        title: "Diagnostics"
+        title: tr("Diagnostics", "运行诊断")
       }) {
           Column({ space: 10 }) {
             Row({ space: 8 }) {
-              Button(this.showDiagnosticsText ? "Hide Report" : "View Diagnostics")
+              Button(this.showDiagnosticsText ? tr("Hide Report", "收起报告") : tr("View Diagnostics", "查看诊断报告"))
                 .fontSize(13)
                 .height(34)
                 .borderRadius(10)
@@ -1869,7 +2031,7 @@ export struct AboutSettingsPage {
                   this.serverStore.refreshCacheAndDiagnostics();
                   this.showDiagnosticsText = !this.showDiagnosticsText;
                 })
-              Button("Copy Report")
+              Button(tr("Copy Report", "复制报告"))
                 .fontSize(13)
                 .height(34)
                 .borderRadius(10)
@@ -1901,15 +2063,15 @@ export struct AboutSettingsPage {
 
       // ---- Open Source Licenses & Legal ----
       SettingsSection({
-        title: "Licenses & Legal"
+        title: tr("Licenses & Legal", "开源许可与法律条款")
       }) {
           Column({ space: 0 }) {
             Row() {
-              Text("Open source licenses")
+              Text(tr("Open source licenses", "开源组件许可证"))
                 .fontSize(15)
                 .fontColor(themeStore.p.foreground)
                 .layoutWeight(1)
-              Text(this.showLicenses ? "Hide" : "Show ›")
+              Text(this.showLicenses ? tr("Hide", "收起") : tr("Show ›", "查看 ›"))
                 .fontSize(13)
                 .fontColor(themeStore.p.muted)
             }
@@ -1933,7 +2095,7 @@ export struct AboutSettingsPage {
             Divider().color(themeStore.p.borderSubtle).margin({ left: 14 })
 
             Row() {
-              Text("Legal & Privacy Policy (t3.codes/legal)")
+              Text(tr("Legal & Privacy Policy (t3.codes/legal)", "法律声明与隐私政策 (t3.codes/legal)"))
                 .fontSize(15)
                 .fontColor(themeStore.p.primary)
                 .layoutWeight(1)

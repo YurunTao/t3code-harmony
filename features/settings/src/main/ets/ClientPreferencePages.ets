@@ -421,7 +421,7 @@ export struct ThreadRowsSettingsPage {
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .layoutWeight(1)
                 if (preferencesStore.showRowTime) {
-                  Text("2m")
+                  Text(tr("2m", "2分钟前"))
                     .fontSize(11)
                     .fontColor(themeStore.p.muted)
                 }
@@ -731,7 +731,7 @@ export struct ChatSettingsPage {
             title: tr("Effort display · Label", "推理强度显示 · 文字标签"),
             description: tr(
               "Show level name (Low / Medium / High) on the composer pill.",
-              "在输入栏模型胶囊中显示文字等级（Low / Medium / High）。",
+              "在输入栏模型胶囊中显示文字等级（低 / 中 / 高 / 超高）。",
             ),
             selected: preferencesStore.effortDisplay === "label",
             onSelect: () => {
@@ -922,7 +922,7 @@ export struct VoiceSettingsPage {
             },
           })
           SettingsChoiceRow({
-            title: "中文 (Mandarin)",
+            title: tr("Chinese (Mandarin)", "中文（普通话）"),
             selected: preferencesStore.speechLanguage === "zh",
             onSelect: () => {
               preferencesStore.speechLanguage = "zh";

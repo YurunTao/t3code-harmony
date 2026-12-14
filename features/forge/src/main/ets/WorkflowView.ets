@@ -2,7 +2,7 @@
  * Workflow run monitor (CI / agent workflow runs). Presentational; bound to ForgeStore.workflows.
  */
 
-import { themeStore } from "t3runtime";
+import { localizeForgeState, themeStore, tr } from "t3runtime";
 import type { WorkflowRunRow, WorkflowStatus } from "./ForgeModels.ets";
 
 function statusColor(status: WorkflowStatus): string {
@@ -26,10 +26,15 @@ export struct WorkflowView {
     Column() {
       if (this.runs.length === 0) {
         Column({ space: 6 }) {
-          Text("No workflow runs")
+          Text(tr("No workflow runs", "暂无工作流运行记录"))
             .fontSize(15)
             .fontColor(themeStore.text)
-          Text("Live workflow executions from the connected server appear here.")
+          Text(
+            tr(
+              "Live workflow executions from the connected server appear here.",
+              "已连接主机上的实时工作流执行记录会显示在这里。",
+            ),
+          )
             .fontSize(12)
             .fontColor(themeStore.textMuted)
         }
@@ -54,7 +59,7 @@ export struct WorkflowView {
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
-                Text(run.status)
+                Text(localizeForgeState(run.status))
                   .fontSize(12)
                   .fontColor(statusColor(run.status))
               }

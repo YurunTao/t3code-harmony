@@ -7,7 +7,9 @@
  */
 
 import {
+  localizeApprovalOption,
   themeStore,
+  tr,
   type PendingApprovalOptionView,
   type PendingQuestionOptionView,
   type PendingRuntimeRequestView,
@@ -92,13 +94,17 @@ export struct ApprovalCard {
   build() {
     if (this.request !== null) {
       Column({ space: 10 }) {
-        Text(this.request.kind === "user_input" ? "INPUT NEEDED" : "APPROVAL NEEDED")
+        Text(
+          this.request.kind === "user_input"
+            ? tr("INPUT NEEDED", "需要你的回复")
+            : tr("APPROVAL NEEDED", "需要审批确认"),
+        )
           .fontSize(11)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.request.kind === "user_input" ? themeStore.p.input : themeStore.p.warningForeground)
           .width("100%")
 
-        Text(this.request.title.length > 0 ? this.request.title : "Approval needed")
+        Text(this.request.title.length > 0 ? this.request.title : tr("Approval needed", "需要审批确认"))
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
           .fontColor(themeStore.p.foreground)
@@ -163,7 +169,10 @@ export struct ApprovalCard {
                 .width("100%")
               }
 
-              TextInput({ placeholder: "Or type a custom answer…", text: this.customAnswers[q.id] ?? "" })
+              TextInput({
+                placeholder: tr("Or type a custom answer…", "或输入自定义回答…"),
+                text: this.customAnswers[q.id] ?? "",
+              })
                 .width("100%")
                 .height(42)
                 .fontSize(14)
@@ -179,7 +188,7 @@ export struct ApprovalCard {
             .padding({ top: 4, bottom: 4 })
           }, (q: PendingUserQuestionView) => q.id)
 
-          Button(this.responding ? "Submitting…" : "Submit answers")
+          Button(this.responding ? tr("Submitting…", "提交中…") : tr("Submit answers", "提交回答"))
             .width("100%")
             .height(44)
             .fontSize(15)
@@ -219,7 +228,7 @@ export struct ApprovalCard {
 
           Column({ space: 8 }) {
             ForEach(this.request.options, (opt: PendingApprovalOptionView) => {
-              Button(opt.label)
+              Button(localizeApprovalOption(opt.decision, opt.label))
                 .width("100%")
                 .height(42)
                 .fontSize(14)

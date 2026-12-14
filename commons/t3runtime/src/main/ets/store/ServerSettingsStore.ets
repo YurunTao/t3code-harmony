@@ -12,6 +12,7 @@ import {
   type ScheduledTaskView,
   type ServerSettingsView,
 } from "../../js/t3runtime.js";
+import { tr } from "./I18n.ets";
 
 @ObservedV2
 export class ServerSettingsStore {
@@ -127,7 +128,7 @@ export class ServerSettingsStore {
       .then((next: ServerSettingsView) => {
         if (this.environmentId === envId) {
           this.settings = next;
-          this.statusMessage = "Saved to server";
+          this.statusMessage = tr("Saved to server", "已保存至服务端");
         }
       })
       .catch((err: Error) => {
@@ -152,7 +153,7 @@ export class ServerSettingsStore {
       .refreshServerProviders(this.environmentId)
       .then((next: ServerSettingsView) => {
         this.settings = next;
-        this.statusMessage = "Providers refreshed";
+        this.statusMessage = tr("Providers refreshed", "提供商状态已刷新");
       })
       .catch((err: Error) => {
         this.error = err instanceof Error ? err.message : String(err);
@@ -191,7 +192,7 @@ export class ServerSettingsStore {
     this.runtime
       .logoutProviderAuth(this.environmentId, instanceId)
       .then(() => {
-        this.statusMessage = "Signed out provider";
+        this.statusMessage = tr("Signed out provider", "已退出该提供商账号");
         this.refreshSettings();
       })
       .catch((err: Error) => {
@@ -220,7 +221,7 @@ export class ServerSettingsStore {
     this.runtime
       .updateProject(this.environmentId, projectId, input)
       .then(() => {
-        this.statusMessage = "Project updated";
+        this.statusMessage = tr("Project updated", "项目已更新");
       })
       .catch((err: Error) => {
         this.error = err instanceof Error ? err.message : String(err);
@@ -239,7 +240,7 @@ export class ServerSettingsStore {
     this.runtime
       .deleteProject(this.environmentId, projectId)
       .then(() => {
-        this.statusMessage = "Project removed";
+        this.statusMessage = tr("Project removed", "项目已移除");
       })
       .catch((err: Error) => {
         this.error = err instanceof Error ? err.message : String(err);
@@ -258,7 +259,7 @@ export class ServerSettingsStore {
     this.runtime
       .createProject(this.environmentId, title.trim(), workspaceRoot.trim())
       .then(() => {
-        this.statusMessage = "Project added";
+        this.statusMessage = tr("Project added", "项目已添加");
       })
       .catch((err: Error) => {
         this.error = err instanceof Error ? err.message : String(err);
@@ -280,7 +281,7 @@ export class ServerSettingsStore {
     this.runtime
       .runScheduledTaskNow(this.environmentId, taskId)
       .then(() => {
-        this.statusMessage = "Task triggered";
+        this.statusMessage = tr("Task triggered", "已立即触发任务");
       })
       .catch((err: Error) => {
         this.error = err instanceof Error ? err.message : String(err);
@@ -301,7 +302,7 @@ export class ServerSettingsStore {
     this.runtime
       .createScheduledTask(this.environmentId, input)
       .then(() => {
-        this.statusMessage = "Scheduled task created";
+        this.statusMessage = tr("Scheduled task created", "定时任务已创建");
       })
       .catch((err: Error) => {
         this.error = err instanceof Error ? err.message : String(err);
@@ -377,7 +378,7 @@ export class ServerSettingsStore {
     this.runtime
       .clearCacheFiles("")
       .then(() => {
-        this.statusMessage = "Local cache cleared";
+        this.statusMessage = tr("Local cache cleared", "本地缓存已清理");
         this.refreshCacheAndDiagnostics();
       })
       .catch((err: Error) => {
@@ -393,7 +394,7 @@ export class ServerSettingsStore {
     this.runtime
       .copyToClipboard(this.diagnosticsReport)
       .then(() => {
-        this.statusMessage = "Diagnostics copied to clipboard";
+        this.statusMessage = tr("Diagnostics copied to clipboard", "诊断报告已复制到剪贴板");
       })
       .catch(() => undefined);
   }

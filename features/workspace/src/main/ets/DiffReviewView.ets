@@ -74,7 +74,7 @@ export struct DiffReviewView {
     if (note.length === 0 || this.diff === null) {
       return;
     }
-    this.onCommentToAgent(`Regarding \`${this.diff.path}\`: ${note}`);
+    this.onCommentToAgent(`${tr("Regarding", "关于")} \`${this.diff.path}\`: ${note}`);
     this.reviewNote = "";
   }
 
@@ -145,7 +145,7 @@ export struct DiffReviewView {
 
         if (this.diff.lines.length === 0) {
           Column() {
-            Text("No textual diff lines (binary file or empty change).")
+            Text(tr("No textual diff lines (binary file or empty change).", "无文本差异内容（二进制文件或空变更）。"))
               .fontSize(13)
               .fontColor(themeStore.p.muted)
           }

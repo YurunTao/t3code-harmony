@@ -2,7 +2,7 @@
  * Git panel: branch state (ahead/behind), pull & refresh actions, changed files, and recent commits.
  */
 
-import { themeStore } from "t3runtime";
+import { themeStore, tr } from "t3runtime";
 import type { CommitRow, DiffFileRow, GitStatus } from "./WorkspaceModels.ets";
 
 function fileSign(file: DiffFileRow): string {
@@ -30,7 +30,11 @@ export struct GitPanel {
   build() {
     Column({ space: 8 }) {
       Row({ space: 6 }) {
-        Text(this.gitStatus === null || this.gitStatus.branch.length === 0 ? "No Git repo" : this.gitStatus.branch)
+        Text(
+          this.gitStatus === null || this.gitStatus.branch.length === 0
+            ? tr("No Git repo", "未检测到 Git 仓库")
+            : this.gitStatus.branch,
+        )
           .fontSize(14)
           .fontWeight(FontWeight.Bold)
           .fontColor(themeStore.text)
@@ -42,7 +46,7 @@ export struct GitPanel {
             .fontSize(11)
             .fontColor(themeStore.textMuted)
         }
-        Button("Pull")
+        Button(tr("Pull", "拉取"))
           .fontSize(11)
           .height(26)
           .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
@@ -65,14 +69,19 @@ export struct GitPanel {
       .width("100%")
       .padding({ left: 12, right: 10, top: 10 })
 
-      Text(`Changes (${this.gitStatus === null ? 0 : this.gitStatus.files.length})`)
+      Text(
+        tr(
+          `Changes (${this.gitStatus === null ? 0 : this.gitStatus.files.length})`,
+          `变更文件 (${this.gitStatus === null ? 0 : this.gitStatus.files.length})`,
+        ),
+      )
         .fontSize(12)
         .fontColor(themeStore.textMuted)
         .width("100%")
         .padding({ left: 12 })
 
       if (this.gitStatus === null || this.gitStatus.files.length === 0) {
-        Text(this.loading ? "Loading status…" : "Working tree clean")
+        Text(this.loading ? tr("Loading status…", "正在加载状态…") : tr("Working tree clean", "工作区干净，无未提交变更"))
           .fontSize(12)
           .fontColor(themeStore.textMuted)
           .padding(12)
@@ -115,7 +124,7 @@ export struct GitPanel {
 
       if (this.commits.length > 0) {
         Divider()
-        Text("Recent commits")
+        Text(tr("Recent commits", "最近提交"))
           .fontSize(12)
           .fontColor(themeStore.textMuted)
           .width("100%")

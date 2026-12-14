@@ -19,6 +19,7 @@ import {
   type ThreadView,
 } from "../../js/t3runtime.js";
 import { preferencesStore } from "./Preferences.ets";
+import { tr } from "./I18n.ets";
 import {
   type ProjectRow,
   type ThreadRow,
@@ -79,13 +80,19 @@ export class CloudStore {
     }
     this.busy = true;
     this.errorMessage = "";
-    this.statusMessage = strategy === "oauth_google" ? "Opening Google sign-in…" : "Opening GitHub sign-in…";
+    this.statusMessage =
+      strategy === "oauth_google"
+        ? tr("Opening Google sign-in…", "正在打开 Google 登录…")
+        : tr("Opening GitHub sign-in…", "正在打开 GitHub 登录…");
     runtime
       .startCloudOAuth(strategy)
       .then((res: OAuthStartResult) => {
         this.pendingOAuth = true;
         this.lastAuthUrl = res.authUrl;
-        this.statusMessage = `Waiting for browser sign-in (${res.redirectUrl})…`;
+        this.statusMessage = tr(
+          `Waiting for browser sign-in (${res.redirectUrl})…`,
+          `等待浏览器完成登录 (${res.redirectUrl})…`,
+        );
       })
       .catch((error: Error) => {
         this.pendingOAuth = false;
@@ -104,13 +111,14 @@ export class CloudStore {
     }
     this.busy = true;
     this.errorMessage = "";
-    this.statusMessage = "Completing T3 Connect sign-in…";
+    this.statusMessage = tr("Completing T3 Connect sign-in…", "正在完成 T3 Connect 登录…");
     runtime
       .completeCloudOAuth(callbackUrl.trim())
       .then((acc: CloudAccountView) => {
         this.account = acc;
         this.pendingOAuth = false;
-        this.statusMessage = `Signed in as ${acc.email.length > 0 ? acc.email : acc.userId}`;
+        const who = acc.email.length > 0 ? acc.email : acc.userId;
+        this.statusMessage = tr(`Signed in as ${who}`, `已登录：${who}`);
         this.refreshCloud();
       })
       .catch((error: Error) => {
@@ -129,18 +137,18 @@ export class CloudStore {
     }
     this.busy = true;
     this.errorMessage = "";
-    this.statusMessage = "Sending verification code…";
+    this.statusMessage = tr("Sending verification code…", "正在发送验证码…");
     runtime
       .startCloudEmailSignIn(email)
       .then((challenge: EmailSignInChallengeView) => {
         if (challenge.completed) {
-          this.statusMessage = "Signed in to T3 Connect";
+          this.statusMessage = tr("Signed in to T3 Connect", "已登录 T3 Connect");
           this.refreshCloud();
         } else {
           this.statusMessage =
             challenge.strategy === "password"
-              ? "Enter your password to continue."
-              : `6-digit verification code sent to ${email}`;
+              ? tr("Enter your password to continue.", "请输入密码以继续登录。")
+              : tr(`6-digit verification code sent to ${email}`, `6 位验证码已发送至 ${email}`);
         }
         onChallenge(challenge);
       })
@@ -160,12 +168,13 @@ export class CloudStore {
     }
     this.busy = true;
     this.errorMessage = "";
-    this.statusMessage = "Verifying…";
+    this.statusMessage = tr("Verifying…", "正在验证…");
     runtime
       .completeCloudEmailSignIn(signInId, strategy, secret)
       .then((acc: CloudAccountView) => {
         this.account = acc;
-        this.statusMessage = `Signed in as ${acc.email.length > 0 ? acc.email : acc.userId}`;
+        const who = acc.email.length > 0 ? acc.email : acc.userId;
+        this.statusMessage = tr(`Signed in as ${who}`, `已登录：${who}`);
         this.refreshCloud();
         onSuccess();
       })
@@ -214,11 +223,11 @@ export class CloudStore {
     }
     this.busy = true;
     this.errorMessage = "";
-    this.statusMessage = `Connecting to ${label}…`;
+    this.statusMessage = tr(`Connecting to ${label}…`, `正在连接 ${label}…`);
     runtime
       .connectCloudEnvironment(environmentId, label)
       .then(() => {
-        this.statusMessage = `Connected ${label}`;
+        this.statusMessage = tr(`Connected ${label}`, `已添加并连接 ${label}`);
         this.refreshCloud();
       })
       .catch((error: Error) => {
@@ -240,7 +249,7 @@ export class CloudStore {
     runtime
       .deregisterCloudEnvironment(environmentId)
       .then(() => {
-        this.statusMessage = "Server deregistered from T3 Connect";
+        this.statusMessage = tr("Server deregistered from T3 Connect", "已从 T3 Connect 注销该主机");
         this.refreshCloud();
       })
       .catch((error: Error) => {
@@ -261,7 +270,7 @@ export class CloudStore {
     runtime
       .decideCloudHostRequest(requestId, approve, hostKeyThumbprint)
       .then(() => {
-        this.statusMessage = approve ? "Machine approved" : "Machine rejected";
+        this.statusMessage = approve ? tr("Machine approved", "已批准该主机") : tr("Machine rejected", "已拒绝该主机");
         this.refreshCloud();
       })
       .catch((error: Error) => {
@@ -286,7 +295,7 @@ export class CloudStore {
         this.cloudEnvironments = [];
         this.hostRequests = [];
         this.pendingOAuth = false;
-        this.statusMessage = "Signed out of T3 Connect";
+        this.statusMessage = tr("Signed out of T3 Connect", "已退出 T3 Connect 登录");
       })
       .catch((error: Error) => {
         this.errorMessage = error instanceof Error ? error.message : String(error);

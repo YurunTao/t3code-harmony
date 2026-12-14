@@ -3,7 +3,7 @@
  * Cloud/Local badges, live status dots, and select / retry / remove actions.
  */
 
-import { themeStore, type EnvironmentSummary } from "t3runtime";
+import { localizeEnvPhase, themeStore, tr, type EnvironmentSummary } from "t3runtime";
 
 function statusColor(phase: string): string {
   if (phase === "connected") {
@@ -28,7 +28,12 @@ export struct EnvironmentList {
 
   build() {
     Column({ space: 8 }) {
-      Text(`CONNECTED ENVIRONMENTS (${this.environments.length})`)
+      Text(
+        tr(
+          `CONNECTED ENVIRONMENTS (${this.environments.length})`,
+          `已连接环境 (${this.environments.length})`,
+        ),
+      )
         .fontSize(11)
         .fontWeight(FontWeight.Bold)
         .fontColor(themeStore.p.muted)
@@ -37,7 +42,12 @@ export struct EnvironmentList {
 
       if (this.environments.length === 0) {
         Column() {
-          Text("No environments connected yet. Sign in to T3 Connect above or pair locally.")
+          Text(
+            tr(
+              "No environments connected yet. Sign in to T3 Connect above or pair locally.",
+              "暂未连接任何环境。请在上方登录 T3 Connect，或在下方进行局域网配对。",
+            ),
+          )
             .fontSize(13)
             .lineHeight(19)
             .fontColor(themeStore.p.muted)
@@ -70,7 +80,7 @@ export struct EnvironmentList {
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
 
-                  Text(env.isCloud ? "Cloud" : "Local")
+                  Text(env.isCloud ? tr("Cloud", "云端") : tr("Local", "局域网"))
                     .fontSize(10)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(env.isCloud ? themeStore.p.working : themeStore.p.muted)
@@ -80,7 +90,7 @@ export struct EnvironmentList {
                 }
                 .width("100%")
 
-                Text(`${env.phase} · ${env.environmentId.slice(0, 14)}…`)
+                Text(`${localizeEnvPhase(env.phase)} · ${env.environmentId.slice(0, 14)}…`)
                   .fontSize(11)
                   .fontColor(themeStore.p.muted)
                   .maxLines(1)

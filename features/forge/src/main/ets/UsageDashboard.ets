@@ -4,6 +4,7 @@
  */
 
 import {
+  localizeUsageBucketLabel,
   preferencesStore,
   themeStore,
   tr,
@@ -162,7 +163,7 @@ export struct UsageDashboard {
                   ForEach(summary.buckets, (bucket: UsageBucket) => {
                     Column({ space: 5 }) {
                       Row({ space: 8 }) {
-                        Text(bucket.label)
+                        Text(localizeUsageBucketLabel(bucket.label))
                           .fontSize(13)
                           .fontWeight(FontWeight.Medium)
                           .fontColor(themeStore.p.foreground)
@@ -240,10 +241,10 @@ export struct UsageDashboard {
       } else {
         // ---- Cost & Tokens Analytics ----
         Row({ space: 6 }) {
-          this.windowButton(1, "24h")
-          this.windowButton(7, "7d")
-          this.windowButton(30, "30d")
-          this.windowButton(90, "90d")
+          this.windowButton(1, tr("24h", "24小时"))
+          this.windowButton(7, tr("7d", "7天"))
+          this.windowButton(30, tr("30d", "30天"))
+          this.windowButton(90, tr("90d", "90天"))
         }
         .width("100%")
 
@@ -391,7 +392,9 @@ export struct UsageDashboard {
                           .fontColor(themeStore.p.foreground)
                       }
                       .width("100%")
-                      Text(`${m.provider} · ${formatTokens(m.totalTokens)} tokens (${tr("in", "入")} ${formatTokens(m.inputTokens)} / ${tr("out", "出")} ${formatTokens(m.outputTokens)})`)
+                      Text(
+                        `${m.provider} · ${formatTokens(m.totalTokens)} ${tr("tokens", "Token")} (${tr("in", "输入")} ${formatTokens(m.inputTokens)} / ${tr("out", "输出")} ${formatTokens(m.outputTokens)})`,
+                      )
                         .fontSize(11)
                         .fontColor(themeStore.p.muted)
                         .width("100%")

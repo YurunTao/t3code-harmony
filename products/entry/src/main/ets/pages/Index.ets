@@ -295,7 +295,7 @@ struct Index {
 
   private pair(input: PairingInput): void {
     this.isBusy = true;
-    this.statusMessage = "Pairing…";
+    this.statusMessage = tr("Pairing…", "正在配对…");
     T3RuntimeClient.shared()
       .registerPairing(input)
       .then((environmentId: string) => {
@@ -306,7 +306,8 @@ struct Index {
         this.selectEnvironment(environmentId);
       })
       .catch((error: Error) => {
-        this.statusMessage = `Pairing failed: ${error instanceof Error ? error.message : String(error)}`;
+        const msg = error instanceof Error ? error.message : String(error);
+        this.statusMessage = tr(`Pairing failed: ${msg}`, `配对失败：${msg}`);
       })
       .finally(() => {
         this.isBusy = false;
@@ -316,7 +317,7 @@ struct Index {
   private createThread(options: CreateThreadOptions): void {
     const envId = this.envStore.selectedId;
     if (envId.length === 0) {
-      this.statusMessage = "Connect an environment first";
+      this.statusMessage = tr("Connect an environment first", "请先连接开发主机");
       return;
     }
     this.activeOverlay = "none";
@@ -340,7 +341,8 @@ struct Index {
         );
       })
       .catch((error: Error) => {
-        this.statusMessage = `New chat failed: ${error instanceof Error ? error.message : String(error)}`;
+        const msg = error instanceof Error ? error.message : String(error);
+        this.statusMessage = tr(`New chat failed: ${msg}`, `新建对话失败：${msg}`);
       });
   }
 
@@ -631,7 +633,7 @@ struct Index {
 
   private inspectorTabLabel(tab: InspectorTab): string {
     if (tab === "git") return "Git";
-    if (tab === "diff") return "Diff";
+    if (tab === "diff") return tr("Diff", "差异");
     if (tab === "files") return tr("Files", "文件");
     if (tab === "terminal") return tr("Term", "终端");
     return tr("Web", "预览");

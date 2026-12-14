@@ -4,7 +4,7 @@
  */
 
 import { webview } from "@kit.ArkWeb";
-import { themeStore, type PreviewSessionView } from "t3runtime";
+import { themeStore, tr, type PreviewSessionView } from "t3runtime";
 import type { PreviewTarget } from "./WorkspaceModels.ets";
 
 @ComponentV2
@@ -19,7 +19,7 @@ export struct PreviewView {
   build() {
     Column() {
       Row({ space: 6 }) {
-        TextInput({ placeholder: "https://… preview URL", text: this.urlInput })
+        TextInput({ placeholder: tr("https://… preview URL", "输入 https://… 预览地址"), text: this.urlInput })
           .layoutWeight(1)
           .fontSize(12)
           .height(34)
@@ -28,7 +28,7 @@ export struct PreviewView {
           .onChange((value: string) => {
             this.urlInput = value;
           })
-        Button("Go")
+        Button(tr("Go", "前往"))
           .fontSize(12)
           .height(34)
           .backgroundColor(themeStore.accent)
@@ -74,7 +74,7 @@ export struct PreviewView {
           .javaScriptAccess(true)
       } else {
         Column() {
-          Text("No preview active")
+          Text(tr("No preview active", "当前无活动预览"))
             .fontSize(14)
             .fontColor(themeStore.textMuted)
         }

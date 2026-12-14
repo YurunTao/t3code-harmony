@@ -8,6 +8,7 @@
 
 import {
   activeLanguage,
+  localizeEffortChoice,
   themeStore,
   tr,
   type EffortChoiceView,
@@ -335,7 +336,7 @@ export struct ModelPickerSheet {
                 ForEach(
                   this.activeEffortChoices,
                   (choice: EffortChoiceView) => {
-                    Button(choice.label)
+                    Button(localizeEffortChoice(choice.id, choice.label))
                       .fontSize(12)
                       .height(32)
                       .padding({ left: 12, right: 12, top: 0, bottom: 0 })

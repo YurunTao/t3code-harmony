@@ -5,6 +5,7 @@
 
 import {
   themeStore,
+  tr,
   type CreateThreadOptions,
   type ProjectRow,
   type ProviderInfoView,
@@ -81,12 +82,12 @@ export struct NewChatSheet {
       Scroll() {
         Column({ space: 14 }) {
           Column({ space: 6 }) {
-            Text("TITLE (OPTIONAL)")
+            Text(tr("TITLE (OPTIONAL)", "会话标题（可选）"))
               .fontSize(11)
               .fontWeight(FontWeight.Bold)
               .fontColor(themeStore.p.muted)
               .width("100%")
-            TextInput({ placeholder: "New chat", text: this.titleDraft })
+            TextInput({ placeholder: tr("New chat", "新建对话"), text: this.titleDraft })
               .fontSize(14)
               .height(42)
               .borderRadius(14)
@@ -102,14 +103,14 @@ export struct NewChatSheet {
 
           // Project picker
           Column({ space: 6 }) {
-            Text(`PROJECT (${this.projects.length})`)
+            Text(tr(`PROJECT (${this.projects.length})`, `项目 (${this.projects.length})`))
               .fontSize(11)
               .fontWeight(FontWeight.Bold)
               .fontColor(themeStore.p.muted)
               .width("100%")
 
             if (this.projects.length === 0) {
-              Text("No projects found on this environment yet.")
+              Text(tr("No projects found on this environment yet.", "当前环境暂未找到项目。"))
                 .fontSize(13)
                 .fontColor(themeStore.p.muted)
                 .width("100%")
@@ -181,7 +182,7 @@ export struct NewChatSheet {
           // Horizontally scrollable Agent Providers
           if (this.providers.length > 0) {
             Column({ space: 6 }) {
-              Text(`AGENT PROVIDER (${this.providers.length})`)
+              Text(tr(`AGENT PROVIDER (${this.providers.length})`, `模型提供商 (${this.providers.length})`))
                 .fontSize(11)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(themeStore.p.muted)
@@ -220,7 +221,7 @@ export struct NewChatSheet {
           // Model pills for chosen provider
           if (this.currentModels().length > 0) {
             Column({ space: 6 }) {
-              Text("MODEL")
+              Text(tr("MODEL", "模型"))
                 .fontSize(11)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(themeStore.p.muted)
@@ -253,7 +254,7 @@ export struct NewChatSheet {
 
           // Mode & Permissions
           Row({ space: 8 }) {
-            Button("Build")
+            Button(tr("Build", "执行模式"))
               .fontSize(12)
               .height(34)
               .borderRadius(12)
@@ -265,7 +266,7 @@ export struct NewChatSheet {
               .onClick(() => {
                 this.interactionMode = "default";
               })
-            Button("Plan")
+            Button(tr("Plan", "计划模式"))
               .fontSize(12)
               .height(34)
               .borderRadius(12)
@@ -279,7 +280,7 @@ export struct NewChatSheet {
           .width("100%")
 
           Row({ space: 6 }) {
-            Button("Full access")
+            Button(tr("Full access", "完全权限"))
               .fontSize(11)
               .height(32)
               .borderRadius(10)
@@ -291,7 +292,7 @@ export struct NewChatSheet {
               .onClick(() => {
                 this.runtimeMode = "full-access";
               })
-            Button("Auto")
+            Button(tr("Auto", "自动"))
               .fontSize(11)
               .height(32)
               .borderRadius(10)
@@ -301,7 +302,7 @@ export struct NewChatSheet {
               .onClick(() => {
                 this.runtimeMode = "auto";
               })
-            Button("Supervised")
+            Button(tr("Supervised", "人工审批"))
               .fontSize(11)
               .height(32)
               .borderRadius(10)
@@ -325,7 +326,7 @@ export struct NewChatSheet {
       .width("100%")
 
       Row({ space: 10 }) {
-        Button("Cancel")
+        Button(tr("Cancel", "取消"))
           .fontSize(15)
           .height(44)
           .borderRadius(14)
@@ -335,7 +336,7 @@ export struct NewChatSheet {
           .onClick(() => {
             this.onDismiss();
           })
-        Button("Create Chat")
+        Button(tr("Create Chat", "创建对话"))
           .fontSize(15)
           .fontWeight(FontWeight.Bold)
           .height(44)

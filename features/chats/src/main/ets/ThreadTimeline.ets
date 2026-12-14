@@ -11,6 +11,8 @@
 
 import {
   formatDisplayTimestamp,
+  localizePlanStatus,
+  localizeToolSummary,
   preferencesStore,
   T3RuntimeClient,
   themeStore,
@@ -512,7 +514,7 @@ export struct ThreadTimeline {
                         .width(14)
                         .textAlign(TextAlign.Center)
 
-                      Text(item.title)
+                      Text(localizeToolSummary(item.title))
                         .fontSize(12)
                         .fontWeight(item.streaming ? FontWeight.Medium : FontWeight.Normal)
                         .fontColor(item.streaming ? themeStore.p.foreground : themeStore.p.muted)
@@ -520,7 +522,7 @@ export struct ThreadTimeline {
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
                       if (item.subtitle.length > 0 && item.subtitle !== item.title) {
-                        Text(item.subtitle)
+                        Text(localizeToolSummary(item.subtitle))
                           .fontSize(11)
                           .fontColor(themeStore.p.tertiary)
                           .maxLines(1)
@@ -555,7 +557,7 @@ export struct ThreadTimeline {
                                 .fontColor(toolStatusColor(tc.status))
                                 .width(14)
                                 .textAlign(TextAlign.Center)
-                              Text(tc.title)
+                              Text(localizeToolSummary(tc.title))
                                 .fontSize(12)
                                 .fontColor(themeStore.p.secondary)
                                 .maxLines(1)
@@ -635,7 +637,7 @@ export struct ThreadTimeline {
                         .fontColor(themeStore.p.input)
                         .layoutWeight(1)
                       if (item.toolStatus.length > 0) {
-                        Text(item.toolStatus)
+                        Text(localizePlanStatus(item.toolStatus))
                           .fontSize(11)
                           .fontColor(themeStore.p.muted)
                       }
@@ -685,7 +687,7 @@ export struct ThreadTimeline {
                   // ---- Context / model-switch divider pill ----
                   Row({ space: 8 }) {
                     Divider().layoutWeight(1).color(themeStore.p.borderSubtle)
-                    Text(item.title.length > 0 ? item.title : item.text)
+                    Text(localizeToolSummary(item.title.length > 0 ? item.title : item.text))
                       .fontSize(11)
                       .fontColor(themeStore.p.tertiary)
                       .maxLines(1)
@@ -780,7 +782,11 @@ export struct ThreadTimeline {
             .height(8)
             .borderRadius(4)
             .backgroundColor(themeStore.p.working)
-          Text(this.activeToolLabel.length > 0 ? this.activeToolLabel : tr("Agent working…", "智能体运行中…"))
+          Text(
+            this.activeToolLabel.length > 0
+              ? localizeToolSummary(this.activeToolLabel)
+              : tr("Agent working…", "智能体运行中…"),
+          )
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .fontColor(themeStore.p.muted)

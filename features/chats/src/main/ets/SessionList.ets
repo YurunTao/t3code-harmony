@@ -11,6 +11,7 @@
 
 import {
   activeLanguage,
+  localizeRelativeTime,
   preferencesStore,
   themeStore,
   tr,
@@ -329,7 +330,7 @@ export struct SessionList {
               .layoutWeight(1)
 
             if (preferencesStore.showRowTime && row.relativeTime.length > 0) {
-              Text(row.relativeTime)
+              Text(localizeRelativeTime(row.relativeTime))
                 .fontSize(12)
                 .fontColor(
                   row.id === this.selectedThreadId

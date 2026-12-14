@@ -12,6 +12,7 @@
 
 import {
   activeLanguage,
+  localizeThemeLabel,
   preferencesStore,
   resolveOhosTheme,
   themeStore,
@@ -60,7 +61,7 @@ export struct ThemeSettings {
               : tr("Tap to apply to both", "点按同时应用到浅色和深色");
       rows.push({
         id: opt.id,
-        label: opt.label,
+        label: localizeThemeLabel(opt.id, opt.label),
         lightSelected: l,
         darkSelected: d,
         activeCurrent: currentId === opt.id,

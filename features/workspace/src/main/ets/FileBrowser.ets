@@ -3,7 +3,7 @@
  * source code via `projects.readFile`.
  */
 
-import { themeStore, type FileContentView } from "t3runtime";
+import { themeStore, tr, type FileContentView } from "t3runtime";
 import type { FileNode } from "./WorkspaceModels.ets";
 
 function parentDir(path: string): string {
@@ -82,7 +82,7 @@ export struct FileBrowser {
         }
 
         if (this.tree.length === 0) {
-          Text("No workspace files loaded")
+          Text(tr("No workspace files loaded", "尚未加载工作区文件"))
             .fontSize(12)
             .fontColor(themeStore.textMuted)
             .padding(12)

@@ -9,6 +9,7 @@
 
 import {
   composerDraftStore,
+  localizeEffortChoice,
   preferencesStore,
   themeStore,
   tr,
@@ -30,11 +31,7 @@ function shortRuntimeLabel(mode: string): string {
 }
 
 function formatEffortDisplay(raw: string): string {
-  const low = raw.toLowerCase();
-  if (low === "xhigh") {
-    return "xhigh";
-  }
-  return raw;
+  return localizeEffortChoice(raw, raw);
 }
 
 @ComponentV2

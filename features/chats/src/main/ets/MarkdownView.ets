@@ -415,7 +415,7 @@ export struct MarkdownView {
         if (block.kind === "code") {
           Column({ space: 0 }) {
             Row({ space: 8 }) {
-              Text(block.meta.length > 0 ? block.meta : "code")
+              Text(block.meta.length > 0 ? block.meta : tr("code", "代码"))
                 .fontSize(11)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(themeStore.p.muted)

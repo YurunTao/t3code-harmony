@@ -9,6 +9,8 @@
 
 import {
   CloudStore,
+  localizeEnvPhase,
+  localizeHostRequestStatus,
   themeStore,
   tr,
   type CloudEnvironmentView,
@@ -75,11 +77,16 @@ export struct T3ConnectScreen {
               .fontSize(12)
               .fontWeight(FontWeight.Bold)
               .fontColor(themeStore.p.primary)
-            Text("Sign in to T3 Connect")
+            Text(tr("Sign in to T3 Connect", "登录 T3 Connect"))
               .fontSize(20)
               .fontWeight(FontWeight.Bold)
               .fontColor(themeStore.p.foreground)
-            Text("Sign in with Google, GitHub, or your email to access all linked computers from anywhere.")
+            Text(
+              tr(
+                "Sign in with Google, GitHub, or your email to access all linked computers from anywhere.",
+                "使用 Google、GitHub 或邮箱登录，随时随地连接所有已绑定的开发主机。",
+              ),
+            )
               .fontSize(13)
               .lineHeight(19)
               .fontColor(themeStore.p.muted)
@@ -138,7 +145,12 @@ export struct T3ConnectScreen {
           // OAuth pending helper + manual callback paste fallback
           if (this.cloudStore.pendingOAuth || this.showManualCallback) {
             Column({ space: 8 }) {
-              Text("Finish sign-in in the browser. You will return here automatically, or paste the callback URL below if the browser stayed open.")
+              Text(
+                tr(
+                  "Finish sign-in in the browser. You will return here automatically, or paste the callback URL below if the browser stayed open.",
+                  "请在浏览器中完成登录。完成后会自动跳转回来；若未自动跳转，可将回调链接粘贴到下方。",
+                ),
+              )
                 .fontSize(12)
                 .lineHeight(17)
                 .fontColor(themeStore.p.muted)
@@ -155,7 +167,7 @@ export struct T3ConnectScreen {
                   .onChange((v: string) => {
                     this.manualCallbackUrl = v;
                   })
-                Button("Finish")
+                Button(tr("Finish", "完成"))
                   .fontSize(13)
                   .height(40)
                   .borderRadius(12)
@@ -176,7 +188,7 @@ export struct T3ConnectScreen {
 
           Row({ space: 10 }) {
             Divider().layoutWeight(1).color(themeStore.p.borderSubtle)
-            Text("or with email")
+            Text(tr("or with email", "或使用邮箱登录"))
               .fontSize(12)
               .fontColor(themeStore.p.tertiary)
             Divider().layoutWeight(1).color(themeStore.p.borderSubtle)
@@ -184,7 +196,7 @@ export struct T3ConnectScreen {
           .width("100%")
 
           // Native Email OTP / Password flow
-          TextInput({ placeholder: "Email address", text: this.email })
+          TextInput({ placeholder: tr("Email address", "邮箱地址"), text: this.email })
             .width("100%")
             .height(44)
             .fontSize(14)
@@ -201,7 +213,10 @@ export struct T3ConnectScreen {
 
           if (this.activeSignInId.length > 0) {
             TextInput({
-              placeholder: this.activeEmailStrategy === "password" ? "Password" : "6-digit verification code",
+              placeholder:
+                this.activeEmailStrategy === "password"
+                  ? tr("Password", "密码")
+                  : tr("6-digit verification code", "6 位邮箱验证码"),
               text: this.secret,
             })
               .width("100%")
@@ -222,10 +237,10 @@ export struct T3ConnectScreen {
 
           Button(
             this.cloudStore.busy
-              ? "Working…"
+              ? tr("Working…", "处理中…")
               : this.activeSignInId.length > 0
-                ? "Verify & Sign in"
-                : "Continue with email",
+                ? tr("Verify & Sign in", "验证并登录")
+                : tr("Continue with email", "使用邮箱继续"),
           )
             .width("100%")
             .height(46)
@@ -240,7 +255,7 @@ export struct T3ConnectScreen {
             })
 
           if (!this.cloudStore.pendingOAuth && !this.showManualCallback) {
-            Text("Have an OAuth callback URL? Paste manually")
+            Text(tr("Have an OAuth callback URL? Paste manually", "已有 OAuth 回调链接？点此手动粘贴"))
               .fontSize(12)
               .fontColor(themeStore.p.tertiary)
               .onClick(() => {
@@ -278,7 +293,7 @@ export struct T3ConnectScreen {
 
           Column({ space: 2 }) {
             Text(
-              this.cloudStore.account.name.length > 0 ? this.cloudStore.account.name : "T3 Account",
+              this.cloudStore.account.name.length > 0 ? this.cloudStore.account.name : tr("T3 Account", "T3 账号"),
             )
               .fontSize(16)
               .fontWeight(FontWeight.Bold)
@@ -318,7 +333,7 @@ export struct T3ConnectScreen {
         // Pending host link requests
         if (this.cloudStore.hostRequests.length > 0) {
           Column({ space: 8 }) {
-            Text("MACHINE APPROVAL REQUESTS")
+            Text(tr("MACHINE APPROVAL REQUESTS", "主机接入审批请求"))
               .fontSize(11)
               .fontWeight(FontWeight.Bold)
               .fontColor(themeStore.p.muted)
@@ -333,7 +348,7 @@ export struct T3ConnectScreen {
                     .fontWeight(FontWeight.Medium)
                     .fontColor(themeStore.p.foreground)
                     .layoutWeight(1)
-                  Text(req.status)
+                  Text(localizeHostRequestStatus(req.status))
                     .fontSize(11)
                     .fontColor(themeStore.p.working)
                 }
@@ -341,7 +356,7 @@ export struct T3ConnectScreen {
 
                 if (req.status === "pending") {
                   Row({ space: 8 }) {
-                    Button("Approve")
+                    Button(tr("Approve", "批准"))
                       .fontSize(13)
                       .height(34)
                       .layoutWeight(1)
@@ -351,7 +366,7 @@ export struct T3ConnectScreen {
                       .onClick(() => {
                         this.cloudStore.decideHostRequest(req.requestId, true, req.hostKeyThumbprint);
                       })
-                    Button("Reject")
+                    Button(tr("Reject", "拒绝"))
                       .fontSize(13)
                       .height(34)
                       .layoutWeight(1)
@@ -404,8 +419,11 @@ export struct T3ConnectScreen {
           if (this.cloudStore.cloudEnvironments.length === 0) {
             Text(
               this.cloudStore.busy
-                ? "Loading linked cloud environments…"
-                : "No computers linked to this T3 Connect account yet. Enable T3 Connect on your desktop or run `t3 connect`.",
+                ? tr("Loading linked cloud environments…", "正在加载已绑定的云端主机…")
+                : tr(
+                    "No computers linked to this T3 Connect account yet. Enable T3 Connect on your desktop or run `t3 connect`.",
+                    "该 T3 Connect 账号暂未绑定主机。请在电脑端开启 T3 Connect 或运行 `t3 connect`。",
+                  ),
             )
               .fontSize(13)
               .lineHeight(19)
@@ -429,8 +447,10 @@ export struct T3ConnectScreen {
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                   Text(
-                    `${env.availability} · ${
-                      env.providerKind === "cloudflare_tunnel" ? "Managed tunnel" : "Relay"
+                    `${localizeEnvPhase(env.availability)} · ${
+                      env.providerKind === "cloudflare_tunnel"
+                        ? tr("Managed tunnel", "托管隧道")
+                        : tr("Relay", "云端中继")
                     }`,
                   )
                     .fontSize(12)

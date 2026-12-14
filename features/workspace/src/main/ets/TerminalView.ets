@@ -65,7 +65,11 @@ export struct TerminalView {
           .fileAccess(true)
       } else {
         Scroll() {
-          Text(this.output.length > 0 ? this.output : "Tap Connect to attach to the remote workspace shell.")
+          Text(
+            this.output.length > 0
+              ? this.output
+              : tr("Tap Connect to attach to the remote workspace shell.", "点击「连接」挂载远程工作区终端。"),
+          )
             .fontSize(themeStore.terminalFontSize)
             .fontFamily("monospace")
             .fontColor(themeStore.colors.codeForeground ?? themeStore.text)

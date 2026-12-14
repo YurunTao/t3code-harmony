@@ -11,6 +11,7 @@
 import {
   activeLanguage,
   CloudStore,
+  localizeThemeLabel,
   preferencesStore,
   ServerSettingsStore,
   themeStore,
@@ -395,7 +396,7 @@ export struct SettingsHub {
     if (id === "appearance") {
       for (let i = 0; i < themeStore.options.length; i++) {
         if (themeStore.options[i].id === themeStore.themeId) {
-          return themeStore.options[i].label;
+          return localizeThemeLabel(themeStore.options[i].id, themeStore.options[i].label);
         }
       }
       return themeStore.themeId;

@@ -5,7 +5,7 @@
 
 import { scanBarcode, scanCore } from "@kit.ScanKit";
 import { BusinessError } from "@kit.BasicServicesKit";
-import { themeStore, type PairingInput } from "t3runtime";
+import { themeStore, tr, type PairingInput } from "t3runtime";
 
 @ComponentV2
 export struct PairingScreen {
@@ -23,7 +23,7 @@ export struct PairingScreen {
     if (this.mode === "url") {
       const trimmed = this.url.trim();
       if (trimmed.length === 0) {
-        this.localStatus = "Enter a pairing URL (from `t3 pair`)";
+        this.localStatus = tr("Enter a pairing URL (from `t3 pair`)", "请输入由 `t3 pair` 生成的配对链接");
         return;
       }
       this.localStatus = "";
@@ -33,7 +33,7 @@ export struct PairingScreen {
     const cleanHost = this.host.trim();
     const cleanCode = this.pairingCode.trim();
     if (cleanHost.length === 0 || cleanCode.length === 0) {
-      this.localStatus = "Enter both server address and pairing code";
+      this.localStatus = tr("Enter both server address and pairing code", "请同时填写主机地址和配对码");
       return;
     }
     this.localStatus = "";
@@ -42,12 +42,15 @@ export struct PairingScreen {
 
   private launchQrScan(): void {
     if (!canIUse("SystemCapability.Multimedia.Scan.ScanBarcode")) {
-      this.localStatus = "QR scanning is not supported on this device. Paste the pairing URL instead.";
+      this.localStatus = tr(
+        "QR scanning is not supported on this device. Paste the pairing URL instead.",
+        "当前设备不支持扫码，请直接粘贴配对链接。",
+      );
       return;
     }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
-      this.localStatus = "Host context unavailable";
+      this.localStatus = tr("Host context unavailable", "无法获取页面上下文");
       return;
     }
     const options: scanBarcode.ScanOptions = {
@@ -60,7 +63,7 @@ export struct PairingScreen {
       .then((result: scanBarcode.ScanResult) => {
         const scanned = result.originalValue?.trim() ?? "";
         if (scanned.length === 0) {
-          this.localStatus = "No QR code detected";
+          this.localStatus = tr("No QR code detected", "未识别到二维码");
           return;
         }
         this.mode = "url";
@@ -69,7 +72,11 @@ export struct PairingScreen {
         this.onPair({ pairingUrl: scanned });
       })
       .catch((error: BusinessError) => {
-        this.localStatus = `QR scan unavailable (${error?.message ?? String(error)}). Paste the pairing URL instead.`;
+        const detail = error?.message ?? String(error);
+        this.localStatus = tr(
+          `QR scan unavailable (${detail}). Paste the pairing URL instead.`,
+          `扫码不可用（${detail}），请改用粘贴配对链接。`,
+        );
       });
   }
 
@@ -82,7 +89,7 @@ export struct PairingScreen {
 
   build() {
     Column({ space: 8 }) {
-      Text("DIRECT LOCAL PAIRING")
+      Text(tr("DIRECT LOCAL PAIRING", "局域网直连配对"))
         .fontSize(11)
         .fontWeight(FontWeight.Bold)
         .fontColor(themeStore.p.muted)
@@ -90,20 +97,25 @@ export struct PairingScreen {
         .padding({ left: 4 })
 
       Column({ space: 12 }) {
-        Text("Pair with a LAN or Tailscale computer")
+        Text(tr("Pair with a LAN or Tailscale computer", "配对局域网或 Tailscale 主机"))
           .fontSize(16)
           .fontWeight(FontWeight.Bold)
           .fontColor(themeStore.p.foreground)
           .width("100%")
 
-        Text("Run `t3 pair` on your computer, then paste the URL, enter host + code, or scan its QR code.")
+        Text(
+          tr(
+            "Run `t3 pair` on your computer, then paste the URL, enter host + code, or scan its QR code.",
+            "在电脑上运行 `t3 pair`，然后粘贴配对链接、填写地址与配对码，或直接扫码连接。",
+          ),
+        )
           .fontSize(13)
           .lineHeight(18)
           .fontColor(themeStore.p.muted)
           .width("100%")
 
         Row({ space: 8 }) {
-          Button("Pairing URL")
+          Button(tr("Pairing URL", "配对链接"))
             .fontSize(12)
             .height(32)
             .borderRadius(10)
@@ -113,7 +125,7 @@ export struct PairingScreen {
             .onClick(() => {
               this.mode = "url";
             })
-          Button("Host + Code")
+          Button(tr("Host + Code", "地址 + 配对码"))
             .fontSize(12)
             .height(32)
             .borderRadius(10)
@@ -153,7 +165,7 @@ export struct PairingScreen {
             .onChange((value: string) => {
               this.host = value;
             })
-          TextInput({ placeholder: "Pairing code / token", text: this.pairingCode })
+          TextInput({ placeholder: tr("Pairing code / token", "配对码 / Token"), text: this.pairingCode })
             .fontSize(14)
             .height(44)
             .borderRadius(14)
@@ -170,7 +182,7 @@ export struct PairingScreen {
         }
 
         Row({ space: 10 }) {
-          Button(this.busy ? "Pairing…" : "Connect")
+          Button(this.busy ? tr("Pairing…", "配对中…") : tr("Connect", "连接"))
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
             .height(44)
@@ -182,7 +194,7 @@ export struct PairingScreen {
             .onClick(() => {
               this.submit();
             })
-          Button("Scan QR")
+          Button(tr("Scan QR", "扫码配对"))
             .fontSize(14)
             .height(44)
             .borderRadius(14)

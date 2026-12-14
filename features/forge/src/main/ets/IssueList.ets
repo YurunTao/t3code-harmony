@@ -2,7 +2,7 @@
  * Issue list (GitHub/Linear/forge issues). Presentational; bound to ForgeStore.issues.
  */
 
-import { themeStore } from "t3runtime";
+import { localizeForgeState, themeStore, tr } from "t3runtime";
 import type { IssueRow } from "./ForgeModels.ets";
 
 @ComponentV2
@@ -14,10 +14,10 @@ export struct IssueList {
     Column() {
       if (this.issues.length === 0) {
         Column({ space: 6 }) {
-          Text("No issues found")
+          Text(tr("No issues found", "暂无议题"))
             .fontSize(15)
             .fontColor(themeStore.text)
-          Text("Issues for the selected project repository appear here.")
+          Text(tr("Issues for the selected project repository appear here.", "当前项目仓库的议题会显示在这里。"))
             .fontSize(12)
             .fontColor(themeStore.textMuted)
         }
@@ -37,7 +37,7 @@ export struct IssueList {
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .width("100%")
                 Row({ space: 6 }) {
-                  Text(issue.state)
+                  Text(localizeForgeState(issue.state))
                     .fontSize(11)
                     .fontColor(issue.state === "open" ? themeStore.accent : themeStore.textMuted)
                   Text(issue.author)
