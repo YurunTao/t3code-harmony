@@ -168,6 +168,9 @@ export function setNativeHost(next: NativeHost): void {
     throw new Error("Native host is already registered; setNativeHost may only be called once.");
   }
   host = next;
+  // Back earlyPolyfills' globalThis.crypto.getRandomValues with the hardware CSPRNG once mounted.
+  (globalThis as Record<string, unknown>)["__t3HostRandomBytes"] = (length: number): Uint8Array =>
+    next.randomBytes(length);
 }
 
 /** Retrieve the registered host, throwing a clear error if the facade forgot to register it. */

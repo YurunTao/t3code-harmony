@@ -215,10 +215,10 @@ function makeResponse(url: string, status: number, headers: NativeHeader[], body
 }
 
 /**
- * The `fetch` replacement handed to `layerRemoteHttpClient`. Accepts the same call shapes effect uses:
- * `(urlString, init)`, `(RequestLike)`, or `(urlString)`.
+ * The `fetch` replacement handed to `layerRemoteHttpClient`. Accepts all standard Fetch `input`
+ * shapes effect uses: `string`, `URL` (has `.href`), or `RequestLike` (has `.url`).
  */
-export async function ohosFetch(input: string | RequestLike, init?: OhosRequestInit): Promise<OhosResponse> {
+export async function ohosFetch(input: string | URL | RequestLike, init?: OhosRequestInit): Promise<OhosResponse> {
   const host = getNativeHost();
   let url: string;
   let method: string;
@@ -229,11 +229,17 @@ export async function ohosFetch(input: string | RequestLike, init?: OhosRequestI
     method = init?.method ?? "GET";
     headers = init?.headers;
     body = init?.body;
+  } else if (typeof (input as { href?: unknown }).href === "string") {
+    url = (input as { href: string }).href;
+    method = init?.method ?? "GET";
+    headers = init?.headers;
+    body = init?.body;
   } else {
-    url = input.url;
-    method = input.method ?? init?.method ?? "GET";
-    headers = input.headers ?? init?.headers;
-    body = input.body ?? init?.body;
+    const req = input as RequestLike;
+    url = typeof req.url === "string" ? req.url : String(input);
+    method = req.method ?? init?.method ?? "GET";
+    headers = req.headers ?? init?.headers;
+    body = req.body ?? init?.body;
   }
   const { bodyText, bodyBase64 } = encodeBody(body);
   const request: NativeHttpRequest = {

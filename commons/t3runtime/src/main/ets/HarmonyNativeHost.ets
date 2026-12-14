@@ -310,6 +310,10 @@ export class HarmonyNativeHost implements NativeHost {
         headers,
         bodyText: body !== undefined && body !== null ? JSON.stringify(body) : "",
       };
+    } catch (error) {
+      const biz = error as BusinessError;
+      this.log("error", `HTTP ${request.method} ${request.url} failed (${biz?.code ?? "?"}): ${biz?.message ?? String(error)}`);
+      throw new Error(`HTTP ${request.method} ${request.url} failed (${biz?.code ?? "?"}): ${biz?.message ?? String(error)}`);
     } finally {
       httpRequest.destroy();
     }

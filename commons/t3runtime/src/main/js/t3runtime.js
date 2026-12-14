@@ -246,6 +246,38 @@
     g.File = PolyfillFile;
   }
 
+  if (typeof g.crypto !== "object" || g.crypto === null || typeof g.crypto.getRandomValues !== "function") {
+    const readRandom = (len) => {
+      if (typeof g.__t3HostRandomBytes === "function") {
+        return g.__t3HostRandomBytes(len);
+      }
+      const fallback = new Uint8Array(len);
+      for (let i = 0; i < len; i += 1) {
+        fallback[i] = Math.floor(Math.random() * 256);
+      }
+      return fallback;
+    };
+    const cryptoShim = {
+      getRandomValues(array) {
+        if (array === null || array === undefined) return array;
+        const bytes = readRandom(array.byteLength);
+        new Uint8Array(array.buffer, array.byteOffset, array.byteLength).set(bytes);
+        return array;
+      },
+      randomUUID() {
+        const bytes = readRandom(16);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        let hex = "";
+        for (let i = 0; i < 16; i += 1) {
+          hex += bytes[i].toString(16).padStart(2, "0");
+        }
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+      },
+    };
+    g.crypto = cryptoShim;
+  }
+
   const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   if (typeof g.btoa !== "function") {
     g.btoa = function btoa(str) {
@@ -96968,6 +97000,7 @@ function setNativeHost(next2) {
     throw new Error("Native host is already registered; setNativeHost may only be called once.");
   }
   host = next2;
+  globalThis["__t3HostRandomBytes"] = (length2) => next2.randomBytes(length2);
 }
 function getNativeHost() {
   if (host === void 0) {
@@ -97483,11 +97516,17 @@ async function ohosFetch(input, init) {
     method = init?.method ?? "GET";
     headers = init?.headers;
     body = init?.body;
+  } else if (typeof input.href === "string") {
+    url = input.href;
+    method = init?.method ?? "GET";
+    headers = init?.headers;
+    body = init?.body;
   } else {
-    url = input.url;
-    method = input.method ?? init?.method ?? "GET";
-    headers = input.headers ?? init?.headers;
-    body = input.body ?? init?.body;
+    const req = input;
+    url = typeof req.url === "string" ? req.url : String(input);
+    method = req.method ?? init?.method ?? "GET";
+    headers = req.headers ?? init?.headers;
+    body = req.body ?? init?.body;
   }
   const { bodyText, bodyBase64 } = encodeBody(body);
   const request2 = {
