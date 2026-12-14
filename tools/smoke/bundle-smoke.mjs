@@ -169,6 +169,9 @@ const FACADE_METHODS = [
   "closeTerminal",
   "listPreviews",
   "getServerOverview",
+  "getUsageLimits",
+  "getUsageAnalytics",
+  "resolveAssetImageUrl",
   "listPullRequests",
   "listIssues",
   "watchWorkflows",
@@ -248,6 +251,9 @@ async function main() {
   check("listPullRequests(unknown) rejects gracefully", await rejectsGracefully(runtime.listPullRequests(fake)));
   check("listIssues(unknown) rejects gracefully", await rejectsGracefully(runtime.listIssues(fake)));
   check("getServerOverview(unknown) rejects gracefully", await rejectsGracefully(runtime.getServerOverview(fake)));
+  check("getUsageAnalytics(unknown) rejects gracefully", await rejectsGracefully(runtime.getUsageAnalytics(fake, 7)));
+  const directImg = await runtime.resolveAssetImageUrl(fake, { kind: "markdown", urlOrPath: "https://example.com/a.png" });
+  check("resolveAssetImageUrl passes through https URLs", directImg === "https://example.com/a.png");
   check("getServerSettings(unknown) rejects gracefully", await rejectsGracefully(runtime.getServerSettings(fake)));
   check("listArchivedThreads(unknown) rejects gracefully", await rejectsGracefully(runtime.listArchivedThreads(fake)));
 

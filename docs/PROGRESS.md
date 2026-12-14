@@ -10,7 +10,7 @@ smoke-verified, and what remains for **emulator / device runtime verification (G
 
 | Layer | State | Verified? |
 | --- | --- | --- |
-| Bundle pipeline (`tools/`, `runtime/src`) | **Done** — `t3runtime.js` (1.69 MB / 1,727.7 KB minified, ES2021, zero `.map`) | ✅ Node smoke (28/28) |
+| Bundle pipeline (`tools/`, `runtime/src`) | **Done** — `t3runtime.js` (1.69 MB / 1,733.2 KB minified, ES2021, zero `.map`) | ✅ Node smoke (30/30) |
 | Native host contract + 6 adapters + DPoP relay + Clerk OAuth | **Done** — event-driven `connection.createNetConnection()` (0 polling), async `@kit.CoreFileKit` I/O + per-path write queue, cached `cryptoFramework.Random`, iterable HTTP headers, `Set-Cookie`, deferred WS `connect()`, `RpcPermissionGuard`, `ohosClerk`, `ohosThemes`, `openExternalUrl`, `copyToClipboard` | ✅ Smoke + `hvigorw` + Emulator |
 | `T3Runtime` facade v5 (70+ methods + zero-copy `watchShellView` + background freeze) | **Done** — Pairing, T3 Connect, zero-copy `watchShellView`, adaptive zero-idle-poll `watchEnvironments`, 64ms throttled + background-frozen `watchThread`/`watchWorkflows`/`watchScheduledTasks`, full Client Prefs & Server Settings RPCs | ✅ Smoke (28/28) |
 | `commons/t3runtime` HAR (`HarmonyNativeHost`, `Stores`, `ServerSettingsStore`, `Preferences`, `Models`, `Theme`, `ohosUrlShim`) | **Done** — SDK API 26, passive `ServerSettingsStore` + on-demand `ensureScheduledTasksWatch()`, `PreferencesStore`, `CloudStore`, 6 Official OKLCH themes + Text Size + Project Monograms | ✅ `hvigorw assembleHap` + Emulator |
@@ -19,7 +19,7 @@ smoke-verified, and what remains for **emulator / device runtime verification (G
 | `features/workspace` HAR (`WorkspaceStore`, `GitPanel`, `DiffReviewView`, `FileBrowser`, `TerminalView`, `PreviewView`) | **Done** — lazy per-tab RPCs (`refreshTab`), passive `bind()` while inspector hidden, `getThreadDiff` file switcher + `"Comment to Agent"`, Git/Files/PTY/Preview | ✅ `hvigorw assembleHap` + Emulator |
 | `features/forge` HAR (`ForgeStore`, `PullRequestList`, `IssueList`, `WorkflowView`, `UsageDashboard`) | **Done** — passive `setTarget()`, per-tab `activate()` / `deactivate()` (WS workflows stream only open on Workflows sub-tab) | ✅ `hvigorw assembleHap` + Emulator |
 | `features/settings` HAR (`SettingsHub`, `ClientPreferencePages`, `ServerSettingsPages`, `SettingsControls`, `WelcomeScreen`, `T3ConnectScreen`, `PairingScreen`, `EnvironmentList`, `ThemeSettings`) | **Done** — 21-page searchable Master-Detail Settings Hub with `@Computed filteredGroups`, on-demand `watchScheduledTasks` + async storage/diagnostics | ✅ Live Phone + Foldable + Tablet |
-| `products/entry` HAP (`EntryAbility`, `pages/Index.ets`) | **Done** — integrates all 6 HARs, `AppStateManager` background suspension, lazy tab/inspector activation, `.onAreaChange` + `windowSizeChange` breakpoints | ✅ `hvigorw assembleHap -p buildMode=release` (0 errors, 5.71 MB) |
+| `products/entry` HAP (`EntryAbility`, `pages/Index.ets`) | **Done** — integrates all 6 HARs, edge-to-edge immersion, `ImageLightbox`, `AppStateManager` background suspension, lazy tab/inspector activation, `.onAreaChange` + `windowSizeChange` breakpoints | ✅ `hvigorw assembleHap -p buildMode=release` (0 errors, 5.84 MB) |
 | Dev build helper (`tools/dev-build.mjs`) | **Done** — one-command minified bundle + smoke + `hvigorw` (`--release` / debug) + optional `hdc install` | ✅ Tested |
 
 **The honest boundary:** All 7 HarmonyOS modules (`t3runtime`, `uikit`, `chats`, `workspace`, `forge`,
@@ -110,6 +110,23 @@ device classes** (Release signed HAP `5.71 MB`, `modules.abc` `5.62 MB`, idle/ba
     for `es2abc` `for(yield* ...;;)` safety), shrinking `t3runtime.js` `3,635.5 KB -> 1,727.7 KB` (-52.5%).
   - Added `--release` mode to `tools/dev-build.mjs`, shrinking `ets/modules.abc` `9.23 MB -> 5.62 MB` (-39.1%)
     and signed HAP `10.52 MB -> 5.71 MB` (-45.7%). Verified `0.0% CPU` idle & background on 13" Tablet emulator with 0 crashes.
+
+### Phase 7 — Full-Screen Immersion, Remote Images, Live Usage, Reactive Settings & Compact Tool Strips ✅
+- **Native Edge-to-Edge Full-Screen Immersion**:
+  - `EntryAbility` calls `setWindowLayoutFullScreen(true)` + `setImmersiveModeEnabledState(true)` inside `windowStage.loadContent` callback, listens to `avoidAreaChange` (`TYPE_SYSTEM` + `TYPE_NAVIGATION_INDICATOR` + `TYPE_CUTOUT` + `TYPE_KEYBOARD`), and syncs status bar icon contrast dynamically on Light/Dark/Welcome/Lightbox states.
+- **Image Viewing & Lightbox (`runtime.ts`, `RemoteImageCard.ets`, `ImageLightbox.ets`, `MarkdownView.ets`, `ThreadTimeline.ets`)**:
+  - Added `T3Runtime.resolveAssetImageUrl` calling `WS_METHODS.assetsCreateUrl` for user image `attachment`s, assistant Markdown `media-file` paths, and `draft-workspace-file` paths with 20-min LRU cache.
+  - Native ArkUI `Image` rendering with loading/retry + full-screen `ImageLightbox` (`1× / 2.2×` zoom). Verified live on `Mate 90 Pro` rendering real local Windows screenshots embedded in chat history.
+- **Live Usage Limits + Cost & Tokens Analytics (`projectors.ts`, `runtime.ts`, `ForgeStore.ets`, `UsageDashboard.ets`)**:
+  - Fixed `projectServerOverview` to extract quota windows from both `providers[].usageLimits.windows[]` and `usageLimitSources[].accounts[]` with reset countdowns, plus `getUsageLimits(envId, forceRefresh)` (`server.refreshProviders({ limitsOnly: true })`).
+  - Added `getUsageAnalytics(envId, days)` wired to `WS_METHODS.serverGetUsageSummary` with `24h / 7d / 30d / 90d` spend, total/input/output/cache tokens, session counts, per-provider & per-model breakdowns. Verified live (`Antigravity` quotas + `$267.88 / 698.02M tokens`).
+- **Reactive i18n & Client Settings (`I18n.ets`, `ClientPreferencePages.ets`, `ThemeSettings.ets`, `SettingsHub.ets`, `SessionList.ets`, `Stores.ets`)**:
+  - Built `@kit.LocalizationKit` auto-detecting reactive `tr(en, zh)` + `formatDisplayTimestamp()`.
+  - Fixed ArkUI V2 static-`ForEach` & by-value `@Builder` reactivity bugs in Language, Speech Language, Color Scheme, Theme Swatches, Navigation Tabs, and Bottom/Desktop Tab Bars so every setting updates immediately.
+  - Wired `workingShelfEnabled` (dedicated top `运行中` shelf), `confirmThreadDelete`/`confirmThreadArchive` (2-tap inline confirmation), `followUpBehavior` (`dispatchMode: steer | queue`), `timestampFormat` (`12-hour / 24-hour`), and `usageLimitsShowUsed`.
+- **Ultra-Compact Default-Collapsed Tool & Thinking Strips (`projectors.ts`, `ThreadTimeline.ets`)**:
+  - Coalesced consecutive `thinking` + `tool` items between messages into a single ~24vp borderless inline strip (`✎ 7 tools 5 reads · 1 edit · 1 cmd ▸`), collapsed by default with tap-to-expand details.
+- **Verification**: 30/30 Node smoke tests PASS, Release signed HAP `5.84 MB` (0 errors), verified live on both `Mate 90 Pro` phone and `MatePad Pro 13` tablet with 0 new crashes.
 
 ---
 

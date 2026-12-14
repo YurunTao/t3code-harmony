@@ -7,8 +7,8 @@ import {
   type Disposer,
   type IssueView,
   type PullRequestView,
-  type ServerOverviewView,
   T3Runtime,
+  type UsageAnalyticsView,
   type UsageBucketView,
   type UsageSummaryView,
   type WorkflowRunView,
@@ -80,7 +80,13 @@ function toUsageSummaries(views: UsageSummaryView[]): UsageSummary[] {
     const buckets: UsageBucket[] = [];
     for (let j = 0; j < v.buckets.length; j++) {
       const b: UsageBucketView = v.buckets[j];
-      buckets.push({ label: b.label, used: b.used, limit: b.limit, unit: b.unit });
+      buckets.push({
+        label: b.label,
+        used: b.used,
+        limit: b.limit,
+        unit: b.unit,
+        resetsAt: b.resetsAt,
+      });
     }
     out.push({ provider: v.provider, model: v.model, buckets });
   }
@@ -88,7 +94,7 @@ function toUsageSummaries(views: UsageSummaryView[]): UsageSummary[] {
 }
 
 export type ForgeTab = "prs" | "issues" | "usage";
-export type ForgeUsageSubTab = "limits" | "workflows";
+export type ForgeUsageSubTab = "limits" | "analytics" | "workflows";
 
 @ObservedV2
 export class ForgeStore {
@@ -97,6 +103,8 @@ export class ForgeStore {
   @Trace workflows: WorkflowRunRow[] = [];
   @Trace usageList: UsageSummary[] = [];
   @Trace usage: UsageSummary | null = null;
+  @Trace analytics: UsageAnalyticsView | null = null;
+  @Trace analyticsDays: number = 30;
   @Trace loading: boolean = false;
   @Trace error: string | null = null;
 
@@ -108,6 +116,7 @@ export class ForgeStore {
   private loadedPrs: boolean = false;
   private loadedIssues: boolean = false;
   private loadedUsage: boolean = false;
+  private loadedAnalyticsDays: number = 0;
 
   /**
    * Passively register the target environment without issuing any RPCs or opening streams.
@@ -129,10 +138,12 @@ export class ForgeStore {
     this.workflows = [];
     this.usageList = [];
     this.usage = null;
+    this.analytics = null;
     this.error = null;
     this.loadedPrs = false;
     this.loadedIssues = false;
     this.loadedUsage = false;
+    this.loadedAnalyticsDays = 0;
   }
 
   /** Legacy alias kept passive; callers should use `setTarget()` + `activate()`. */
@@ -159,12 +170,22 @@ export class ForgeStore {
       }
     } else if (usageSubTab === "workflows") {
       this.startWorkflowsWatch();
+    } else if (usageSubTab === "analytics") {
+      this.stopWorkflowsWatch();
+      if (force || this.loadedAnalyticsDays !== this.analyticsDays) {
+        this.refreshAnalytics(this.analyticsDays);
+      }
     } else {
       this.stopWorkflowsWatch();
       if (force || !this.loadedUsage) {
-        this.refreshUsage();
+        this.refreshUsage(force);
       }
     }
+  }
+
+  setAnalyticsDays(days: number): void {
+    this.analyticsDays = days;
+    this.refreshAnalytics(days);
   }
 
   /** Suspend live streams when leaving Forge tabs or entering background. */
@@ -249,7 +270,7 @@ export class ForgeStore {
       });
   }
 
-  refreshUsage(): void {
+  refreshUsage(forceRefresh: boolean = false): void {
     const runtime = this.runtime;
     const envId = this.environmentId;
     if (runtime === null || envId.length === 0) {
@@ -258,13 +279,41 @@ export class ForgeStore {
     this.loading = true;
     this.error = null;
     runtime
-      .getServerOverview(envId)
-      .then((overview: ServerOverviewView) => {
+      .getUsageLimits(envId, forceRefresh)
+      .then((list: UsageSummaryView[]) => {
         if (this.environmentId === envId) {
-          const summaries = toUsageSummaries(overview.usage);
+          const summaries = toUsageSummaries(list);
           this.usageList = summaries;
           this.usage = summaries.length > 0 ? summaries[0] : null;
           this.loadedUsage = true;
+        }
+      })
+      .catch((err: Error) => {
+        if (this.environmentId === envId) {
+          this.error = err instanceof Error ? err.message : String(err);
+        }
+      })
+      .finally(() => {
+        if (this.environmentId === envId) {
+          this.loading = false;
+        }
+      });
+  }
+
+  refreshAnalytics(days: number = this.analyticsDays): void {
+    const runtime = this.runtime;
+    const envId = this.environmentId;
+    if (runtime === null || envId.length === 0) {
+      return;
+    }
+    this.loading = true;
+    this.error = null;
+    runtime
+      .getUsageAnalytics(envId, days)
+      .then((view: UsageAnalyticsView) => {
+        if (this.environmentId === envId && this.analyticsDays === days) {
+          this.analytics = view;
+          this.loadedAnalyticsDays = days;
         }
       })
       .catch((err: Error) => {
@@ -297,9 +346,11 @@ export class ForgeStore {
     this.workflows = [];
     this.usageList = [];
     this.usage = null;
+    this.analytics = null;
     this.loadedPrs = false;
     this.loadedIssues = false;
     this.loadedUsage = false;
+    this.loadedAnalyticsDays = 0;
     this.error = null;
   }
 }

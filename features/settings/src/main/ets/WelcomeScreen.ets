@@ -4,6 +4,7 @@
  * underlined secondary action for direct LAN/Tailscale pairing.
  */
 
+import { tr } from "t3runtime";
 import { breakpointStore } from "uikit";
 
 @ComponentV2
@@ -31,14 +32,19 @@ export struct WelcomeScreen {
         .alignItems(HorizontalAlign.Center)
         .margin({ bottom: 28 })
 
-        Text("Welcome to T3 Code")
+        Text(tr("Welcome to T3 Code", "欢迎使用 T3 Code"))
           .fontSize(30)
           .lineHeight(37)
           .fontWeight(FontWeight.Bold)
           .fontColor("#ffffff")
           .textAlign(TextAlign.Center)
 
-        Text("Sign in once to connect to all your computers.")
+        Text(
+          tr(
+            "Sign in once to connect to all your computers.",
+            "一次登录，随时连接你的所有开发主机。",
+          ),
+        )
           .fontSize(16)
           .lineHeight(23)
           .fontColor("#aaa9b2")
@@ -49,7 +55,7 @@ export struct WelcomeScreen {
 
         Button() {
           Row({ space: 8 }) {
-            Text("Sign in to T3 Connect")
+            Text(tr("Sign in to T3 Connect", "登录 T3 Connect"))
               .fontSize(16)
               .fontWeight(FontWeight.Bold)
               .fontColor("#000000")
@@ -69,7 +75,7 @@ export struct WelcomeScreen {
         })
 
         Column({ space: 2 }) {
-          Text("Connect locally instead")
+          Text(tr("Connect locally instead", "改为局域网配对连接"))
             .fontSize(15)
             .fontColor("#aaa9b2")
           Divider()

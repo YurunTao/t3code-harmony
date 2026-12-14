@@ -6,6 +6,7 @@
 export { T3Runtime } from "./runtime.ts";
 export type {
   ArchivedThreadView,
+  AssetImageRequest,
   CloudAccountView,
   CloudAccountWatcher,
   CloudEnvironmentView,
@@ -27,6 +28,7 @@ export type {
   GitStatusView,
   IssueView,
   McpServerView,
+  MessageAttachmentView,
   ModelSelectionInput,
   OAuthStartResult,
   PairingInput,
@@ -63,7 +65,10 @@ export type {
   ThreadWatcher,
   ToolCallDetailView,
   ToolCategoryIcon,
+  UsageAnalyticsView,
   UsageBucketView,
+  UsageModelBreakdownView,
+  UsageProviderBreakdownView,
   UsageSummaryView,
   WorkflowRunView,
   WorkflowsWatcher,

@@ -74,6 +74,7 @@ import {
   projectServerSettings,
   projectShellView,
   projectThreadView,
+  projectUsageAnalytics,
   projectWorkflows,
   type ArchivedThreadView,
   type CommitView,
@@ -83,6 +84,7 @@ import {
   type GitStatusView,
   type IssueView,
   type McpServerView,
+  type MessageAttachmentView,
   type PreviewSessionView,
   type ProjectSummaryView,
   type PullRequestView,
@@ -95,6 +97,10 @@ import {
   type ThreadStatusView,
   type ThreadSummaryView,
   type ThreadView,
+  type UsageAnalyticsView,
+  type UsageModelBreakdownView,
+  type UsageProviderBreakdownView,
+  type UsageSummaryView,
   type WorkflowRunView,
 } from "./projectors.ts";
 
@@ -117,6 +123,7 @@ export type {
   GitStatusView,
   IssueView,
   McpServerView,
+  MessageAttachmentView,
   PendingApprovalOptionView,
   PendingQuestionOptionView,
   PendingRuntimeRequestView,
@@ -139,10 +146,23 @@ export type {
   ThreadView,
   ToolCallDetailView,
   ToolCategoryIcon,
+  UsageAnalyticsView,
   UsageBucketView,
+  UsageModelBreakdownView,
+  UsageProviderBreakdownView,
   UsageSummaryView,
   WorkflowRunView,
 } from "./projectors.ts";
+
+export interface AssetImageRequest {
+  readonly kind: "attachment" | "markdown";
+  readonly urlOrPath: string;
+  readonly attachmentId?: string;
+  readonly fileName?: string;
+  readonly mimeType?: string;
+  readonly threadId?: string;
+  readonly cwd?: string;
+}
 
 // ---- Plain result shapes handed to ArkUI ----
 
@@ -327,6 +347,7 @@ export class T3Runtime {
   private readonly managed: ManagedRuntime<never, never>;
   private readonly shellStates = new Map<string, SubscriptionRef.SubscriptionRef<EnvironmentShellState>>();
   private readonly shellScopes = new Map<string, Scope.Closeable>();
+  private readonly assetUrlCache = new Map<string, { url: string; expiresAt: number }>();
   private disposed = false;
 
   private constructor(managed: ManagedRuntime<never, never>) {
@@ -1425,14 +1446,167 @@ export class T3Runtime {
     return projectPreviews(raw);
   }
 
-  // ---- Phase 4: Forge (PRs, Issues, Workflows, Server Overview / Usage) ----
+  // ---- Phase 4: Forge (PRs, Issues, Workflows, Usage Limits & Analytics, Image Assets) ----
 
   async getServerOverview(environmentId: string): Promise<ServerOverviewView> {
     const config = await this.runInEnvironment(
       environmentId,
-      getInitialServerConfig() as Effect.Effect<unknown, unknown, never>,
+      request(WS_METHODS.serverGetConfig, {} as never) as Effect.Effect<unknown, unknown, never>,
+    ).catch(() =>
+      this.runInEnvironment(
+        environmentId,
+        getInitialServerConfig() as Effect.Effect<unknown, unknown, never>,
+      ),
     );
     return projectServerOverview(config);
+  }
+
+  async getUsageLimits(environmentId: string, forceRefresh: boolean = false): Promise<UsageSummaryView[]> {
+    if (forceRefresh) {
+      await this.runInEnvironment(
+        environmentId,
+        request(WS_METHODS.serverRefreshProviders, { limitsOnly: true } as never) as Effect.Effect<
+          unknown,
+          unknown,
+          never
+        >,
+      ).catch(() => undefined);
+    }
+    const overview = await this.getServerOverview(environmentId);
+    return overview.usage;
+  }
+
+  async getUsageAnalytics(environmentId: string, days: number = 30): Promise<UsageAnalyticsView> {
+    const clampedDays = Math.max(1, Math.min(365, Math.round(days)));
+    const now = new Date();
+    const pad = (n: number): string => (n < 10 ? `0${n}` : `${n}`);
+    const fmtDay = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const sinceDate = new Date(now.getTime() - (clampedDays - 1) * 86_400_000);
+    let timeZone = "UTC";
+    try {
+      const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (typeof resolved === "string" && resolved.length > 0) {
+        timeZone = resolved;
+      }
+    } catch {
+      timeZone = "UTC";
+    }
+    const payload: Record<string, unknown> = {
+      sinceDay: fmtDay(sinceDate),
+      untilDay: fmtDay(now),
+      timeZone,
+      resolution: clampedDays <= 1 ? "hour" : "day",
+      awaitRefresh: true,
+    };
+    if (clampedDays <= 1) {
+      payload["sinceTime"] = new Date(now.getTime() - 24 * 3_600_000).toISOString();
+      payload["untilTime"] = now.toISOString();
+    }
+    const raw = await this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.serverGetUsageSummary, payload as never) as Effect.Effect<unknown, unknown, never>,
+    );
+    return projectUsageAnalytics(raw, clampedDays);
+  }
+
+  async resolveAssetImageUrl(environmentId: string, req: AssetImageRequest): Promise<string | null> {
+    const rawSrc = (req.urlOrPath ?? "").trim();
+    if (rawSrc.startsWith("data:image/")) {
+      return rawSrc;
+    }
+    if (rawSrc.startsWith("http://") || rawSrc.startsWith("https://")) {
+      return rawSrc;
+    }
+    if (rawSrc.startsWith("//")) {
+      return `https:${rawSrc}`;
+    }
+    if (environmentId.length === 0) {
+      return null;
+    }
+
+    let normalizedPath = rawSrc;
+    if (normalizedPath.startsWith("file:///")) {
+      const stripped = normalizedPath.slice("file:///".length);
+      normalizedPath = /^[A-Za-z]:[\\/]/.test(stripped) ? stripped : `/${stripped}`;
+    } else if (normalizedPath.startsWith("file://")) {
+      normalizedPath = normalizedPath.slice("file://".length);
+    }
+    try {
+      if (normalizedPath.includes("%")) {
+        normalizedPath = decodeURIComponent(normalizedPath);
+      }
+    } catch {
+      // keep raw path if not valid percent-encoding
+    }
+
+    let resource: Record<string, unknown> | null = null;
+    if (req.kind === "attachment" && req.attachmentId && req.attachmentId.length > 0) {
+      resource = {
+        _tag: "attachment",
+        attachmentId: req.attachmentId,
+        disposition: "inline",
+      };
+      if (req.fileName && req.fileName.length > 0) resource["fileName"] = req.fileName;
+      if (req.mimeType && req.mimeType.length > 0) resource["mimeType"] = req.mimeType;
+    } else if (normalizedPath.length > 0) {
+      if (req.threadId && req.threadId.length > 0) {
+        resource = {
+          _tag: "media-file",
+          threadId: req.threadId,
+          path: normalizedPath,
+        };
+      } else if (req.cwd && req.cwd.length > 0) {
+        resource = {
+          _tag: "draft-workspace-file",
+          cwd: req.cwd,
+          path: normalizedPath,
+        };
+      }
+    }
+    if (resource === null) {
+      return null;
+    }
+
+    const cacheKey = `${environmentId}:${JSON.stringify(resource)}`;
+    const cached = this.assetUrlCache.get(cacheKey);
+    if (cached !== undefined && cached.expiresAt > Date.now() + 60_000) {
+      return cached.url;
+    }
+
+    const minted = await this.runInEnvironment(
+      environmentId,
+      Effect.gen(function* () {
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+        if (Option.isNone(prepared)) return null;
+        const res = (yield* request(WS_METHODS.assetsCreateUrl, { resource } as never)) as {
+          relativeUrl?: string;
+          expiresAt?: number;
+        };
+        if (typeof res?.relativeUrl !== "string" || res.relativeUrl.length === 0) {
+          return null;
+        }
+        try {
+          const fullUrl = new URL(res.relativeUrl, prepared.value.httpBaseUrl).toString();
+          return {
+            url: fullUrl,
+            expiresAt: typeof res.expiresAt === "number" ? res.expiresAt : Date.now() + 20 * 60_000,
+          };
+        } catch {
+          return null;
+        }
+      }) as Effect.Effect<{ url: string; expiresAt: number } | null, unknown, never>,
+    ).catch(() => null);
+
+    if (minted === null) {
+      return null;
+    }
+    if (this.assetUrlCache.size >= 256) {
+      const oldest = this.assetUrlCache.keys().next().value;
+      if (oldest !== undefined) this.assetUrlCache.delete(oldest);
+    }
+    this.assetUrlCache.set(cacheKey, minted);
+    return minted.url;
   }
 
   // ---- Phase 5: Full Client Preferences, Cache Storage, Diagnostics & Server Settings ----

@@ -10,9 +10,12 @@
  */
 
 import {
+  formatDisplayTimestamp,
   preferencesStore,
   T3RuntimeClient,
   themeStore,
+  tr,
+  type MessageAttachmentView,
   type PendingRuntimeRequestView,
   type ThreadTimelineItem,
   type ToolCallDetailView,
@@ -21,8 +24,12 @@ import {
 } from "t3runtime";
 import { MarkdownView } from "./MarkdownView.ets";
 import { ApprovalCard } from "./ApprovalCard.ets";
+import { RemoteImageCard } from "./RemoteImageCard.ets";
 
 function toolIconGlyph(icon: ToolCategoryIcon): string {
+  if (icon === "thinking") {
+    return "✦";
+  }
   if (icon === "command") {
     return "$";
   }
@@ -64,6 +71,7 @@ function timelineItemSame(a: ThreadTimelineItem, b: ThreadTimelineItem): boolean
     a.text.length === b.text.length &&
     a.text === b.text &&
     a.toolCalls.length === b.toolCalls.length &&
+    a.attachmentItems.length === b.attachmentItems.length &&
     a.streaming === b.streaming &&
     a.toolStatus === b.toolStatus &&
     a.awaitingInput === b.awaitingInput
@@ -153,7 +161,9 @@ class TimelineDataSource implements IDataSource {
 
 @ComponentV2
 export struct ThreadTimeline {
+  @Param environmentId: string = "";
   @Param threadId: string = "";
+  @Param cwd: string = "";
   @Param items: ThreadTimelineItem[] = [];
   @Param pendingRequests: PendingRuntimeRequestView[] = [];
   @Param isRunning: boolean = false;
@@ -163,6 +173,7 @@ export struct ThreadTimeline {
   @Event onRespondApproval: (requestId: string, decision: string) => void = (): void => {};
   @Event onSubmitUserInput: (requestId: string, answers: Object) => void = (): void => {};
   @Event onApprovePlan: (planId: string) => void = (): void => {};
+  @Event onOpenImage: (url: string, caption: string) => void = (): void => {};
 
   private scroller: Scroller = new Scroller();
   private timelineSource: TimelineDataSource = new TimelineDataSource();
@@ -304,11 +315,16 @@ export struct ThreadTimeline {
       Stack({ alignContent: Alignment.BottomEnd }) {
         if (this.items.length === 0 && this.pendingRequests.length === 0) {
           Column({ space: 8 }) {
-            Text(this.isRunning ? "Starting turn…" : "Start the conversation")
+            Text(this.isRunning ? tr("Starting turn…", "正在开始回合…") : tr("Start the conversation", "开始对话"))
               .fontSize(16)
               .fontWeight(FontWeight.Medium)
               .fontColor(themeStore.p.muted)
-            Text("Type a message below or tap the model chip to customize permissions.")
+            Text(
+              tr(
+                "Type a message below or tap the model chip to customize permissions.",
+                "在下方输入消息，或点击模型胶囊切换模型与权限。",
+              ),
+            )
               .fontSize(13)
               .fontColor(themeStore.p.tertiary)
               .textAlign(TextAlign.Center)
@@ -319,44 +335,75 @@ export struct ThreadTimeline {
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
         } else {
-          List({ space: 10, scroller: this.scroller }) {
+          List({ space: 6, scroller: this.scroller }) {
             LazyForEach(this.timelineSource, (item: ThreadTimelineItem) => {
               ListItem() {
                 if (item.kind === "user") {
-                  // ---- Official right-aligned user bubble ----
+                  // ---- Official right-aligned user bubble + real image attachments ----
                   Column({ space: 5 }) {
-                    Column({ space: 6 }) {
-                      if (item.attachments.length > 0) {
-                        Row({ space: 6 }) {
-                          ForEach(item.attachments, (name: string) => {
-                            Text(`📎 ${name}`)
+                    if (item.attachmentItems.length > 0) {
+                      Column({ space: 6 }) {
+                        ForEach(item.attachmentItems, (att: MessageAttachmentView, attIdx: number) => {
+                          if (att.isImage) {
+                            RemoteImageCard({
+                              environmentId: this.environmentId,
+                              threadId: this.threadId,
+                              cwd: this.cwd,
+                              kind: "attachment",
+                              urlOrPath: att.dataUrl,
+                              attachmentId: att.id,
+                              fileName: att.name,
+                              mimeType: att.mimeType,
+                              caption: "",
+                              maxHeight: 210,
+                              onOpenFullScreen: (url: string, caption: string) => {
+                                this.onOpenImage(url, caption);
+                              },
+                            })
+                          } else {
+                            Text(`📎 ${att.name}`)
                               .fontSize(11)
-                              .fontColor(themeStore.p.userBubbleForeground)
-                              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                              .borderRadius(8)
-                              .backgroundColor(`${themeStore.p.userBubbleForeground}20`)
+                              .fontColor(themeStore.p.secondary)
+                              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                              .borderRadius(10)
+                              .backgroundColor(themeStore.p.cardAlt)
                               .maxLines(1)
                               .textOverflow({ overflow: TextOverflow.Ellipsis })
-                          }, (name: string) => name)
-                        }
+                          }
+                        }, (att: MessageAttachmentView, attIdx: number) => `${att.id || att.name}-${attIdx}`)
                       }
-                      if (item.text.length > 0) {
-                        MarkdownView({ text: item.text, variant: "userBubble" })
-                      }
+                      .width("100%")
+                      .constraintSize({ maxWidth: 300 })
+                      .alignItems(HorizontalAlign.End)
                     }
-                    .alignItems(HorizontalAlign.Start)
-                    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-                    .backgroundColor(themeStore.p.userBubble)
-                    .borderRadius(20)
+
+                    if (item.text.length > 0) {
+                      Column({ space: 6 }) {
+                        MarkdownView({
+                          text: item.text,
+                          variant: "userBubble",
+                          environmentId: this.environmentId,
+                          threadId: this.threadId,
+                          cwd: this.cwd,
+                          onOpenImage: (url: string, caption: string) => {
+                            this.onOpenImage(url, caption);
+                          },
+                        })
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                      .backgroundColor(themeStore.p.userBubble)
+                      .borderRadius(20)
+                    }
 
                     Row({ space: 8 }) {
-                      if (item.displayTime.length > 0) {
-                        Text(item.displayTime)
+                      if (item.createdAt.length > 0 || item.displayTime.length > 0) {
+                        Text(formatDisplayTimestamp(item.createdAt, item.displayTime))
                           .fontSize(11)
                           .fontColor(themeStore.p.tertiary)
                       }
                       if (item.text.length > 0) {
-                        Text(this.copiedId === item.id ? "Copied ✓" : "Copy")
+                        Text(this.copiedId === item.id ? tr("Copied ✓", "已复制 ✓") : tr("Copy", "复制"))
                           .fontSize(11)
                           .fontColor(this.copiedId === item.id ? themeStore.p.done : themeStore.p.tertiary)
                           .onClick(() => {
@@ -372,18 +419,27 @@ export struct ThreadTimeline {
                 } else if (item.kind === "assistant") {
                   // ---- Official full-width assistant prose ----
                   Column({ space: 6 }) {
-                    MarkdownView({ text: item.text, variant: "default" })
+                    MarkdownView({
+                      text: item.text,
+                      variant: "default",
+                      environmentId: this.environmentId,
+                      threadId: this.threadId,
+                      cwd: this.cwd,
+                      onOpenImage: (url: string, caption: string) => {
+                        this.onOpenImage(url, caption);
+                      },
+                    })
 
                     if (!item.streaming) {
                       Row({ space: 10 }) {
-                        Text(this.copiedId === item.id ? "✓ Copied" : "Copy")
+                        Text(this.copiedId === item.id ? tr("✓ Copied", "✓ 已复制") : tr("Copy", "复制"))
                           .fontSize(12)
                           .fontColor(this.copiedId === item.id ? themeStore.p.done : themeStore.p.tertiary)
                           .onClick(() => {
                             this.copyMessage(item.id, item.text);
                           })
-                        if (item.displayTime.length > 0) {
-                          Text(item.displayTime)
+                        if (item.createdAt.length > 0 || item.displayTime.length > 0) {
+                          Text(formatDisplayTimestamp(item.createdAt, item.displayTime))
                             .fontSize(12)
                             .fontColor(themeStore.p.tertiary)
                         }
@@ -394,7 +450,7 @@ export struct ThreadTimeline {
                         Text("●")
                           .fontSize(10)
                           .fontColor(themeStore.p.working)
-                        Text("Streaming…")
+                        Text(tr("Streaming…", "正在输出…"))
                           .fontSize(11)
                           .fontColor(themeStore.p.muted)
                       }
@@ -404,19 +460,18 @@ export struct ThreadTimeline {
                   .width("100%")
                   .padding({ left: 4, right: 4, top: 4, bottom: 6 })
                 } else if (item.kind === "thinking") {
-                  // ---- Collapsible Thinking / Reasoning strip ----
-                  Column({ space: 6 }) {
-                    Row({ space: 8 }) {
+                  // ---- Ultra-compact inline collapsed Thinking strip ----
+                  Column({ space: 4 }) {
+                    Row({ space: 6 }) {
                       Text(item.streaming ? "●" : "✦")
+                        .fontSize(11)
+                        .fontColor(item.streaming ? themeStore.p.working : themeStore.p.tertiary)
+                      Text(item.streaming ? tr("Thinking…", "思考中…") : tr("Thought", "已思考"))
                         .fontSize(12)
-                        .fontColor(item.streaming ? themeStore.p.working : themeStore.p.muted)
-                      Text(item.title)
-                        .fontSize(13)
-                        .fontWeight(FontWeight.Medium)
                         .fontColor(themeStore.p.muted)
                       if (!this.isExpanded(item.id) && item.subtitle.length > 0) {
                         Text(item.subtitle)
-                          .fontSize(12)
+                          .fontSize(11)
                           .fontColor(themeStore.p.tertiary)
                           .maxLines(1)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -425,49 +480,48 @@ export struct ThreadTimeline {
                         Blank()
                       }
                       Text(this.isExpanded(item.id) ? "▾" : "▸")
-                        .fontSize(12)
+                        .fontSize(11)
                         .fontColor(themeStore.p.tertiary)
                     }
                     .width("100%")
-                    .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+                    .padding({ left: 4, right: 4, top: 2, bottom: 2 })
                     .onClick(() => {
                       this.toggleExpanded(item.id);
                     })
 
                     if (this.isExpanded(item.id) && item.text.length > 0) {
                       Text(item.text)
-                        .fontSize(13)
-                        .lineHeight(19)
+                        .fontSize(12)
+                        .lineHeight(18)
                         .fontColor(themeStore.p.muted)
                         .width("100%")
-                        .padding({ left: 12, right: 12, bottom: 10 })
+                        .padding({ left: 10, right: 8, top: 4, bottom: 6 })
+                        .border({ width: { left: 2 }, color: themeStore.p.borderSubtle })
                         .copyOption(CopyOptions.LocalDevice)
                     }
                   }
                   .width("100%")
-                  .borderRadius(12)
-                  .backgroundColor(themeStore.p.subtle)
                 } else if (item.kind === "tool_group") {
-                  // ---- Official Collapsible Tool Activity Group ----
+                  // ---- Ultra-compact collapsed Work / Tool Activity strip (default collapsed!) ----
                   Column({ space: 4 }) {
-                    Row({ space: 8 }) {
+                    Row({ space: 6 }) {
                       Text(toolIconGlyph(item.icon))
-                        .fontSize(12)
-                        .fontWeight(FontWeight.Bold)
+                        .fontSize(11)
+                        .fontWeight(FontWeight.Medium)
                         .fontColor(toolStatusColor(item.toolStatus))
-                        .width(18)
+                        .width(14)
                         .textAlign(TextAlign.Center)
 
                       Text(item.title)
-                        .fontSize(13)
-                        .fontWeight(FontWeight.Medium)
+                        .fontSize(12)
+                        .fontWeight(item.streaming ? FontWeight.Medium : FontWeight.Normal)
                         .fontColor(item.streaming ? themeStore.p.foreground : themeStore.p.muted)
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
                       if (item.subtitle.length > 0 && item.subtitle !== item.title) {
                         Text(item.subtitle)
-                          .fontSize(12)
+                          .fontSize(11)
                           .fontColor(themeStore.p.tertiary)
                           .maxLines(1)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -478,31 +532,31 @@ export struct ThreadTimeline {
 
                       if (item.streaming) {
                         Text("●")
-                          .fontSize(9)
+                          .fontSize(8)
                           .fontColor(themeStore.p.working)
                       }
                       Text(this.isExpanded(item.id) ? "▾" : "▸")
-                        .fontSize(12)
+                        .fontSize(11)
                         .fontColor(themeStore.p.tertiary)
                     }
                     .width("100%")
-                    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+                    .padding({ left: 4, right: 4, top: 3, bottom: 3 })
                     .onClick(() => {
                       this.toggleExpanded(item.id);
                     })
 
                     if (this.isExpanded(item.id)) {
-                      Column({ space: 4 }) {
+                      Column({ space: 3 }) {
                         ForEach(item.toolCalls, (tc: ToolCallDetailView) => {
-                          Column({ space: 4 }) {
+                          Column({ space: 3 }) {
                             Row({ space: 6 }) {
                               Text(toolIconGlyph(tc.icon))
-                                .fontSize(11)
+                                .fontSize(10)
                                 .fontColor(toolStatusColor(tc.status))
-                                .width(16)
+                                .width(14)
                                 .textAlign(TextAlign.Center)
                               Text(tc.title)
-                                .fontSize(13)
+                                .fontSize(12)
                                 .fontColor(themeStore.p.secondary)
                                 .maxLines(1)
                                 .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -514,16 +568,16 @@ export struct ThreadTimeline {
                                     ? "…"
                                     : "✓",
                               )
-                                .fontSize(11)
+                                .fontSize(10)
                                 .fontColor(toolStatusColor(tc.status))
                               if (tc.command.length > 0 || tc.output.length > 0) {
                                 Text(this.isExpanded(tc.id) ? "▾" : "▸")
-                                  .fontSize(11)
+                                  .fontSize(10)
                                   .fontColor(themeStore.p.tertiary)
                               }
                             }
                             .width("100%")
-                            .padding({ left: 8, right: 8, top: 5, bottom: 5 })
+                            .padding({ left: 6, right: 6, top: 4, bottom: 4 })
                             .onClick(() => {
                               if (tc.command.length > 0 || tc.output.length > 0) {
                                 this.toggleExpanded(tc.id);
@@ -531,10 +585,10 @@ export struct ThreadTimeline {
                             })
 
                             if (this.isExpanded(tc.id)) {
-                              Column({ space: 6 }) {
+                              Column({ space: 4 }) {
                                 if (tc.command.length > 0) {
                                   Text(`$ ${tc.command}`)
-                                    .fontSize(12)
+                                    .fontSize(11)
                                     .fontFamily("monospace")
                                     .fontColor(themeStore.p.foreground)
                                     .width("100%")
@@ -545,39 +599,37 @@ export struct ThreadTimeline {
                                     Text(tc.output)
                                       .fontSize(11)
                                       .lineHeight(16)
-                                      .fontFamily("monospace")
+                                      .fontFamily(tc.icon === "thinking" ? "" : "monospace")
                                       .fontColor(themeStore.p.muted)
                                       .width("100%")
                                       .copyOption(CopyOptions.LocalDevice)
                                   }
-                                  .constraintSize({ maxHeight: 180 })
+                                  .constraintSize({ maxHeight: 160 })
                                   .width("100%")
                                 }
                               }
                               .width("100%")
                               .padding(8)
-                              .borderRadius(10)
+                              .borderRadius(8)
                               .backgroundColor(themeStore.p.codeBackground)
                             }
                           }
                           .width("100%")
-                          .borderRadius(10)
-                          .backgroundColor(themeStore.p.card)
+                          .borderRadius(8)
+                          .backgroundColor(themeStore.p.subtle)
                         }, (tc: ToolCallDetailView) => `${tc.id}-${tc.status}-${this.isExpanded(tc.id) ? 1 : 0}`)
                       }
                       .width("100%")
-                      .padding({ left: 8, right: 8, bottom: 8 })
+                      .padding({ left: 10, right: 2, top: 2, bottom: 4 })
+                      .border({ width: { left: 2 }, color: themeStore.p.borderSubtle })
                     }
                   }
                   .width("100%")
-                  .borderRadius(14)
-                  .backgroundColor(themeStore.p.subtle)
-                  .border({ width: 1, color: themeStore.p.borderSubtle })
                 } else if (item.kind === "plan") {
                   // ---- Official Proposed Plan card ----
                   Column({ space: 10 }) {
                     Row({ space: 6 }) {
-                      Text("PROPOSED PLAN")
+                      Text(tr("PROPOSED PLAN", "执行计划"))
                         .fontSize(11)
                         .fontWeight(FontWeight.Bold)
                         .fontColor(themeStore.p.input)
@@ -598,10 +650,19 @@ export struct ThreadTimeline {
                         .width("100%")
                     }
 
-                    MarkdownView({ text: item.text, fontSize: themeStore.bodyFontSize - 1 })
+                    MarkdownView({
+                      text: item.text,
+                      fontSize: themeStore.bodyFontSize - 1,
+                      environmentId: this.environmentId,
+                      threadId: this.threadId,
+                      cwd: this.cwd,
+                      onOpenImage: (url: string, caption: string) => {
+                        this.onOpenImage(url, caption);
+                      },
+                    })
 
                     if (item.planId.length > 0 && item.toolStatus !== "implemented") {
-                      Button("Approve & Implement")
+                      Button(tr("Approve & Implement", "批准并执行"))
                         .width("100%")
                         .height(42)
                         .fontSize(14)
@@ -631,7 +692,7 @@ export struct ThreadTimeline {
                     Divider().layoutWeight(1).color(themeStore.p.borderSubtle)
                   }
                   .width("100%")
-                  .padding({ top: 6, bottom: 6 })
+                  .padding({ top: 4, bottom: 4 })
                 } else {
                   // ---- Fallback system / legacy tool notice ----
                   Column({ space: 4 }) {
@@ -641,7 +702,16 @@ export struct ThreadTimeline {
                         .fontWeight(FontWeight.Medium)
                         .fontColor(themeStore.p.muted)
                     }
-                    MarkdownView({ text: item.text, fontSize: themeStore.bodyFontSize - 1 })
+                    MarkdownView({
+                      text: item.text,
+                      fontSize: themeStore.bodyFontSize - 1,
+                      environmentId: this.environmentId,
+                      threadId: this.threadId,
+                      cwd: this.cwd,
+                      onOpenImage: (url: string, caption: string) => {
+                        this.onOpenImage(url, caption);
+                      },
+                    })
                   }
                   .alignItems(HorizontalAlign.Start)
                   .width("100%")
@@ -650,7 +720,7 @@ export struct ThreadTimeline {
                   .backgroundColor(themeStore.p.subtle)
                 }
               }
-            }, (item: ThreadTimelineItem) => `${item.id}-${item.text.length}-${item.toolCalls.length}-${item.streaming ? 1 : 0}-${item.toolStatus}`)
+            }, (item: ThreadTimelineItem) => `${item.id}-${item.text.length}-${item.toolCalls.length}-${item.attachmentItems.length}-${item.streaming ? 1 : 0}-${item.toolStatus}`)
 
             ForEach(this.pendingRequests, (req: PendingRuntimeRequestView) => {
               ListItem() {
@@ -710,7 +780,7 @@ export struct ThreadTimeline {
             .height(8)
             .borderRadius(4)
             .backgroundColor(themeStore.p.working)
-          Text(this.activeToolLabel.length > 0 ? this.activeToolLabel : "Agent working…")
+          Text(this.activeToolLabel.length > 0 ? this.activeToolLabel : tr("Agent working…", "智能体运行中…"))
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .fontColor(themeStore.p.muted)

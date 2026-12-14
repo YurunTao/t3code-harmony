@@ -7,9 +7,10 @@
  *  - Supports `variant: "default" | "userBubble"` so user bubbles keep crisp bubble contrast
  */
 
-import { preferencesStore, T3RuntimeClient, themeStore } from "t3runtime";
+import { preferencesStore, T3RuntimeClient, themeStore, tr } from "t3runtime";
+import { RemoteImageCard } from "./RemoteImageCard.ets";
 
-type BlockKind = "code" | "heading" | "quote" | "list" | "table" | "hr" | "text";
+type BlockKind = "code" | "heading" | "quote" | "list" | "table" | "hr" | "image" | "text";
 type SpanKind = "plain" | "bold" | "italic" | "code" | "link";
 
 interface InlineSpan {
@@ -168,6 +169,26 @@ function parseMarkdownBlocks(source: string): MdBlock[] {
       continue;
     }
 
+    // Standalone Markdown image: `![alt](url_or_path)`
+    if (trimmed.startsWith("![")) {
+      const closeBracket = trimmed.indexOf("]", 2);
+      if (closeBracket >= 2 && closeBracket + 1 < trimmed.length && trimmed[closeBracket + 1] === "(") {
+        const closeParen = trimmed.lastIndexOf(")");
+        if (closeParen > closeBracket + 2) {
+          const alt = trimmed.slice(2, closeBracket).trim();
+          let target = trimmed.slice(closeBracket + 2, closeParen).trim();
+          if (target.startsWith("<") && target.endsWith(">")) {
+            target = target.slice(1, target.length - 1).trim();
+          }
+          if (target.length > 0) {
+            flushText();
+            blocks.push({ kind: "image", content: target, meta: alt, level: 0, rows: [] });
+            continue;
+          }
+        }
+      }
+    }
+
     // Markdown table detection: header line with | followed by separator line
     if (trimmed.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
       flushText();
@@ -305,6 +326,10 @@ export struct MarkdownView {
   @Param text: string = "";
   @Param fontSize: number = 0;
   @Param variant: "default" | "userBubble" = "default";
+  @Param environmentId: string = "";
+  @Param threadId: string = "";
+  @Param cwd: string = "";
+  @Event onOpenImage: (url: string, caption: string) => void = (): void => {};
 
   @Local copiedBlockIndex: number = -1;
   private copyTimerId: number = -1;
@@ -395,7 +420,7 @@ export struct MarkdownView {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(themeStore.p.muted)
                 .layoutWeight(1)
-              Button(this.copiedBlockIndex === index ? "Copied ✓" : "Copy")
+              Button(this.copiedBlockIndex === index ? tr("Copied ✓", "已复制 ✓") : tr("Copy", "复制"))
                 .fontSize(11)
                 .height(24)
                 .padding({ left: 8, right: 8, top: 0, bottom: 0 })
@@ -467,6 +492,18 @@ export struct MarkdownView {
           Divider()
             .color(themeStore.p.borderSubtle)
             .margin({ top: 4, bottom: 4 })
+        } else if (block.kind === "image") {
+          RemoteImageCard({
+            environmentId: this.environmentId,
+            threadId: this.threadId,
+            cwd: this.cwd,
+            kind: "markdown",
+            urlOrPath: block.content,
+            caption: block.meta,
+            onOpenFullScreen: (url: string, caption: string) => {
+              this.onOpenImage(url, caption);
+            },
+          })
         } else if (block.kind === "heading") {
           Text(block.content)
             .fontSize(

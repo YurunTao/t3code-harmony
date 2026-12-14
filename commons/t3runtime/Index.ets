@@ -9,6 +9,8 @@ export { AppStateManager } from "./src/main/ets/AppStateManager.ets";
 // Reactive state stores + view-models.
 export { CloudStore, EnvironmentStore, ShellStore, ThreadStore } from "./src/main/ets/store/Stores.ets";
 export { ServerSettingsStore } from "./src/main/ets/store/ServerSettingsStore.ets";
+export { activeLanguage, formatDisplayTimestamp, tr } from "./src/main/ets/store/I18n.ets";
+export type { ResolvedLang } from "./src/main/ets/store/I18n.ets";
 export { DEFAULT_NAV_TAB_ORDER, preferencesStore, PreferencesStore } from "./src/main/ets/store/Preferences.ets";
 export type {
   ChatWidthPref,
@@ -54,6 +56,7 @@ export { OHOS_THEME_OPTIONS, projectMonogram, resolveOhosTheme, T3Runtime } from
 export type {
   ApprovalInput,
   ArchivedThreadView,
+  AssetImageRequest,
   CloudAccountView,
   CloudAccountWatcher,
   CloudEnvironmentView,
@@ -75,6 +78,7 @@ export type {
   GitStatusView,
   IssueView,
   McpServerView,
+  MessageAttachmentView,
   ModelSelectionInput,
   NativeDeviceInfo,
   NativeHost,
@@ -115,7 +119,10 @@ export type {
   ThreadWatcher,
   ToolCallDetailView,
   ToolCategoryIcon,
+  UsageAnalyticsView,
   UsageBucketView,
+  UsageModelBreakdownView,
+  UsageProviderBreakdownView,
   UsageSummaryView,
   UserInputResponse,
   WorkflowRunView,

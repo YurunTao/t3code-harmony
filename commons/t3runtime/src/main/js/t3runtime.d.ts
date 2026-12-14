@@ -218,7 +218,27 @@ export type ToolCategoryIcon =
   | "search"
   | "browser"
   | "agent"
+  | "thinking"
   | "tool";
+
+export interface MessageAttachmentView {
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly isImage: boolean;
+  readonly sizeBytes: number;
+  readonly dataUrl: string;
+}
+
+export interface AssetImageRequest {
+  readonly kind: "attachment" | "markdown";
+  readonly urlOrPath: string;
+  readonly attachmentId?: string;
+  readonly fileName?: string;
+  readonly mimeType?: string;
+  readonly threadId?: string;
+  readonly cwd?: string;
+}
 
 export interface ToolCallDetailView {
   readonly id: string;
@@ -247,6 +267,7 @@ export interface ThreadTimelineItem {
   readonly planId: string;
   readonly toolCalls: ToolCallDetailView[];
   readonly attachments: string[];
+  readonly attachmentItems: MessageAttachmentView[];
 }
 
 export interface PendingApprovalOptionView {
@@ -316,12 +337,42 @@ export interface UsageBucketView {
   readonly used: number;
   readonly limit: number;
   readonly unit: string;
+  readonly resetsAt: string;
 }
 
 export interface UsageSummaryView {
   readonly provider: string;
   readonly model: string;
   readonly buckets: UsageBucketView[];
+}
+
+export interface UsageProviderBreakdownView {
+  readonly provider: string;
+  readonly costUsd: number;
+  readonly totalTokens: number;
+  readonly sessions: number;
+}
+
+export interface UsageModelBreakdownView {
+  readonly provider: string;
+  readonly model: string;
+  readonly costUsd: number;
+  readonly totalTokens: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+}
+
+export interface UsageAnalyticsView {
+  readonly days: number;
+  readonly totalCostUsd: number;
+  readonly totalTokens: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly sessions: number;
+  readonly providers: UsageProviderBreakdownView[];
+  readonly models: UsageModelBreakdownView[];
 }
 
 export interface ServerOverviewView {
@@ -698,8 +749,11 @@ export declare class T3Runtime {
   closeTerminal(environmentId: string, threadId: string, terminalId: string): Promise<void>;
   listPreviews(environmentId: string, threadId: string): Promise<PreviewSessionView[]>;
 
-  // Forge & Overview
+  // Forge, Usage & Assets
   getServerOverview(environmentId: string): Promise<ServerOverviewView>;
+  getUsageLimits(environmentId: string, forceRefresh?: boolean): Promise<UsageSummaryView[]>;
+  getUsageAnalytics(environmentId: string, days?: number): Promise<UsageAnalyticsView>;
+  resolveAssetImageUrl(environmentId: string, req: AssetImageRequest): Promise<string | null>;
   listPullRequests(environmentId: string, state?: "open" | "closed" | "all"): Promise<PullRequestView[]>;
   listIssues(environmentId: string, state?: "open" | "closed" | "all"): Promise<IssueView[]>;
   watchWorkflows(environmentId: string, callback: WorkflowsWatcher): Disposer;

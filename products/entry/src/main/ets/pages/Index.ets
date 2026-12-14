@@ -9,6 +9,7 @@
 
 import { WorkspaceShell, breakpointStore } from "uikit";
 import {
+  activeLanguage,
   AppStateManager,
   CloudStore,
   EnvironmentStore,
@@ -19,6 +20,7 @@ import {
   T3Runtime,
   T3RuntimeClient,
   themeStore,
+  tr,
   type CreateThreadOptions,
   type ModelSelectionInput,
   type NavTabId,
@@ -29,6 +31,7 @@ import {
 } from "t3runtime";
 import {
   Composer,
+  ImageLightbox,
   ModelPickerSheet,
   NewChatSheet,
   SessionList,
@@ -53,7 +56,7 @@ import {
 
 type MainTab = "chats" | "prs" | "issues" | "usage" | "settings";
 type InspectorTab = "git" | "diff" | "files" | "terminal" | "preview";
-type UsageSubTab = "limits" | "workflows";
+type UsageSubTab = "limits" | "analytics" | "workflows";
 type OverlayPage = "none" | "newChat" | "pair" | "connect" | "modelPicker";
 
 @Entry
@@ -78,20 +81,22 @@ struct Index {
   @Local dismissedWelcome: boolean = false;
   @Local isBusy: boolean = false;
   @Local statusMessage: string = "";
+  @Local lightboxUrl: string = "";
+  @Local lightboxCaption: string = "";
 
   private disposeAppState: (() => void) | null = null;
   private disposeThemeChange: (() => void) | null = null;
   private wasExpanded: boolean = false;
 
-  @Monitor("dismissedWelcome", "activeOverlay")
+  @Monitor("dismissedWelcome", "activeOverlay", "lightboxUrl")
   onChromeStateChange(): void {
     this.syncWindowChrome();
   }
 
   private syncWindowChrome(): void {
     const welcome = this.shouldShowWelcome();
-    const isDark = welcome || themeStore.appearance === "dark";
-    const bgColor = welcome ? "#000000" : themeStore.p.screen;
+    const isDark = welcome || this.lightboxUrl.length > 0 || themeStore.appearance === "dark";
+    const bgColor = welcome || this.lightboxUrl.length > 0 ? "#000000" : themeStore.p.screen;
     breakpointStore.syncSystemBar(isDark, bgColor);
   }
 
@@ -374,7 +379,7 @@ struct Index {
         .fontWeight(FontWeight.Bold)
         .fontColor(themeStore.p.headerForeground)
         .layoutWeight(1)
-      Button("Done")
+      Button(tr("Done", "完成"))
         .fontSize(14)
         .fontWeight(FontWeight.Medium)
         .height(34)
@@ -418,7 +423,7 @@ struct Index {
           })
 
         Column({ space: 1 }) {
-          Text(this.showInspectorOverlay ? "Workspace Tools" : this.currentThreadTitle())
+          Text(this.showInspectorOverlay ? tr("Workspace Tools", "工作区工具") : this.currentThreadTitle())
             .fontSize(16)
             .fontWeight(FontWeight.Bold)
             .fontColor(themeStore.p.headerForeground)
@@ -435,7 +440,7 @@ struct Index {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Button(this.showInspectorOverlay ? "Chat" : "Tools")
+        Button(this.showInspectorOverlay ? tr("Chat", "对话") : tr("Tools", "工具"))
           .fontSize(12)
           .fontWeight(FontWeight.Medium)
           .height(32)
@@ -470,12 +475,12 @@ struct Index {
           this.mainTab === "chats"
             ? "T3 Code"
             : this.mainTab === "prs"
-              ? "Pull Requests"
+              ? tr("Pull Requests", "拉取请求")
               : this.mainTab === "issues"
-                ? "Issues"
+                ? tr("Issues", "议题")
                 : this.mainTab === "usage"
-                  ? "Usage & Runs"
-                  : "Settings",
+                  ? tr("Usage & Runs", "用量与任务")
+                  : tr("Settings", "设置"),
         )
           .fontSize(20)
           .fontWeight(FontWeight.Bold)
@@ -487,18 +492,20 @@ struct Index {
         if (!breakpointStore.isCompact) {
           // Desktop / tablet top mode switcher (respects Navigation Tabs order & visibility)
           Row({ space: 6 }) {
-            ForEach(preferencesStore.visibleNavigationTabs(), (tab: NavTabId) => {
-              this.desktopNavChip(
-                tab,
-                tab === "chats" ? "Chats" : tab === "prs" ? "PRs" : tab === "issues" ? "Issues" : "Usage",
-              )
-            }, (tab: NavTabId) => `${tab}-${this.mainTab === tab ? 1 : 0}`)
-            this.desktopNavChip("settings", "Settings")
+            ForEach(
+              preferencesStore.visibleNavigationTabs(),
+              (tab: NavTabId) => {
+                this.desktopNavChip(tab)
+              },
+              (tab: NavTabId) =>
+                `${tab}-${this.mainTab === tab ? 1 : 0}-${activeLanguage()}-${preferencesStore.hiddenNavigationTabs.length}`,
+            )
+            this.desktopNavChip("settings")
           }
         }
 
         if (this.mainTab === "chats") {
-          Button(this.cloudStore.account !== null ? "● Cloud" : "Connect")
+          Button(this.cloudStore.account !== null ? tr("● Cloud", "● 云端已连") : tr("Connect", "连接"))
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .height(32)
@@ -526,7 +533,7 @@ struct Index {
         }
 
         if (!breakpointStore.isCompact && !breakpointStore.isExpanded && this.selectedThreadId.length > 0) {
-          Button(this.showInspectorOverlay ? "Hide Tools" : "Tools")
+          Button(this.showInspectorOverlay ? tr("Hide Tools", "收起工具") : tr("Tools", "工具"))
             .fontSize(12)
             .height(32)
             .borderRadius(14)
@@ -553,9 +560,33 @@ struct Index {
     .backgroundColor(themeStore.p.header)
   }
 
+  private mainTabLabel(tab: MainTab): string {
+    if (tab === "chats") return tr("Chats", "对话");
+    if (tab === "prs") return tr("PRs", "PR");
+    if (tab === "issues") return tr("Issues", "议题");
+    if (tab === "usage") return tr("Usage", "用量");
+    return tr("Settings", "设置");
+  }
+
+  private mainTabIcon(tab: MainTab): string {
+    if (tab === "chats") return "💬";
+    if (tab === "prs") return "⎇";
+    if (tab === "issues") return "◎";
+    if (tab === "usage") return "◔";
+    return "⚙";
+  }
+
+  private inspectorTabLabel(tab: InspectorTab): string {
+    if (tab === "git") return "Git";
+    if (tab === "diff") return "Diff";
+    if (tab === "files") return tr("Files", "文件");
+    if (tab === "terminal") return tr("Term", "终端");
+    return tr("Web", "预览");
+  }
+
   @Builder
-  desktopNavChip(tab: MainTab, label: string) {
-    Button(label)
+  desktopNavChip(tab: MainTab) {
+    Button(this.mainTabLabel(tab))
       .fontSize(12)
       .fontWeight(this.mainTab === tab ? FontWeight.Bold : FontWeight.Normal)
       .height(30)
@@ -569,12 +600,12 @@ struct Index {
   }
 
   @Builder
-  bottomTabItem(tab: MainTab, icon: string, label: string) {
+  bottomTabItem(tab: MainTab) {
     Column({ space: 2 }) {
-      Text(icon)
+      Text(this.mainTabIcon(tab))
         .fontSize(16)
         .fontColor(this.mainTab === tab ? themeStore.p.primary : themeStore.p.muted)
-      Text(label)
+      Text(this.mainTabLabel(tab))
         .fontSize(10)
         .fontWeight(this.mainTab === tab ? FontWeight.Bold : FontWeight.Normal)
         .fontColor(this.mainTab === tab ? themeStore.p.primary : themeStore.p.muted)
@@ -591,14 +622,15 @@ struct Index {
   @Builder
   bottomTabBar() {
     Row() {
-      ForEach(preferencesStore.visibleNavigationTabs(), (tab: NavTabId) => {
-        this.bottomTabItem(
-          tab,
-          tab === "chats" ? "💬" : tab === "prs" ? "⎇" : tab === "issues" ? "◎" : "◔",
-          tab === "chats" ? "Chats" : tab === "prs" ? "PRs" : tab === "issues" ? "Issues" : "Usage",
-        )
-      }, (tab: NavTabId) => `${tab}-${this.mainTab === tab ? 1 : 0}`)
-      this.bottomTabItem("settings", "⚙", "Settings")
+      ForEach(
+        preferencesStore.visibleNavigationTabs(),
+        (tab: NavTabId) => {
+          this.bottomTabItem(tab)
+        },
+        (tab: NavTabId) =>
+          `${tab}-${this.mainTab === tab ? 1 : 0}-${activeLanguage()}-${preferencesStore.hiddenNavigationTabs.length}`,
+      )
+      this.bottomTabItem("settings")
     }
     .width("100%")
     .padding({
@@ -654,11 +686,11 @@ struct Index {
   threadDetailContent() {
     if (this.envStore.environments.length === 0) {
       Column({ space: 12 }) {
-        Text("No computer connected yet")
+        Text(tr("No computer connected yet", "尚未连接开发主机"))
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
           .fontColor(themeStore.p.foreground)
-        Text("Sign in to T3 Connect or pair a local server to start chatting.")
+        Text(tr("Sign in to T3 Connect or pair a local server to start chatting.", "登录 T3 Connect 或配对局域网主机即可开始对话。"))
           .fontSize(13)
           .fontColor(themeStore.p.muted)
           .textAlign(TextAlign.Center)
@@ -674,7 +706,7 @@ struct Index {
             .onClick(() => {
               this.activeOverlay = "connect";
             })
-          Button("Pair Locally")
+          Button(tr("Pair Locally", "局域网配对"))
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
             .height(42)
@@ -695,11 +727,11 @@ struct Index {
       .alignItems(HorizontalAlign.Center)
     } else if (this.selectedThreadId.length === 0) {
       Column({ space: 12 }) {
-        Text("Select a thread or start a new chat")
+        Text(tr("Select a thread or start a new chat", "请选择一个会话或发起新对话"))
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
           .fontColor(themeStore.p.muted)
-        Button("New Chat")
+        Button(tr("New Chat", "新建对话"))
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
           .height(40)
@@ -755,10 +787,10 @@ struct Index {
           .border({ width: { bottom: 1 }, color: themeStore.p.borderSubtle })
         }
 
-        // Optional thread action bar (Pin / Settle / Model / Delete)
+        // Optional thread action bar (Pin / Settle / Archive / Delete)
         if (this.showThreadMenu) {
           Row({ space: 6 }) {
-            Button(this.activeThreadRow()?.pinned === true ? "Unpin" : "Pin")
+            Button(this.activeThreadRow()?.pinned === true ? tr("Unpin", "取消置顶") : tr("Pin", "置顶"))
               .fontSize(12)
               .height(30)
               .borderRadius(10)
@@ -772,7 +804,7 @@ struct Index {
                   this.shellStore.pinThread(row.id, !row.pinned);
                 }
               })
-            Button(this.activeThreadRow()?.settled === true ? "Reopen" : "Settle")
+            Button(this.activeThreadRow()?.settled === true ? tr("Reopen", "重新打开") : tr("Settle", "完结"))
               .fontSize(12)
               .height(30)
               .borderRadius(10)
@@ -786,7 +818,7 @@ struct Index {
                   this.shellStore.settleThread(row.id, !row.settled);
                 }
               })
-            Button("Archive")
+            Button(tr("Archive", "归档"))
               .fontSize(12)
               .height(30)
               .borderRadius(10)
@@ -800,7 +832,7 @@ struct Index {
                 this.selectedThreadId = "";
                 this.threadStore.unbind();
               })
-            Button("Delete")
+            Button(tr("Delete", "删除"))
               .fontSize(12)
               .height(30)
               .borderRadius(10)
@@ -831,7 +863,9 @@ struct Index {
         }
 
         ThreadTimeline({
+          environmentId: this.envStore.selectedId,
           threadId: this.selectedThreadId,
+          cwd: this.activeCwd(),
           items: this.threadStore.view === null ? [] : this.threadStore.view.items,
           pendingRequests: this.threadStore.pendingRequests,
           isRunning: this.threadStore.isRunning,
@@ -846,6 +880,10 @@ struct Index {
           },
           onApprovePlan: (planId: string) => {
             this.threadStore.approvePlan(planId);
+          },
+          onOpenImage: (url: string, caption: string) => {
+            this.lightboxUrl = url;
+            this.lightboxCaption = caption;
           },
         })
 
@@ -878,8 +916,8 @@ struct Index {
   }
 
   @Builder
-  inspectorTabButton(tab: InspectorTab, label: string) {
-    Button(label)
+  inspectorTabButton(tab: InspectorTab) {
+    Button(this.inspectorTabLabel(tab))
       .fontSize(12)
       .fontWeight(this.inspectorTab === tab ? FontWeight.Bold : FontWeight.Normal)
       .height(30)
@@ -900,11 +938,11 @@ struct Index {
   inspector() {
     Column() {
       Row({ space: 5 }) {
-        this.inspectorTabButton("git", "Git")
-        this.inspectorTabButton("diff", "Diff")
-        this.inspectorTabButton("files", "Files")
-        this.inspectorTabButton("terminal", "Term")
-        this.inspectorTabButton("preview", "Web")
+        this.inspectorTabButton("git")
+        this.inspectorTabButton("diff")
+        this.inspectorTabButton("files")
+        this.inspectorTabButton("terminal")
+        this.inspectorTabButton("preview")
       }
       .width("100%")
       .padding({ left: 8, right: 8, top: 8, bottom: 8 })
@@ -1044,9 +1082,9 @@ struct Index {
   @Builder
   usageBody() {
     Column() {
-      Row({ space: 8 }) {
-        Button("Quota Limits")
-          .fontSize(13)
+      Row({ space: 6 }) {
+        Button(tr("Limits", "额度限额"))
+          .fontSize(12)
           .height(34)
           .borderRadius(12)
           .layoutWeight(1)
@@ -1056,8 +1094,23 @@ struct Index {
             this.usageSubTab = "limits";
             this.forgeStore.activate("usage", "limits");
           })
-        Button(this.forgeStore.workflows.length > 0 ? `Workflows (${this.forgeStore.workflows.length})` : "Workflows")
-          .fontSize(13)
+        Button(tr("Cost & Tokens", "费用统计"))
+          .fontSize(12)
+          .height(34)
+          .borderRadius(12)
+          .layoutWeight(1)
+          .backgroundColor(this.usageSubTab === "analytics" ? themeStore.p.primary : themeStore.p.cardAlt)
+          .fontColor(this.usageSubTab === "analytics" ? themeStore.p.primaryForeground : themeStore.p.foreground)
+          .onClick(() => {
+            this.usageSubTab = "analytics";
+            this.forgeStore.activate("usage", "analytics");
+          })
+        Button(
+          this.forgeStore.workflows.length > 0
+            ? tr(`Runs (${this.forgeStore.workflows.length})`, `任务 (${this.forgeStore.workflows.length})`)
+            : tr("Workflows", "工作流"),
+        )
+          .fontSize(12)
           .height(34)
           .borderRadius(12)
           .layoutWeight(1)
@@ -1071,9 +1124,23 @@ struct Index {
       .width("100%")
       .padding({ left: 14, right: 14, top: 10, bottom: 8 })
 
-      if (this.usageSubTab === "limits") {
+      if (this.usageSubTab === "limits" || this.usageSubTab === "analytics") {
         Column() {
-          UsageDashboard({ usage: this.forgeStore.usage, usageList: this.forgeStore.usageList })
+          UsageDashboard({
+            usage: this.forgeStore.usage,
+            usageList: this.forgeStore.usageList,
+            analytics: this.forgeStore.analytics,
+            mode: this.usageSubTab === "analytics" ? "analytics" : "limits",
+            analyticsDays: this.forgeStore.analyticsDays,
+            loading: this.forgeStore.loading,
+            errorMessage: this.forgeStore.error ?? "",
+            onRefresh: () => {
+              this.forgeStore.refresh();
+            },
+            onSelectDays: (days: number) => {
+              this.forgeStore.setAnalyticsDays(days);
+            },
+          })
         }
         .layoutWeight(1)
         .width("100%")
@@ -1137,7 +1204,7 @@ struct Index {
         .backgroundColor(themeStore.p.screen)
       } else if (this.activeOverlay === "pair") {
         Column() {
-          this.overlayHeader("Pair Locally")
+          this.overlayHeader(tr("Pair Locally", "局域网配对"))
           Divider().color(themeStore.p.borderSubtle)
           Scroll() {
             Column() {
@@ -1162,7 +1229,7 @@ struct Index {
         .backgroundColor(themeStore.p.screen)
       } else if (this.activeOverlay === "newChat") {
         Column() {
-          this.overlayHeader("New Chat")
+          this.overlayHeader(tr("New Chat", "新建对话"))
           Divider().color(themeStore.p.borderSubtle)
           Column() {
             NewChatSheet({
@@ -1188,7 +1255,7 @@ struct Index {
         .backgroundColor(themeStore.p.screen)
       } else if (this.activeOverlay === "modelPicker") {
         Column() {
-          this.overlayHeader("Model & Permissions")
+          this.overlayHeader(tr("Model & Permissions", "模型与权限"))
           Divider().color(themeStore.p.borderSubtle)
           Column() {
             ModelPickerSheet({
@@ -1304,10 +1371,20 @@ struct Index {
         .height("100%")
         .backgroundColor(themeStore.p.screen)
       }
+      if (this.lightboxUrl.length > 0) {
+        ImageLightbox({
+          imageUrl: this.lightboxUrl,
+          caption: this.lightboxCaption,
+          onClose: () => {
+            this.lightboxUrl = "";
+            this.lightboxCaption = "";
+          },
+        })
+      }
     }
     .width("100%")
     .height("100%")
-    .backgroundColor(this.shouldShowWelcome() ? "#000000" : themeStore.p.screen)
+    .backgroundColor(this.shouldShowWelcome() || this.lightboxUrl.length > 0 ? "#000000" : themeStore.p.screen)
     .onAreaChange((_oldArea: Area, newArea: Area) => {
       const w = Number(newArea.width);
       if (w > 0) {

@@ -6,20 +6,20 @@
  *    Send (`↑`) / Stop (`■`) button (supports queueing/sending even while running if text is typed)
  */
 
-import { preferencesStore, themeStore } from "t3runtime";
+import { preferencesStore, themeStore, tr } from "t3runtime";
 import { breakpointStore } from "uikit";
 
 function shortRuntimeLabel(mode: string): string {
   if (mode === "approval-required") {
-    return "Ask";
+    return tr("Ask", "询问");
   }
   if (mode === "auto-accept-edits") {
-    return "Edits";
+    return tr("Edits", "自动改文件");
   }
   if (mode === "auto") {
-    return "Auto";
+    return tr("Auto", "自动");
   }
-  return "Full";
+  return tr("Full", "完全权限");
 }
 
 @ComponentV2
@@ -71,7 +71,7 @@ export struct Composer {
   build() {
     Column() {
       Column({ space: 6 }) {
-        TextArea({ placeholder: "Ask anything…", text: this.draft })
+        TextArea({ placeholder: tr("Ask anything…", "输入消息…"), text: this.draft })
           .width("100%")
           .constraintSize({ minHeight: 40, maxHeight: 132 })
           .fontSize(themeStore.bodyFontSize)
@@ -117,7 +117,7 @@ export struct Composer {
           })
 
           // Plan / Build toggle chip
-          Button(this.interactionMode === "plan" ? "Plan" : "Build")
+          Button(this.interactionMode === "plan" ? tr("Plan", "计划") : tr("Build", "执行"))
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .height(30)

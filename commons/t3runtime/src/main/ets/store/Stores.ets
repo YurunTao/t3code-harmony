@@ -18,6 +18,7 @@ import {
   type ShellView,
   type ThreadView,
 } from "../../js/t3runtime.js";
+import { preferencesStore } from "./Preferences.ets";
 import {
   type ProjectRow,
   type ThreadRow,
@@ -564,6 +565,7 @@ export class ThreadStore {
     const effectiveOptions: SendMessageOptions = options ?? {
       runtimeMode: this.view !== null ? this.view.runtimeMode : "full-access",
       interactionMode: this.view !== null ? this.view.interactionMode : "default",
+      dispatchMode: this.isRunning ? preferencesStore.followUpBehavior : undefined,
     };
     runtime.sendMessage(this.environmentId, this.threadId, text, effectiveOptions).catch((error: Error) => {
       this.error = error instanceof Error ? error.message : String(error);

@@ -85,7 +85,17 @@ export type ToolCategoryIcon =
   | "search"
   | "browser"
   | "agent"
+  | "thinking"
   | "tool";
+
+export interface MessageAttachmentView {
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly isImage: boolean;
+  readonly sizeBytes: number;
+  readonly dataUrl: string;
+}
 
 export interface ToolCallDetailView {
   readonly id: string;
@@ -114,6 +124,7 @@ export interface ThreadTimelineItem {
   readonly planId: string;
   readonly toolCalls: ToolCallDetailView[];
   readonly attachments: string[];
+  readonly attachmentItems: MessageAttachmentView[];
 }
 
 export interface PendingApprovalOptionView {
@@ -183,12 +194,42 @@ export interface UsageBucketView {
   readonly used: number;
   readonly limit: number;
   readonly unit: string;
+  readonly resetsAt: string;
 }
 
 export interface UsageSummaryView {
   readonly provider: string;
   readonly model: string;
   readonly buckets: UsageBucketView[];
+}
+
+export interface UsageProviderBreakdownView {
+  readonly provider: string;
+  readonly costUsd: number;
+  readonly totalTokens: number;
+  readonly sessions: number;
+}
+
+export interface UsageModelBreakdownView {
+  readonly provider: string;
+  readonly model: string;
+  readonly costUsd: number;
+  readonly totalTokens: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+}
+
+export interface UsageAnalyticsView {
+  readonly days: number;
+  readonly totalCostUsd: number;
+  readonly totalTokens: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly sessions: number;
+  readonly providers: UsageProviderBreakdownView[];
+  readonly models: UsageModelBreakdownView[];
 }
 
 export interface ServerOverviewView {
@@ -491,6 +532,7 @@ function summarizeToolGroup(calls: ToolCallDetailView[]): {
   let searches = 0;
   let browsers = 0;
   let agents = 0;
+  let thoughts = 0;
   for (const c of calls) {
     if (c.status === "running") runningCall = c;
     if (c.status === "failure") failedCount++;
@@ -500,7 +542,10 @@ function summarizeToolGroup(calls: ToolCallDetailView[]): {
     else if (c.icon === "search") searches++;
     else if (c.icon === "browser") browsers++;
     else if (c.icon === "agent") agents++;
+    else if (c.icon === "thinking") thoughts++;
   }
+
+  const toolCount = calls.length - thoughts;
 
   if (calls.length === 1) {
     const only = calls[0];
@@ -513,34 +558,50 @@ function summarizeToolGroup(calls: ToolCallDetailView[]): {
     };
   }
 
+  // Only thinking steps in this run segment.
+  if (toolCount === 0) {
+    const last = calls[calls.length - 1];
+    return {
+      title: runningCall !== undefined ? "Thinking…" : `Thought (${thoughts})`,
+      subtitle: last.subtitle,
+      icon: "thinking",
+      status: runningCall !== undefined ? "running" : "success",
+      running: runningCall !== undefined,
+    };
+  }
+
   const parts: string[] = [];
   if (reads > 0) parts.push(`${reads} ${reads === 1 ? "read" : "reads"}`);
   if (edits > 0) parts.push(`${edits} ${edits === 1 ? "edit" : "edits"}`);
-  if (cmds > 0) parts.push(`${cmds} ${cmds === 1 ? "command" : "commands"}`);
+  if (cmds > 0) parts.push(`${cmds} ${cmds === 1 ? "cmd" : "cmds"}`);
   if (searches > 0) parts.push(`${searches} ${searches === 1 ? "search" : "searches"}`);
   if (browsers > 0) parts.push(`${browsers} browser`);
   if (agents > 0) parts.push(`${agents} ${agents === 1 ? "agent" : "agents"}`);
-  const other = calls.length - (reads + edits + cmds + searches + browsers + agents);
+  const other = toolCount - (reads + edits + cmds + searches + browsers + agents);
   if (other > 0) parts.push(`${other} ${other === 1 ? "tool" : "tools"}`);
 
-  let title = `Used ${calls.length} tools`;
+  let title = `${toolCount} ${toolCount === 1 ? "tool" : "tools"}`;
   let icon: ToolCategoryIcon = "tool";
-  if (reads === calls.length) {
+  if (toolCount === 1) {
+    const onlyTool = calls.find((c) => c.icon !== "thinking") ?? calls[0];
+    title = onlyTool.title;
+    icon = onlyTool.icon;
+  } else if (reads === toolCount) {
     title = `Read ${reads} files`;
     icon = "read";
-  } else if (edits === calls.length) {
+  } else if (edits === toolCount) {
     title = `Edited ${edits} files`;
     icon = "edit";
-  } else if (cmds === calls.length) {
+  } else if (cmds === toolCount) {
     title = `Ran ${cmds} commands`;
     icon = "command";
-  } else if (searches === calls.length) {
+  } else if (searches === toolCount) {
     title = `Ran ${searches} searches`;
     icon = "search";
-  } else if (browsers === calls.length) {
+  } else if (browsers === toolCount) {
     title = `Browser · ${browsers} actions`;
     icon = "browser";
-  } else if (agents === calls.length) {
+  } else if (agents === toolCount) {
     title = `${agents} subagents`;
     icon = "agent";
   } else if (edits > 0) {
@@ -554,6 +615,43 @@ function summarizeToolGroup(calls: ToolCallDetailView[]): {
   const subtitle = runningCall !== undefined ? runningCall.title : parts.join(" · ");
   const status = runningCall !== undefined ? "running" : failedCount > 0 ? "failure" : "success";
   return { title, subtitle, icon, status, running: runningCall !== undefined };
+}
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)(?:[?#]|$)/i;
+
+function extractAttachmentViews(rawList: unknown): {
+  names: string[];
+  items: MessageAttachmentView[];
+} {
+  const names: string[] = [];
+  const items: MessageAttachmentView[] = [];
+  for (const aRaw of arr(rawList)) {
+    const a = rec(aRaw);
+    const id = str(a["id"] ?? a["attachmentId"]);
+    const name = str(a["name"] ?? a["filename"] ?? a["path"], id || "Attachment");
+    const mimeType = str(a["mimeType"] ?? a["contentType"]);
+    const type = str(a["type"]).toLowerCase();
+    const dataUrl = str(a["dataUrl"] ?? a["url"] ?? a["previewUrl"]);
+    const isImage =
+      type === "image" ||
+      mimeType.toLowerCase().startsWith("image/") ||
+      dataUrl.startsWith("data:image/") ||
+      IMAGE_EXT_RE.test(name);
+    if (name.length > 0) {
+      names.push(name);
+    }
+    if (id.length > 0 || dataUrl.length > 0 || name.length > 0) {
+      items.push({
+        id,
+        name,
+        mimeType,
+        isImage,
+        sizeBytes: num(a["sizeBytes"] ?? a["size"]),
+        dataUrl,
+      });
+    }
+  }
+  return { names, items };
 }
 
 function extractPlanTitle(markdown: string, fallback: string): string {
@@ -736,6 +834,7 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
       planId: "",
       toolCalls: pendingTools,
       attachments: [],
+      attachmentItems: [],
     });
     pendingTools = [];
     pendingToolsTime = "";
@@ -759,13 +858,8 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
         str(msg?.["role"]) ||
         (type === "user_message" ? "user" : type === "assistant_message" ? "assistant" : "system");
       const text = str(msg?.["text"]) || str(item["text"]);
-      const attachments: string[] = [];
-      for (const aRaw of arr(msg?.["attachments"] ?? item["attachments"])) {
-        const a = rec(aRaw);
-        const name = str(a["name"] ?? a["filename"] ?? a["path"]);
-        if (name.length > 0) attachments.push(name);
-      }
-      if (text.length === 0 && attachments.length === 0 && msg?.["streaming"] !== true) continue;
+      const extracted = extractAttachmentViews(msg?.["attachments"] ?? item["attachments"]);
+      if (text.length === 0 && extracted.items.length === 0 && msg?.["streaming"] !== true) continue;
       const createdAt = isoTime(msg?.["createdAt"] ?? item["updatedAt"]);
       items.push({
         id: itemId || mid || `msg-${items.length}`,
@@ -782,13 +876,13 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
         icon: "tool",
         planId: "",
         toolCalls: [],
-        attachments,
+        attachments: extracted.names,
+        attachmentItems: extracted.items,
       });
       continue;
     }
 
     if (type === "reasoning" || type === "thinking" || type === "thought" || type.includes("reason")) {
-      flushTools();
       const thoughtText =
         str(item["text"]) ||
         str(item["preview"]) ||
@@ -798,24 +892,19 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
       const streaming = st === "running" || st === "in_progress" || st === "streaming";
       if (thoughtText.length === 0 && !streaming) continue;
       if (streaming) activeToolLabel = "Thinking…";
-      const createdAt = isoTime(item["updatedAt"] ?? item["startedAt"]);
-      items.push({
-        id: itemId || `think-${items.length}`,
-        kind: "thinking",
+      pendingTools.push({
+        id: itemId || `think-${idx}`,
+        icon: "thinking",
         title: streaming ? "Thinking…" : "Thought",
         subtitle: compactText(thoughtText, 72),
-        text: thoughtText,
-        createdAt,
-        displayTime: formatShortTimestamp(createdAt),
-        streaming,
-        awaitingInput: false,
-        requestId: "",
-        toolStatus: streaming ? "running" : "success",
-        icon: "tool",
-        planId: "",
-        toolCalls: [],
-        attachments: [],
+        status: streaming ? "running" : "success",
+        command: "",
+        output: thoughtText.length > 4000 ? `${thoughtText.slice(0, 4000)}\n… (truncated)` : thoughtText,
+        filePath: "",
       });
+      if (pendingToolsTime.length === 0) {
+        pendingToolsTime = isoTime(item["updatedAt"] ?? item["startedAt"]);
+      }
       continue;
     }
 
@@ -870,6 +959,7 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
         planId: planId || itemId,
         toolCalls: [],
         attachments: [],
+        attachmentItems: [],
       });
       continue;
     }
@@ -895,6 +985,7 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
         planId: "",
         toolCalls: [],
         attachments: [],
+        attachmentItems: [],
       });
     }
   }
@@ -908,7 +999,8 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
     if (mid.length > 0 && seenMessageIds.has(mid)) continue;
     const role = str(mr["role"], "assistant");
     const text = str(mr["text"]);
-    if (text.length === 0 && mr["streaming"] !== true) continue;
+    const extracted = extractAttachmentViews(mr["attachments"]);
+    if (text.length === 0 && extracted.items.length === 0 && mr["streaming"] !== true) continue;
     const createdAt = isoTime(mr["createdAt"]);
     items.push({
       id: mid || `fallback-msg-${items.length}`,
@@ -925,7 +1017,8 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
       icon: "tool",
       planId: "",
       toolCalls: [],
-      attachments: [],
+      attachments: extracted.names,
+      attachmentItems: extracted.items,
     });
   }
 
@@ -951,6 +1044,34 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
 }
 
 // ---- Server overview (providers + usage) ----
+
+function extractUsageWindows(windowsRaw: unknown): UsageBucketView[] {
+  const buckets: UsageBucketView[] = [];
+  for (const wRaw of arr(windowsRaw)) {
+    const w = rec(wRaw);
+    const label = str(w["label"] ?? w["name"] ?? w["kind"], "Window");
+    const resetsAt = isoTime(w["resetsAt"]);
+    const rawPct = w["usedPercent"] ?? w["percentUsed"];
+    if (typeof rawPct === "number" && Number.isFinite(rawPct)) {
+      buckets.push({
+        label,
+        used: Math.max(0, Math.min(100, Math.round(rawPct))),
+        limit: 100,
+        unit: "%",
+        resetsAt,
+      });
+    } else {
+      buckets.push({
+        label,
+        used: num(w["used"]),
+        limit: Math.max(1, num(w["limit"], 100)),
+        unit: str(w["unit"], "units"),
+        resetsAt,
+      });
+    }
+  }
+  return buckets;
+}
 
 export function projectServerOverview(configRaw: unknown): ServerOverviewView {
   const cfg = rec(configRaw);
@@ -985,29 +1106,50 @@ export function projectServerOverview(configRaw: unknown): ServerOverviewView {
     }
     const defaultModel = str(p["defaultModel"]) || (models.length > 0 ? models[0].id : "");
     providers.push({ instanceId, driver, displayName, defaultModel, models });
+
+    // Extract live subscription quota windows from `provider.usageLimits.windows`!
+    const limits = rec(p["usageLimits"]);
+    const providerBuckets = extractUsageWindows(limits["windows"]);
+    if (providerBuckets.length > 0) {
+      const auth = rec(p["auth"]);
+      const accountSubtitle =
+        str(auth["email"]) || str(auth["plan"]) || str(auth["accountLabel"]) || driver;
+      usage.push({
+        provider: displayName,
+        model: accountSubtitle,
+        buckets: providerBuckets,
+      });
+    }
   }
 
   for (const srcRaw of arr(cfg["usageLimitSources"])) {
     const s = rec(srcRaw);
-    const provider = str(s["label"] ?? s["displayName"] ?? s["driver"] ?? s["providerInstanceId"], "Provider");
-    const buckets: UsageBucketView[] = [];
-    for (const wRaw of arr(s["windows"] ?? s["buckets"])) {
-      const w = rec(wRaw);
-      const label = str(w["label"] ?? w["name"] ?? w["kind"], "Window");
-      const usedPercent = num(w["usedPercent"] ?? w["percentUsed"], -1);
-      if (usedPercent >= 0) {
-        buckets.push({ label, used: Math.round(usedPercent), limit: 100, unit: "%" });
-      } else {
-        buckets.push({
-          label,
-          used: num(w["used"]),
-          limit: Math.max(1, num(w["limit"], 100)),
-          unit: str(w["unit"], "units"),
+    const srcLabel = str(s["label"] ?? s["displayName"] ?? s["driver"] ?? s["providerInstanceId"], "Provider");
+    const accounts = arr(s["accounts"]);
+    if (accounts.length > 0) {
+      for (const accRaw of accounts) {
+        const acc = rec(accRaw);
+        const accLimits = rec(acc["usageLimits"]);
+        const accBuckets = extractUsageWindows(accLimits["windows"]);
+        if (accBuckets.length > 0) {
+          const accDriver = str(acc["driver"], srcLabel);
+          const accSub = str(acc["email"] ?? acc["plan"], srcLabel);
+          usage.push({
+            provider: accDriver === srcLabel ? srcLabel : `${accDriver} (${srcLabel})`,
+            model: accSub,
+            buckets: accBuckets,
+          });
+        }
+      }
+    } else {
+      const directBuckets = extractUsageWindows(s["windows"] ?? s["buckets"] ?? rec(s["usageLimits"])["windows"]);
+      if (directBuckets.length > 0) {
+        usage.push({
+          provider: srcLabel,
+          model: str(s["planName"] ?? s["accountLabel"]),
+          buckets: directBuckets,
         });
       }
-    }
-    if (buckets.length > 0) {
-      usage.push({ provider, model: str(s["planName"] ?? s["accountLabel"]), buckets });
     }
   }
 
@@ -1016,6 +1158,109 @@ export function projectServerOverview(configRaw: unknown): ServerOverviewView {
     cwd: str(cfg["cwd"]),
     providers,
     usage,
+  };
+}
+
+export function projectUsageAnalytics(raw: unknown, days: number): UsageAnalyticsView {
+  const root = rec(raw);
+  const buckets = arr(root["buckets"]);
+  let totalCostUsd = 0;
+  let totalTokens = 0;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cacheReadTokens = 0;
+  let sessions = 0;
+
+  const byProvider = new Map<string, { costUsd: number; totalTokens: number; sessions: number }>();
+  const byModel = new Map<
+    string,
+    {
+      provider: string;
+      model: string;
+      costUsd: number;
+      totalTokens: number;
+      inputTokens: number;
+      outputTokens: number;
+      cacheReadTokens: number;
+    }
+  >();
+
+  for (const sRaw of arr(root["sources"])) {
+    const sr = rec(sRaw);
+    sessions += num(sr["distinctSessions"]);
+  }
+
+  for (const bRaw of buckets) {
+    const b = rec(bRaw);
+    const provider = str(b["provider"], "other");
+    const model = str(b["model"], "unknown");
+    const totals = rec(b["totals"]);
+    const uncached = num(totals["uncachedInputTokens"]);
+    const cached = num(totals["cachedInputTokens"]);
+    const cacheCreate = num(totals["cacheCreationTokens"]);
+    const out = num(totals["outputTokens"]);
+    const bInput = uncached + cached + cacheCreate;
+    const bTotal = bInput + out;
+    const cost = num(b["costUsd"]);
+    const bSessions = num(b["sessions"]);
+
+    totalCostUsd += cost;
+    totalTokens += bTotal;
+    inputTokens += bInput;
+    outputTokens += out;
+    cacheReadTokens += cached;
+
+    const pAcc = byProvider.get(provider) ?? { costUsd: 0, totalTokens: 0, sessions: 0 };
+    pAcc.costUsd += cost;
+    pAcc.totalTokens += bTotal;
+    pAcc.sessions += bSessions;
+    byProvider.set(provider, pAcc);
+
+    const mKey = `${provider}\0${model}`;
+    const mAcc = byModel.get(mKey) ?? {
+      provider,
+      model,
+      costUsd: 0,
+      totalTokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+    };
+    mAcc.costUsd += cost;
+    mAcc.totalTokens += bTotal;
+    mAcc.inputTokens += bInput;
+    mAcc.outputTokens += out;
+    mAcc.cacheReadTokens += cached;
+    byModel.set(mKey, mAcc);
+  }
+
+  const providers: UsageProviderBreakdownView[] = [...byProvider.entries()]
+    .map(([provider, v]) => ({
+      provider,
+      costUsd: v.costUsd,
+      totalTokens: v.totalTokens,
+      sessions: v.sessions,
+    }))
+    .sort((a, b) => (b.costUsd !== a.costUsd ? b.costUsd - a.costUsd : b.totalTokens - a.totalTokens));
+
+  const models: UsageModelBreakdownView[] = [...byModel.values()]
+    .sort((a, b) => (b.costUsd !== a.costUsd ? b.costUsd - a.costUsd : b.totalTokens - a.totalTokens))
+    .slice(0, 20);
+
+  if (sessions === 0) {
+    for (const p of providers) sessions += p.sessions;
+  }
+
+  return {
+    days,
+    totalCostUsd,
+    totalTokens,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    sessions,
+    providers,
+    models,
   };
 }
 

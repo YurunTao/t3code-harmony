@@ -5,7 +5,7 @@
  *  - Inline "Comment to Agent" composer at bottom so you can send targeted diff review feedback directly
  */
 
-import { preferencesStore, themeStore } from "t3runtime";
+import { preferencesStore, themeStore, tr } from "t3runtime";
 import type { DiffLine, FileDiff } from "./WorkspaceModels.ets";
 
 function lineColor(kind: string): string {
@@ -113,11 +113,16 @@ export struct DiffReviewView {
 
       if (this.diff === null) {
         Column({ space: 8 }) {
-          Text("No diff selected")
+          Text(tr("No diff selected", "未选择差异文件"))
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor(themeStore.p.foreground)
-          Text("Thread diffs appear automatically when the agent edits files, or tap a file in the Git tab.")
+          Text(
+            tr(
+              "Thread diffs appear automatically when the agent edits files, or tap a file in the Git tab.",
+              "当智能体修改文件时会自动展示 Diff，或在 Git 页点击文件查看。",
+            ),
+          )
             .fontSize(12)
             .fontColor(themeStore.p.muted)
             .textAlign(TextAlign.Center)
@@ -184,7 +189,7 @@ export struct DiffReviewView {
                 .alignItems(VerticalAlign.Top)
                 .backgroundColor(lineBackground(line.kind))
               }
-            }, (line: DiffLine, index: number) => `${index}:${line.kind}:${line.oldNumber}:${line.newNumber}`)
+            }, (line: DiffLine, index: number) => `${index}:${line.kind}:${line.oldNumber}:${line.newNumber}:${preferencesStore.diffColorScheme}:${preferencesStore.codeWordBreak ? 1 : 0}:${themeStore.appearance}`)
           }
           .layoutWeight(1)
           .width("100%")
@@ -193,7 +198,7 @@ export struct DiffReviewView {
 
         // Inline review comment bar
         Row({ space: 8 }) {
-          TextInput({ placeholder: "Comment on this file to agent…", text: this.reviewNote })
+          TextInput({ placeholder: tr("Comment on this file to agent…", "针对该文件给智能体留言…"), text: this.reviewNote })
             .layoutWeight(1)
             .height(38)
             .fontSize(13)
@@ -207,7 +212,7 @@ export struct DiffReviewView {
             .onSubmit(() => {
               this.sendReviewNote();
             })
-          Button("Send")
+          Button(tr("Send", "发送"))
             .fontSize(12)
             .height(38)
             .borderRadius(12)

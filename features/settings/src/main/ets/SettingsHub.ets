@@ -9,9 +9,12 @@
  */
 
 import {
+  activeLanguage,
   CloudStore,
+  preferencesStore,
   ServerSettingsStore,
   themeStore,
+  tr,
   type EnvironmentSummary,
   type PairingInput,
   type ProjectRow,
@@ -73,14 +76,22 @@ interface SettingsMenuItem {
   readonly id: SettingsPageId;
   readonly group: string;
   readonly icon: string;
-  readonly title: string;
+  readonly enTitle: string;
+  readonly zhTitle: string;
   readonly keywords: string;
   readonly requiresServer: boolean;
 }
 
+interface SettingsDisplayItem {
+  readonly id: SettingsPageId;
+  readonly icon: string;
+  readonly title: string;
+}
+
 interface SettingsGroupBucket {
-  readonly group: string;
-  readonly items: SettingsMenuItem[];
+  readonly groupKey: string;
+  readonly groupTitle: string;
+  readonly items: SettingsDisplayItem[];
 }
 
 const MENU_ITEMS: SettingsMenuItem[] = [
@@ -89,7 +100,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "account",
     group: "Connections",
     icon: "👤",
-    title: "T3 Account",
+    enTitle: "T3 Account",
+    zhTitle: "T3 账号",
     keywords: "account t3 connect google github email login sign in sign out clerk cloud 账号 登录 谷歌 云端",
     requiresServer: false,
   },
@@ -97,7 +109,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "environments",
     group: "Connections",
     icon: "💻",
-    title: "Environments",
+    enTitle: "Environments",
+    zhTitle: "连接环境",
     keywords: "environments servers pair local lan tailscale qr host code 环境 服务器 配对 扫码 电脑",
     requiresServer: false,
   },
@@ -105,7 +118,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "notifications",
     group: "Connections",
     icon: "🔔",
-    title: "Notifications",
+    enTitle: "Notifications",
+    zhTitle: "通知提醒",
     keywords: "notifications push alerts sound live activity banner 通知 提醒 声音 推送",
     requiresServer: false,
   },
@@ -115,7 +129,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "general",
     group: "Preferences",
     icon: "⚙",
-    title: "General",
+    enTitle: "General",
+    zhTitle: "通用",
     keywords: "general language locale project grouping working section confirm timestamp 通用 语言 分组 确认 时间",
     requiresServer: false,
   },
@@ -123,7 +138,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "appearance",
     group: "Preferences",
     icon: "🎨",
-    title: "Appearance",
+    enTitle: "Appearance",
+    zhTitle: "外观与主题",
     keywords: "appearance theme dark light color font size code diff terminal tool calls zen usage math 外观 主题 深色 浅色 字体 终端 工具",
     requiresServer: false,
   },
@@ -131,7 +147,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "thread-rows",
     group: "Preferences",
     icon: "☰",
-    title: "Thread rows",
+    enTitle: "Thread rows",
+    zhTitle: "会话列表行样式",
     keywords: "thread rows list layout density height branch monogram model pr 会话列表 行高 密度 标签 分支",
     requiresServer: false,
   },
@@ -139,7 +156,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "navigation-tabs",
     group: "Preferences",
     icon: "▤",
-    title: "Navigation tabs",
+    enTitle: "Navigation tabs",
+    zhTitle: "导航栏标签",
     keywords: "navigation tabs bottom bar order hide reorder 导航栏 底部标签 排序 隐藏",
     requiresServer: false,
   },
@@ -147,7 +165,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "chat",
     group: "Preferences",
     icon: "💬",
-    title: "Chat",
+    enTitle: "Chat",
+    zhTitle: "对话交互",
     keywords: "chat follow-up queue steer attachments resize image haptics vibration effort width 聊天 队列 引导 附件 图片 震动 宽度",
     requiresServer: false,
   },
@@ -155,7 +174,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "keyboard",
     group: "Preferences",
     icon: "⌨",
-    title: "Keyboard",
+    enTitle: "Keyboard",
+    zhTitle: "键盘与快捷键",
     keywords: "keyboard return enter send newline shortcuts hardware 键盘 回车 发送 换行 快捷键",
     requiresServer: false,
   },
@@ -163,7 +183,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "voice",
     group: "Preferences",
     icon: "🎙",
-    title: "Voice",
+    enTitle: "Voice",
+    zhTitle: "语音与朗读",
     keywords: "voice microphone dictation transcription speech read aloud vocabulary 语音 麦克风 听写 朗读 词汇",
     requiresServer: false,
   },
@@ -173,7 +194,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "providers",
     group: "Agents",
     icon: "🤖",
-    title: "Providers",
+    enTitle: "Providers",
+    zhTitle: "模型提供商",
     keywords: "providers codex claude gemini antigravity opencode grok auth sign in 模型 提供商 账号 授权",
     requiresServer: true,
   },
@@ -181,7 +203,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "threads",
     group: "Agents",
     icon: "⚡",
-    title: "Threads",
+    enTitle: "Threads",
+    zhTitle: "服务端会话策略",
     keywords: "threads default workspace permissions streaming browser auto-settle usage limits resume snooze 线程 默认权限 流式 自动归档",
     requiresServer: true,
   },
@@ -189,7 +212,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "scheduled-tasks",
     group: "Agents",
     icon: "⏰",
-    title: "Scheduled tasks",
+    enTitle: "Scheduled tasks",
+    zhTitle: "定时任务",
     keywords: "scheduled tasks automations cron daily interval webhook 定时任务 自动化 计划任务",
     requiresServer: true,
   },
@@ -197,7 +221,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "mcp-tools",
     group: "Agents",
     icon: "🧩",
-    title: "MCP & Tools",
+    enTitle: "MCP & Tools",
+    zhTitle: "MCP 与工具",
     keywords: "mcp gateway servers tools skills plugins 工具 技能 插件",
     requiresServer: true,
   },
@@ -207,7 +232,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "projects",
     group: "Code",
     icon: "📁",
-    title: "Projects",
+    enTitle: "Projects",
+    zhTitle: "项目管理",
     keywords: "projects folders checkouts add rename pin remove 项目 目录 工作区",
     requiresServer: true,
   },
@@ -215,7 +241,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "source-control",
     group: "Code",
     icon: "⎇",
-    title: "Source control & issues",
+    enTitle: "Source control & issues",
+    zhTitle: "源码管理与议题",
     keywords: "source control git pull requests merge squash rebase credits auto pull ghq clone review guide 版本控制 合并 拉取 克隆",
     requiresServer: true,
   },
@@ -223,7 +250,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "worktrees",
     group: "Code",
     icon: "🌿",
-    title: "Worktrees",
+    enTitle: "Worktrees",
+    zhTitle: "工作树 (Worktrees)",
     keywords: "worktrees branch naming prefix semantic custom submodules origin remote 工作树 分支命名 前缀 子模块",
     requiresServer: true,
   },
@@ -233,7 +261,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "maintenance",
     group: "System",
     icon: "🛠",
-    title: "Maintenance",
+    enTitle: "Maintenance",
+    zhTitle: "维护与运行",
     keywords: "maintenance updates restart keep awake device approval preview tunnel 维护 更新 重启 防休眠 隧道 审批",
     requiresServer: true,
   },
@@ -241,7 +270,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "labs",
     group: "System",
     icon: "⚗",
-    title: "Labs",
+    enTitle: "Labs",
+    zhTitle: "实验室",
     keywords: "labs beta experimental boring sidebar thread groups fast worktree compaction workflows feedback 实验 测试 功能",
     requiresServer: false,
   },
@@ -249,7 +279,8 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "archive",
     group: "System",
     icon: "📦",
-    title: "Archive",
+    enTitle: "Archive",
+    zhTitle: "已归档会话",
     keywords: "archive archived threads restore unarchive delete 归档 恢复 已归档",
     requiresServer: true,
   },
@@ -257,13 +288,31 @@ const MENU_ITEMS: SettingsMenuItem[] = [
     id: "about",
     group: "System",
     icon: "ⓘ",
-    title: "About",
+    enTitle: "About",
+    zhTitle: "关于与诊断",
     keywords: "about version storage cache clear diagnostics log licenses legal privacy 关于 版本 缓存 存储 诊断 许可证 隐私",
     requiresServer: false,
   },
 ];
 
 const GROUP_ORDER: string[] = ["Connections", "Preferences", "Agents", "Code", "System"];
+
+function localizedGroupTitle(group: string): string {
+  if (group === "Connections") return tr("Connections", "连接");
+  if (group === "Preferences") return tr("Preferences", "偏好设置");
+  if (group === "Agents") return tr("Agents", "智能体");
+  if (group === "Code") return tr("Code", "代码仓库");
+  if (group === "System") return tr("System", "系统");
+  return group;
+}
+
+function languageBadgeLabel(code: string): string {
+  if (code === "zh-CN") return "简体中文";
+  if (code === "en") return "English";
+  if (code === "ja") return "日本語";
+  if (code === "ko") return "한국어";
+  return tr("System", "跟随系统");
+}
 
 @ComponentV2
 export struct SettingsHub {
@@ -322,10 +371,10 @@ export struct SettingsHub {
   private pageTitle(id: SettingsPageId): string {
     for (let i = 0; i < MENU_ITEMS.length; i++) {
       if (MENU_ITEMS[i].id === id) {
-        return MENU_ITEMS[i].title;
+        return tr(MENU_ITEMS[i].enTitle, MENU_ITEMS[i].zhTitle);
       }
     }
-    return "Settings";
+    return tr("Settings", "设置");
   }
 
   private detailBadge(id: SettingsPageId): string {
@@ -333,11 +382,14 @@ export struct SettingsHub {
       return this.cloudStore.account !== null
         ? this.cloudStore.account.email.length > 0
           ? this.cloudStore.account.email
-          : "Signed in"
-        : "Sign in";
+          : tr("Signed in", "已登录")
+        : tr("Sign in", "去登录");
     }
     if (id === "environments") {
       return `${this.environments.length}`;
+    }
+    if (id === "general") {
+      return languageBadgeLabel(preferencesStore.language);
     }
     if (id === "appearance") {
       for (let i = 0; i < themeStore.options.length; i++) {
@@ -364,26 +416,38 @@ export struct SettingsHub {
 
   @Computed
   get filteredGroups(): SettingsGroupBucket[] {
+    const _lang = activeLanguage();
     const q = this.searchQuery.trim().toLowerCase();
     const out: SettingsGroupBucket[] = [];
     for (let g = 0; g < GROUP_ORDER.length; g++) {
       const groupName = GROUP_ORDER[g];
-      const matched: SettingsMenuItem[] = [];
+      const groupTitle = localizedGroupTitle(groupName);
+      const matched: SettingsDisplayItem[] = [];
       for (let i = 0; i < MENU_ITEMS.length; i++) {
         const item = MENU_ITEMS[i];
         if (item.group !== groupName) continue;
+        const localizedTitle = tr(item.enTitle, item.zhTitle);
         if (
           q.length === 0 ||
-          item.title.toLowerCase().includes(q) ||
+          item.enTitle.toLowerCase().includes(q) ||
+          item.zhTitle.toLowerCase().includes(q) ||
           item.keywords.toLowerCase().includes(q) ||
-          item.group.toLowerCase().includes(q)
+          groupName.toLowerCase().includes(q) ||
+          groupTitle.toLowerCase().includes(q)
         ) {
-          matched.push(item);
+          matched.push({
+            id: item.id,
+            icon: item.icon,
+            title: localizedTitle,
+          });
         }
       }
       if (matched.length > 0) {
-        out.push({ group: groupName, items: matched });
+        out.push({ groupKey: groupName, groupTitle, items: matched });
       }
+    }
+    if (_lang.length < 0) {
+      return out;
     }
     return out;
   }
@@ -393,7 +457,7 @@ export struct SettingsHub {
     Column({ space: 0 }) {
       // Search bar
       Row() {
-        TextInput({ placeholder: "Search settings…", text: this.searchQuery })
+        TextInput({ placeholder: tr("Search settings…", "搜索设置项…"), text: this.searchQuery })
           .width("100%")
           .height(36)
           .fontSize(14)
@@ -411,33 +475,43 @@ export struct SettingsHub {
       Scroll() {
         Column({ space: 16 }) {
           if (this.filteredGroups.length === 0) {
-            SettingsNote({ text: `No settings match "${this.searchQuery.trim()}".` })
+            SettingsNote({
+              text: tr(
+                `No settings match "${this.searchQuery.trim()}".`,
+                `未找到匹配「${this.searchQuery.trim()}」的设置项。`,
+              ),
+            })
           } else {
-            ForEach(this.filteredGroups, (bucket: SettingsGroupBucket) => {
-              SettingsSection({
-                title: bucket.group
-              }) {
-                ForEach(
-                  bucket.items,
-                  (item: SettingsMenuItem, idx: number) => {
-                    SettingsNavRow({
-                      icon: item.icon,
-                      title: item.title,
-                      detail: this.detailBadge(item.id),
-                      selected: isSplit && this.resolvedPage() === item.id,
-                      disabled: false,
-                      showChevron: !isSplit,
-                      showDivider: idx < bucket.items.length - 1,
-                      onTap: () => {
-                        this.openPage(item.id);
-                      },
-                    })
-                  },
-                  (item: SettingsMenuItem) =>
-                    `${item.id}-${isSplit && this.resolvedPage() === item.id ? 1 : 0}-${this.detailBadge(item.id)}`,
-                )
-              }
-            }, (bucket: SettingsGroupBucket) => `${bucket.group}-${bucket.items.length}-${this.searchQuery}-${this.activePage}-${this.environments.length}-${themeStore.themeId}`)
+            ForEach(
+              this.filteredGroups,
+              (bucket: SettingsGroupBucket) => {
+                SettingsSection({
+                  title: bucket.groupTitle,
+                }) {
+                  ForEach(
+                    bucket.items,
+                    (item: SettingsDisplayItem, idx: number) => {
+                      SettingsNavRow({
+                        icon: item.icon,
+                        title: item.title,
+                        detail: this.detailBadge(item.id),
+                        selected: isSplit && this.resolvedPage() === item.id,
+                        disabled: false,
+                        showChevron: !isSplit,
+                        showDivider: idx < bucket.items.length - 1,
+                        onTap: () => {
+                          this.openPage(item.id);
+                        },
+                      })
+                    },
+                    (item: SettingsDisplayItem) =>
+                      `${item.id}-${item.title}-${isSplit && this.resolvedPage() === item.id ? 1 : 0}-${this.detailBadge(item.id)}`,
+                  )
+                }
+              },
+              (bucket: SettingsGroupBucket) =>
+                `${bucket.groupKey}-${bucket.groupTitle}-${bucket.items.length}-${this.searchQuery}-${this.activePage}-${this.environments.length}-${themeStore.themeId}-${preferencesStore.language}-${activeLanguage()}`,
+            )
           }
         }
         .width("100%")
@@ -463,7 +537,7 @@ export struct SettingsHub {
       // Detail header
       Row({ space: 10 }) {
         if (showBackBar) {
-          Button("← Settings")
+          Button(tr("← Settings", "← 设置"))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .height(32)
@@ -484,7 +558,7 @@ export struct SettingsHub {
           .layoutWeight(1)
 
         if (this.serverStore.saving) {
-          Text("Saving…")
+          Text(tr("Saving…", "保存中…"))
             .fontSize(12)
             .fontColor(themeStore.p.primary)
         }

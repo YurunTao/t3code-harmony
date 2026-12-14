@@ -51,6 +51,7 @@ export interface UsageBucket {
   readonly used: number;
   readonly limit: number;
   readonly unit: string;
+  readonly resetsAt: string;
 }
 
 export interface UsageSummary {

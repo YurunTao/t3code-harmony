@@ -5,7 +5,7 @@
  */
 
 import { webview } from "@kit.ArkWeb";
-import { themeStore } from "t3runtime";
+import { themeStore, tr } from "t3runtime";
 
 @ComponentV2
 export struct TerminalView {
@@ -28,12 +28,12 @@ export struct TerminalView {
   build() {
     Column() {
       Row({ space: 6 }) {
-        Text(this.connected ? "● PTY Connected" : "○ PTY Disconnected")
+        Text(this.connected ? tr("● PTY Connected", "● 终端已连接") : tr("○ PTY Disconnected", "○ 终端未连接"))
           .fontSize(12)
           .fontColor(this.connected ? "#22c55e" : themeStore.textMuted)
           .layoutWeight(1)
         if (!this.connected) {
-          Button("Connect")
+          Button(tr("Connect", "连接"))
             .fontSize(11)
             .height(26)
             .backgroundColor(themeStore.accent)
@@ -42,7 +42,7 @@ export struct TerminalView {
               this.onConnect();
             })
         }
-        Button("Clear")
+        Button(tr("Clear", "清空"))
           .fontSize(11)
           .height(26)
           .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
@@ -127,7 +127,7 @@ export struct TerminalView {
       .padding({ left: 8, right: 8, top: 6, bottom: 4 })
 
       Row({ space: 6 }) {
-        TextInput({ placeholder: "Command…", text: this.commandLine })
+        TextInput({ placeholder: tr("Command…", "输入命令…"), text: this.commandLine })
           .layoutWeight(1)
           .fontSize(13)
           .fontFamily("monospace")
