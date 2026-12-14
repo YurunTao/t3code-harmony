@@ -113,6 +113,7 @@ export type {
   ProviderInfoView,
   ProviderModelView,
   PullRequestView,
+  QueuedRunView,
   ScheduledTaskView,
   ScheduledTasksWatcher,
   SendMessageOptions,

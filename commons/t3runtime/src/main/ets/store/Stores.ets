@@ -13,6 +13,7 @@ import {
   type ModelSelectionInput,
   type OAuthStartResult,
   type PendingRuntimeRequestView,
+  type QueuedRunView,
   type SendMessageOptions,
   type ServerOverviewView,
   type ShellView,
@@ -528,6 +529,11 @@ export class ThreadStore {
   @Trace activeRunId: string = "";
   @Trace activeToolLabel: string = "";
   @Trace pendingRequests: PendingRuntimeRequestView[] = [];
+  @Trace queuedRuns: QueuedRunView[] = [];
+  @Trace queueHeld: boolean = false;
+  @Trace canSendQueuedNow: boolean = false;
+  @Trace canPromoteQueuedToSteer: boolean = false;
+  @Trace queueBusyRunId: string = "";
   @Trace error: string | null = null;
   @Trace revision: number = 0;
 
@@ -560,6 +566,10 @@ export class ThreadStore {
       this.activeRunId = next.activeRunId;
       this.activeToolLabel = next.activeToolLabel;
       this.pendingRequests = next.pendingRequests.slice();
+      this.queuedRuns = next.queuedRuns !== undefined ? next.queuedRuns.slice() : [];
+      this.queueHeld = next.queueHeld === true;
+      this.canSendQueuedNow = next.canSendQueuedNow === true;
+      this.canPromoteQueuedToSteer = next.canPromoteQueuedToSteer === true;
       this.revision += 1;
     });
     runtime.visitThread(environmentId, threadId).catch(() => undefined);
@@ -637,6 +647,107 @@ export class ThreadStore {
     });
   }
 
+  sendQueuedNow(runId: string): void {
+    const runtime = this.runtime;
+    if (runtime === null || runId.length === 0 || this.queueBusyRunId.length > 0) {
+      return;
+    }
+    this.error = null;
+    this.queueBusyRunId = runId;
+    const action =
+      this.canSendQueuedNow
+        ? runtime.resumeThreadQueue(this.environmentId, this.threadId, runId)
+        : this.activeRunId.length > 0
+          ? runtime.promoteQueuedRun(this.environmentId, this.threadId, runId, this.activeRunId)
+          : runtime.resumeThreadQueue(this.environmentId, this.threadId, runId);
+    action
+      .catch((error: Error) => {
+        this.error = error instanceof Error ? error.message : String(error);
+      })
+      .finally(() => {
+        if (this.queueBusyRunId === runId) {
+          this.queueBusyRunId = "";
+        }
+      });
+  }
+
+  resumeQueue(): void {
+    const runtime = this.runtime;
+    if (runtime === null || this.queueBusyRunId.length > 0) {
+      return;
+    }
+    this.error = null;
+    this.queueBusyRunId = "__resume__";
+    runtime
+      .resumeThreadQueue(this.environmentId, this.threadId)
+      .catch((error: Error) => {
+        this.error = error instanceof Error ? error.message : String(error);
+      })
+      .finally(() => {
+        if (this.queueBusyRunId === "__resume__") {
+          this.queueBusyRunId = "";
+        }
+      });
+  }
+
+  removeQueuedRun(runId: string): void {
+    const runtime = this.runtime;
+    if (runtime === null || runId.length === 0 || this.queueBusyRunId.length > 0) {
+      return;
+    }
+    this.error = null;
+    this.queueBusyRunId = runId;
+    runtime
+      .cancelQueuedRun(this.environmentId, this.threadId, runId)
+      .catch((error: Error) => {
+        this.error = error instanceof Error ? error.message : String(error);
+      })
+      .finally(() => {
+        if (this.queueBusyRunId === runId) {
+          this.queueBusyRunId = "";
+        }
+      });
+  }
+
+  reorderQueuedRun(runId: string, beforeRunId: string | null): void {
+    const runtime = this.runtime;
+    if (runtime === null || runId.length === 0 || this.queueBusyRunId.length > 0) {
+      return;
+    }
+    this.error = null;
+    this.queueBusyRunId = runId;
+    runtime
+      .reorderQueuedRun(this.environmentId, this.threadId, runId, beforeRunId)
+      .catch((error: Error) => {
+        this.error = error instanceof Error ? error.message : String(error);
+      })
+      .finally(() => {
+        if (this.queueBusyRunId === runId) {
+          this.queueBusyRunId = "";
+        }
+      });
+  }
+
+  editQueuedRun(runId: string, text: string): void {
+    const runtime = this.runtime;
+    const trimmed = text.trim();
+    if (runtime === null || runId.length === 0 || trimmed.length === 0 || this.queueBusyRunId.length > 0) {
+      return;
+    }
+    this.error = null;
+    this.queueBusyRunId = runId;
+    runtime
+      .editQueuedRun(this.environmentId, this.threadId, runId, trimmed)
+      .catch((error: Error) => {
+        this.error = error instanceof Error ? error.message : String(error);
+      })
+      .finally(() => {
+        if (this.queueBusyRunId === runId) {
+          this.queueBusyRunId = "";
+        }
+      });
+  }
+
   respondApproval(requestId: string, decision: string, feedback?: string): void {
     const runtime = this.runtime;
     if (runtime === null || requestId.length === 0) {
@@ -692,6 +803,11 @@ export class ThreadStore {
     this.activeRunId = "";
     this.activeToolLabel = "";
     this.pendingRequests = [];
+    this.queuedRuns = [];
+    this.queueHeld = false;
+    this.canSendQueuedNow = false;
+    this.canPromoteQueuedToSteer = false;
+    this.queueBusyRunId = "";
     this.error = null;
   }
 }

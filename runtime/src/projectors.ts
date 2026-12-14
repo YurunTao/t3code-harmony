@@ -155,6 +155,16 @@ export interface PendingRuntimeRequestView {
   readonly questions: PendingUserQuestionView[];
 }
 
+export interface QueuedRunView {
+  readonly runId: string;
+  readonly messageId: string;
+  readonly text: string;
+  readonly attachmentCount: number;
+  readonly queuePosition: number;
+  readonly createdAt: string;
+  readonly startsOwnTurn: boolean;
+}
+
 export interface ThreadView {
   readonly id: string;
   readonly title: string;
@@ -173,6 +183,10 @@ export interface ThreadView {
   readonly interactionMode: string;
   readonly items: ThreadTimelineItem[];
   readonly pendingRequests: PendingRuntimeRequestView[];
+  readonly queuedRuns: QueuedRunView[];
+  readonly queueHeld: boolean;
+  readonly canSendQueuedNow: boolean;
+  readonly canPromoteQueuedToSteer: boolean;
 }
 
 export interface EffortChoiceView {
@@ -758,24 +772,84 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
   }
 
   let activeRunId = "";
+  let activeRunStatus = "";
   const runs = arr(proj["runs"]);
   for (let i = runs.length - 1; i >= 0; i--) {
     const r = rec(runs[i]);
     const st = str(r["status"]).toLowerCase();
-    if (st === "running" || st === "queued" || st === "waiting" || st === "preparing") {
+    if (st === "running" || st === "starting" || st === "preparing" || st === "waiting" || st === "interrupting") {
       isRunning = true;
       activeRunId = str(r["id"]);
+      activeRunStatus = st;
       break;
     }
   }
 
-  // Index messages by id for turnItems that reference `messageId`.
+  // Index messages by id for turnItems and queued runs that reference `messageId`.
   const messagesById = new Map<string, Rec>();
   const rawMessages = arr(proj["messages"]);
   for (const m of rawMessages) {
     const mr = rec(m);
     const mid = str(mr["id"]);
     if (mid.length > 0) messagesById.set(mid, mr);
+  }
+
+  // Derive user-queued runs matching upstream `deriveThreadQueueWorkflowState`:
+  // status === "queued", excluding automatic delegatedCompletion/notification triggers.
+  const queuedRunMessageIds = new Set<string>();
+  const queuedCandidates: Array<{ run: Rec; sortPos: number; sortOrd: number }> = [];
+  let queueHeld = false;
+  for (let i = 0; i < runs.length; i++) {
+    const r = rec(runs[i]);
+    if (str(r["status"]).toLowerCase() !== "queued") continue;
+    if (r["queueHeld"] === true) queueHeld = true;
+    const msgId = str(r["userMessageId"]);
+    const linkedMsg = msgId.length > 0 ? messagesById.get(msgId) : undefined;
+    if (linkedMsg !== undefined) {
+      if (linkedMsg["delegatedCompletion"] !== undefined || linkedMsg["notification"] !== undefined) {
+        continue;
+      }
+      const txt = str(linkedMsg["text"]);
+      if (isSyntheticBackgroundNotice(r, linkedMsg, txt)) {
+        continue;
+      }
+    }
+    const ord = num(r["ordinal"], i);
+    const pos = typeof r["queuePosition"] === "number" ? (r["queuePosition"] as number) : ord;
+    queuedCandidates.push({ run: r, sortPos: pos, sortOrd: ord });
+    if (msgId.length > 0) queuedRunMessageIds.add(msgId);
+  }
+  queuedCandidates.sort((a, b) => a.sortPos - b.sortPos || a.sortOrd - b.sortOrd);
+  const queuedRuns: QueuedRunView[] = queuedCandidates.map(({ run, sortPos }) => {
+    const runId = str(run["id"]);
+    const messageId = str(run["userMessageId"]);
+    const linkedMsg = messageId.length > 0 ? messagesById.get(messageId) : undefined;
+    const msgCtx = linkedMsg !== undefined ? rec(linkedMsg["context"]) : {};
+    const guestCtx = rec(msgCtx["guest"]);
+    const text =
+      str(guestCtx["text"]) ||
+      (linkedMsg !== undefined ? str(linkedMsg["text"]) : "") ||
+      "";
+    const attachmentCount = linkedMsg !== undefined ? arr(linkedMsg["attachments"]).length : 0;
+    const createdAt = isoTime(run["createdAt"] ?? linkedMsg?.["createdAt"]);
+    const startsOwnTurn = run["freshContext"] === true || run["outputSchema"] !== undefined;
+    return {
+      runId,
+      messageId,
+      text,
+      attachmentCount,
+      queuePosition: sortPos,
+      createdAt,
+      startsOwnTurn,
+    };
+  });
+  const canSendQueuedNow =
+    activeRunId.length === 0 && thread["archivedAt"] == null && thread["deletedAt"] == null;
+  const canPromoteQueuedToSteer =
+    activeRunId.length > 0 &&
+    (activeRunStatus === "running" || activeRunStatus === "preparing" || activeRunStatus === "starting");
+  if (activeRunId.length === 0 && queuedRuns.length > 0 && queueHeld) {
+    isRunning = false;
   }
 
   // Index plans by id.
@@ -1094,7 +1168,7 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
     for (const m of rawMessages) {
       const mr = rec(m);
       const mid = str(mr["id"]);
-      if (mid.length > 0 && seenMessageIds.has(mid)) continue;
+      if (mid.length > 0 && (seenMessageIds.has(mid) || queuedRunMessageIds.has(mid))) continue;
       const role = str(mr["role"], "assistant");
       const text = str(mr["text"]);
       const extracted = extractAttachmentViews(mr["attachments"]);
@@ -1140,6 +1214,10 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
     interactionMode,
     items,
     pendingRequests,
+    queuedRuns,
+    queueHeld,
+    canSendQueuedNow,
+    canPromoteQueuedToSteer,
   };
 }
 

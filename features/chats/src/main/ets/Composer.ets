@@ -14,6 +14,7 @@ import {
   themeStore,
   tr,
   voiceInputManager,
+  type QueuedRunView,
 } from "t3runtime";
 import { breakpointStore } from "uikit";
 
@@ -42,10 +43,13 @@ export struct Composer {
   @Param effortLabel: string = "";
   @Param interactionMode: string = "default";
   @Param runtimeMode: string = "full-access";
+  @Param editingQueuedRun: QueuedRunView | null = null;
   @Event onSend: (text: string) => void = (): void => {};
   @Event onStop: () => void = (): void => {};
   @Event onOpenModelPicker: () => void = (): void => {};
   @Event onTogglePlanMode: () => void = (): void => {};
+  @Event onSaveQueuedEdit: (runId: string, text: string) => void = (): void => {};
+  @Event onCancelQueuedEdit: () => void = (): void => {};
 
   @Local draft: string = "";
   @Local listening: boolean = false;
@@ -53,6 +57,8 @@ export struct Composer {
 
   private baseDraftBeforeVoice: string = "";
   private syncedThreadId: string = "";
+  private activeEditRunId: string = "";
+  private stashedDraftBeforeEdit: string = "";
 
   aboutToAppear(): void {
     this.loadDraftForThread(this.threadId);
@@ -64,7 +70,8 @@ export struct Composer {
       this.listening = false;
     }
     if (this.syncedThreadId.length > 0) {
-      composerDraftStore.setDraft(this.syncedThreadId, this.draft);
+      const toPersist = this.activeEditRunId.length > 0 ? this.stashedDraftBeforeEdit : this.draft;
+      composerDraftStore.setDraft(this.syncedThreadId, toPersist);
       composerDraftStore.flushNow();
     }
   }
@@ -76,10 +83,29 @@ export struct Composer {
       this.listening = false;
     }
     if (this.syncedThreadId.length > 0) {
-      composerDraftStore.setDraft(this.syncedThreadId, this.draft);
+      const toPersist = this.activeEditRunId.length > 0 ? this.stashedDraftBeforeEdit : this.draft;
+      composerDraftStore.setDraft(this.syncedThreadId, toPersist);
     }
+    this.activeEditRunId = "";
+    this.stashedDraftBeforeEdit = "";
     this.voiceError = "";
     this.loadDraftForThread(this.threadId);
+  }
+
+  @Monitor("editingQueuedRun")
+  onEditingQueuedRunChanged(): void {
+    const next = this.editingQueuedRun;
+    if (next !== null) {
+      if (this.activeEditRunId.length === 0) {
+        this.stashedDraftBeforeEdit = this.draft;
+      }
+      this.activeEditRunId = next.runId;
+      this.draft = next.text;
+    } else if (this.activeEditRunId.length > 0) {
+      this.activeEditRunId = "";
+      this.draft = this.stashedDraftBeforeEdit;
+      this.stashedDraftBeforeEdit = "";
+    }
   }
 
   private loadDraftForThread(tid: string): void {
@@ -89,7 +115,7 @@ export struct Composer {
 
   private updateDraft(next: string): void {
     this.draft = next;
-    if (this.threadId.length > 0) {
+    if (this.threadId.length > 0 && this.activeEditRunId.length === 0) {
       composerDraftStore.setDraft(this.threadId, next);
     }
   }
@@ -103,9 +129,30 @@ export struct Composer {
     if (text.length === 0) {
       return;
     }
+    if (this.editingQueuedRun !== null) {
+      const runId = this.editingQueuedRun.runId;
+      this.activeEditRunId = "";
+      this.draft = this.stashedDraftBeforeEdit;
+      this.stashedDraftBeforeEdit = "";
+      this.voiceError = "";
+      this.onSaveQueuedEdit(runId, text);
+      return;
+    }
     this.onSend(text);
     this.voiceError = "";
     this.updateDraft("");
+  }
+
+  private inputPlaceholder(): string {
+    if (this.editingQueuedRun !== null) {
+      return tr("Edit queued message…", "编辑排队消息内容…");
+    }
+    if (this.isRunning) {
+      return preferencesStore.followUpBehavior === "steer"
+        ? tr("Steer the running agent…", "输入消息，实时引导当前智能体…")
+        : tr("Queue a follow-up message…", "输入消息，当前回合结束后自动执行…");
+    }
+    return tr("Ask anything…", "输入消息…");
   }
 
   private toggleVoice(): void {
@@ -209,8 +256,32 @@ export struct Composer {
         .backgroundColor(themeStore.p.dangerBackground)
       }
 
+      if (this.editingQueuedRun !== null) {
+        Row({ space: 8 }) {
+          Text(tr("✎ Editing queued message", "✎ 正在编辑排队消息"))
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(themeStore.p.primary)
+            .layoutWeight(1)
+          Button(tr("Cancel", "取消"))
+            .fontSize(11)
+            .height(24)
+            .padding({ left: 8, right: 8, top: 0, bottom: 0 })
+            .borderRadius(10)
+            .backgroundColor(themeStore.p.cardAlt)
+            .fontColor(themeStore.p.muted)
+            .onClick(() => {
+              this.onCancelQueuedEdit();
+            })
+        }
+        .width("100%")
+        .padding({ left: 12, right: 10, top: 6, bottom: 6 })
+        .borderRadius(14)
+        .backgroundColor(`${themeStore.p.primary}1A`)
+      }
+
       Column({ space: 6 }) {
-        TextArea({ placeholder: tr("Ask anything…", "输入消息…"), text: this.draft })
+        TextArea({ placeholder: this.inputPlaceholder(), text: this.draft })
           .width("100%")
           .constraintSize({ minHeight: 40, maxHeight: 132 })
           .fontSize(themeStore.bodyFontSize)
@@ -272,17 +343,37 @@ export struct Composer {
               this.onTogglePlanMode();
             })
 
-          // Runtime mode indicator chip (also opens picker)
-          Button(shortRuntimeLabel(this.runtimeMode))
-            .fontSize(11)
-            .height(30)
-            .padding({ left: 8, right: 8, top: 0, bottom: 0 })
-            .borderRadius(15)
-            .backgroundColor(themeStore.p.cardAlt)
-            .fontColor(themeStore.p.muted)
-            .onClick(() => {
-              this.onOpenModelPicker();
-            })
+          // Runtime mode indicator chip (or live Queue / Steer switcher while agent is running)
+          if (this.isRunning && this.editingQueuedRun === null) {
+            Button(
+              preferencesStore.followUpBehavior === "steer"
+                ? tr("Steer", "实时引导")
+                : tr("Queue", "排队发送"),
+            )
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .height(30)
+              .padding({ left: 8, right: 8, top: 0, bottom: 0 })
+              .borderRadius(15)
+              .backgroundColor(`${themeStore.p.working}22`)
+              .fontColor(themeStore.p.working)
+              .onClick(() => {
+                preferencesStore.followUpBehavior =
+                  preferencesStore.followUpBehavior === "steer" ? "queue" : "steer";
+                preferencesStore.persist();
+              })
+          } else {
+            Button(shortRuntimeLabel(this.runtimeMode))
+              .fontSize(11)
+              .height(30)
+              .padding({ left: 8, right: 8, top: 0, bottom: 0 })
+              .borderRadius(15)
+              .backgroundColor(themeStore.p.cardAlt)
+              .fontColor(themeStore.p.muted)
+              .onClick(() => {
+                this.onOpenModelPicker();
+              })
+          }
 
           Blank()
 
@@ -314,9 +405,9 @@ export struct Composer {
               })
           }
 
-          // Send button (enabled when draft has text, or always visible when idle)
-          if (!this.isRunning || this.hasDraft()) {
-            Button("↑")
+          // Send (or Save queued edit) button
+          if (!this.isRunning || this.hasDraft() || this.editingQueuedRun !== null) {
+            Button(this.editingQueuedRun !== null ? "✓" : "↑")
               .fontSize(17)
               .fontWeight(FontWeight.Bold)
               .width(34)

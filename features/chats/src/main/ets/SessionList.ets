@@ -359,6 +359,11 @@ export struct SessionList {
                 .fontSize(11)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(themeStore.p.working)
+            } else if (row.status === "queued") {
+              Text(tr("Queued", "排队中"))
+                .fontSize(11)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(themeStore.p.working)
             } else if (row.status === "error") {
               Text(tr("Failed", "失败"))
                 .fontSize(11)

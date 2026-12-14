@@ -298,6 +298,16 @@ export interface PendingRuntimeRequestView {
   readonly questions: PendingUserQuestionView[];
 }
 
+export interface QueuedRunView {
+  readonly runId: string;
+  readonly messageId: string;
+  readonly text: string;
+  readonly attachmentCount: number;
+  readonly queuePosition: number;
+  readonly createdAt: string;
+  readonly startsOwnTurn: boolean;
+}
+
 export interface ThreadView {
   readonly id: string;
   readonly title: string;
@@ -316,6 +326,10 @@ export interface ThreadView {
   readonly interactionMode: string;
   readonly items: ThreadTimelineItem[];
   readonly pendingRequests: PendingRuntimeRequestView[];
+  readonly queuedRuns: QueuedRunView[];
+  readonly queueHeld: boolean;
+  readonly canSendQueuedNow: boolean;
+  readonly canPromoteQueuedToSteer: boolean;
 }
 
 export interface EffortChoiceView {
@@ -711,6 +725,11 @@ export declare class T3Runtime {
   sendMessage(environmentId: string, threadId: string, text: string, options?: SendMessageOptions): Promise<void>;
   approvePlan(environmentId: string, threadId: string, planId: string, runtimeMode?: string): Promise<void>;
   stopThread(environmentId: string, threadId: string, runId?: string): Promise<void>;
+  resumeThreadQueue(environmentId: string, threadId: string, runId?: string): Promise<void>;
+  promoteQueuedRun(environmentId: string, threadId: string, queuedRunId: string, targetRunId: string): Promise<void>;
+  cancelQueuedRun(environmentId: string, threadId: string, runId: string): Promise<void>;
+  reorderQueuedRun(environmentId: string, threadId: string, runId: string, beforeRunId: string | null): Promise<void>;
+  editQueuedRun(environmentId: string, threadId: string, runId: string, text: string): Promise<void>;
   createThread(environmentId: string, options: CreateThreadOptions): Promise<string>;
   setThreadModel(environmentId: string, threadId: string, selection: ModelSelectionInput): Promise<void>;
   setThreadRuntimeMode(environmentId: string, threadId: string, runtimeMode: string): Promise<void>;

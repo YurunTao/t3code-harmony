@@ -29,6 +29,7 @@ import {
   type PairingInput,
   type ProjectRow,
   type ProviderInfoView,
+  type QueuedRunView,
   type ThreadRow,
 } from "t3runtime";
 import {
@@ -36,6 +37,7 @@ import {
   ImageLightbox,
   ModelPickerSheet,
   NewChatSheet,
+  QueuedMessagesBar,
   SessionList,
   ThreadTimeline,
 } from "chats";
@@ -87,6 +89,7 @@ struct Index {
   @Local lightboxCaption: string = "";
   @Local settingsDetailOpen: boolean = false;
   @Local settingsMounted: boolean = false;
+  @Local editingQueuedRun: QueuedRunView | null = null;
 
   private disposeAppState: (() => void) | null = null;
   private disposeThemeChange: (() => void) | null = null;
@@ -116,6 +119,7 @@ struct Index {
       return true;
     }
     if (breakpointStore.isCompact && this.mainTab === "chats" && this.selectedThreadId.length > 0) {
+      this.editingQueuedRun = null;
       this.selectedThreadId = "";
       this.threadStore.unbind();
       return true;
@@ -258,6 +262,7 @@ struct Index {
   private selectEnvironment(environmentId: string): void {
     this.envStore.select(environmentId);
     this.threadStore.unbind();
+    this.editingQueuedRun = null;
     this.selectedThreadId = "";
     this.showInspectorOverlay = false;
     this.showThreadMenu = false;
@@ -266,6 +271,7 @@ struct Index {
 
   private selectThread(row: ThreadRow): void {
     const envId = this.envStore.selectedId;
+    this.editingQueuedRun = null;
     this.selectedThreadId = row.id;
     this.switchMainTab("chats");
     this.showInspectorOverlay = false;
@@ -386,6 +392,19 @@ struct Index {
       return `⎇ ${branch}`;
     }
     return "";
+  }
+
+  private activeEditingQueuedRun(): QueuedRunView | null {
+    const cur = this.editingQueuedRun;
+    if (cur === null) {
+      return null;
+    }
+    for (let i = 0; i < this.threadStore.queuedRuns.length; i++) {
+      if (this.threadStore.queuedRuns[i].runId === cur.runId) {
+        return cur;
+      }
+    }
+    return null;
   }
 
   private activeCwd(): string {
@@ -942,6 +961,36 @@ struct Index {
           },
         })
 
+        QueuedMessagesBar({
+          queuedRuns: this.threadStore.queuedRuns,
+          queueHeld: this.threadStore.queueHeld,
+          canSendNow: this.threadStore.canSendQueuedNow,
+          canPromoteToSteer: this.threadStore.canPromoteQueuedToSteer,
+          busyRunId: this.threadStore.queueBusyRunId,
+          editingRunId: this.activeEditingQueuedRun() !== null ? this.activeEditingQueuedRun()!.runId : "",
+          onSendNow: (runId: string) => {
+            if (this.editingQueuedRun !== null && this.editingQueuedRun.runId === runId) {
+              this.editingQueuedRun = null;
+            }
+            this.threadStore.sendQueuedNow(runId);
+          },
+          onResumeQueue: () => {
+            this.threadStore.resumeQueue();
+          },
+          onEdit: (item: QueuedRunView) => {
+            this.editingQueuedRun = item;
+          },
+          onReorder: (runId: string, beforeRunId: string | null) => {
+            this.threadStore.reorderQueuedRun(runId, beforeRunId);
+          },
+          onRemove: (runId: string) => {
+            if (this.editingQueuedRun !== null && this.editingQueuedRun.runId === runId) {
+              this.editingQueuedRun = null;
+            }
+            this.threadStore.removeQueuedRun(runId);
+          },
+        })
+
         Composer({
           threadId: this.selectedThreadId,
           isRunning: this.threadStore.isRunning,
@@ -949,6 +998,7 @@ struct Index {
           effortLabel: this.threadStore.view !== null ? this.threadStore.view.effort : "",
           interactionMode: this.threadStore.view !== null ? this.threadStore.view.interactionMode : "default",
           runtimeMode: this.threadStore.view !== null ? this.threadStore.view.runtimeMode : "full-access",
+          editingQueuedRun: this.activeEditingQueuedRun(),
           onSend: (text: string) => {
             this.threadStore.send(text);
           },
@@ -962,6 +1012,13 @@ struct Index {
           onTogglePlanMode: () => {
             const current = this.threadStore.view !== null ? this.threadStore.view.interactionMode : "default";
             this.threadStore.setInteractionMode(current === "plan" ? "default" : "plan");
+          },
+          onSaveQueuedEdit: (runId: string, text: string) => {
+            this.editingQueuedRun = null;
+            this.threadStore.editQueuedRun(runId, text);
+          },
+          onCancelQueuedEdit: () => {
+            this.editingQueuedRun = null;
           },
         })
       }

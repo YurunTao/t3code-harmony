@@ -134,6 +134,7 @@ export type {
   ProviderInfoView,
   ProviderModelView,
   PullRequestView,
+  QueuedRunView,
   ScheduledTaskView,
   ServerOverviewView,
   ServerProviderStatusView,
@@ -1120,6 +1121,69 @@ export class T3Runtime {
       operations.interruptThreadTurn({
         threadId,
         ...(runId === undefined || runId.length === 0 ? {} : { runId }),
+      } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  resumeThreadQueue(environmentId: string, threadId: string, runId?: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.resumeThreadQueue({
+        threadId,
+        ...(runId === undefined || runId.length === 0 ? {} : { runId }),
+      } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  promoteQueuedRun(
+    environmentId: string,
+    threadId: string,
+    queuedRunId: string,
+    targetRunId: string,
+  ): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.promoteQueuedRun({
+        threadId,
+        queuedRunId,
+        targetRunId,
+      } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  cancelQueuedRun(environmentId: string, threadId: string, runId: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.cancelQueuedRun({
+        threadId,
+        runId,
+      } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  reorderQueuedRun(
+    environmentId: string,
+    threadId: string,
+    runId: string,
+    beforeRunId: string | null,
+  ): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.reorderQueuedRun({
+        threadId,
+        runId,
+        beforeRunId,
+      } as never) as Effect.Effect<void, unknown, never>,
+    );
+  }
+
+  editQueuedRun(environmentId: string, threadId: string, runId: string, text: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      operations.editQueuedRun({
+        threadId,
+        runId,
+        text,
       } as never) as Effect.Effect<void, unknown, never>,
     );
   }

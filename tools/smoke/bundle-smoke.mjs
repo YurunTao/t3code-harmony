@@ -142,6 +142,11 @@ const FACADE_METHODS = [
   "sendMessage",
   "approvePlan",
   "stopThread",
+  "resumeThreadQueue",
+  "promoteQueuedRun",
+  "cancelQueuedRun",
+  "reorderQueuedRun",
+  "editQueuedRun",
   "createThread",
   "setThreadModel",
   "setThreadRuntimeMode",
@@ -247,6 +252,8 @@ async function main() {
   const fake = "env-does-not-exist";
   check("getShell(unknown) rejects gracefully", await rejectsGracefully(runtime.getShell(fake)));
   check("sendMessage(unknown) rejects gracefully", await rejectsGracefully(runtime.sendMessage(fake, "thread-x", "hi")));
+  check("cancelQueuedRun(unknown) rejects gracefully", await rejectsGracefully(runtime.cancelQueuedRun(fake, "thread-x", "run-1")));
+  check("promoteQueuedRun(unknown) rejects gracefully", await rejectsGracefully(runtime.promoteQueuedRun(fake, "thread-x", "run-2", "run-1")));
   check("getThreadSnapshot(unknown) rejects gracefully", await rejectsGracefully(runtime.getThreadSnapshot(fake, "thread-x")));
   check("getGitStatus(unknown) rejects gracefully", await rejectsGracefully(runtime.getGitStatus(fake, "/tmp")));
   check("listFiles(unknown) rejects gracefully", await rejectsGracefully(runtime.listFiles(fake, "/tmp")));

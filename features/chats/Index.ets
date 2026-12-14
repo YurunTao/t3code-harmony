@@ -11,3 +11,4 @@ export { ApprovalCard } from "./src/main/ets/ApprovalCard.ets";
 export { ModelPickerSheet } from "./src/main/ets/ModelPickerSheet.ets";
 export { ImageLightbox } from "./src/main/ets/ImageLightbox.ets";
 export { RemoteImageCard } from "./src/main/ets/RemoteImageCard.ets";
+export { QueuedMessagesBar } from "./src/main/ets/QueuedMessagesBar.ets";
