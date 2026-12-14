@@ -43,6 +43,10 @@
     {
       "name": "uikit",
       "srcPath": "./commons/uikit"
+    },
+    {
+      "name": "chats",
+      "srcPath": "./features/chats"
     }
   ]
 }

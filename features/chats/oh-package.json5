@@ -1,0 +1,13 @@
+{
+  "name": "chats",
+  "version": "1.0.0",
+  "description": "T3 Code chat features: session list, thread timeline, Markdown, composer, approvals.",
+  "main": "Index.ets",
+  "author": "T3 Code Harmony",
+  "license": "MIT",
+  "dependencies": {
+    "t3runtime": "file:../../commons/t3runtime",
+    "uikit": "file:../../commons/uikit"
+  },
+  "devDependencies": {}
+}
