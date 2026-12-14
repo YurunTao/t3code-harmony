@@ -267,9 +267,10 @@ struct Index {
         })
 
       Button("⚙")
-        .fontSize(14)
+        .fontSize(15)
         .height(30)
-        .width(34)
+        .width(38)
+        .padding(0)
         .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
         .fontColor(themeStore.text)
         .onClick(() => {
@@ -629,7 +630,9 @@ struct Index {
           ThemeSettings()
         }
         .width("100%")
+        .padding({ bottom: 24 })
       }
+      .align(Alignment.TopStart)
       .layoutWeight(1)
       .width("100%")
     }

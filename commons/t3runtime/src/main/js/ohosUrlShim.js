@@ -33,6 +33,8 @@ OhosCompatibleURL.parse = (input, base) => {
   }
 };
 
+OhosCompatibleURL.canParse = (input, base) => OhosCompatibleURL.parse(input, base) !== null;
+
 OhosCompatibleURL.prototype = ohosUrl.URL.prototype;
 
 const OhosCompatibleURLSearchParams = ohosUrl.URLParams ?? ohosUrl.URLSearchParams;

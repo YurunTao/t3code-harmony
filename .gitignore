@@ -30,6 +30,7 @@ commons/t3runtime/src/main/js/*.js.map
 **/.tests/
 
 # Signing material never belongs in the repo
+.sign/
 *.p12
 *.cer
 *.p7b

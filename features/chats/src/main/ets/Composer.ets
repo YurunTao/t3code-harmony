@@ -30,6 +30,7 @@ export struct Composer {
         .fontSize(15)
         .backgroundColor(themeStore.colors.input ?? themeStore.surface)
         .fontColor(themeStore.text)
+        .placeholderColor(themeStore.textMuted)
         .onChange((value: string) => {
           this.draft = value;
         })

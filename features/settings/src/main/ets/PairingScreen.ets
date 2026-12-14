@@ -119,6 +119,7 @@ export struct PairingScreen {
           .width("100%")
           .backgroundColor(themeStore.colors.input ?? themeStore.surface)
           .fontColor(themeStore.text)
+          .placeholderColor(themeStore.textMuted)
           .onChange((value: string) => {
             this.url = value;
           })
@@ -131,6 +132,7 @@ export struct PairingScreen {
           .width("100%")
           .backgroundColor(themeStore.colors.input ?? themeStore.surface)
           .fontColor(themeStore.text)
+          .placeholderColor(themeStore.textMuted)
           .onChange((value: string) => {
             this.host = value;
           })
@@ -139,6 +141,7 @@ export struct PairingScreen {
           .width("100%")
           .backgroundColor(themeStore.colors.input ?? themeStore.surface)
           .fontColor(themeStore.text)
+          .placeholderColor(themeStore.textMuted)
           .onChange((value: string) => {
             this.pairingCode = value;
           })

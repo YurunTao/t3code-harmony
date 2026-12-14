@@ -143,15 +143,28 @@ function installUrl(): void {
       global["URLSearchParams"] = ParamsCtor;
     }
   }
-  // ES2024 `URL.parse` returns null on failure instead of throwing. `@t3tools` startup tracing and
-  // route parsing call it directly, so guarantee it exists even on VMs that predate the static.
-  const UrlCtor = global["URL"] as (UrlCtorStatic & { parse?: unknown }) | undefined;
+  // ES2024 `URL.parse` / `URL.canParse` return null/false on failure instead of throwing.
+  const UrlCtor = global["URL"] as (UrlCtorStatic & { parse?: unknown; canParse?: unknown }) | undefined;
   if (typeof UrlCtor === "function" && typeof UrlCtor.parse !== "function") {
     UrlCtor.parse = (input: string, base?: string): UrlLike | null => {
       try {
         return base === undefined ? new UrlCtor(input) : new UrlCtor(input, base);
       } catch {
         return null;
+      }
+    };
+  }
+  if (typeof UrlCtor === "function" && typeof UrlCtor.canParse !== "function") {
+    UrlCtor.canParse = (input: string, base?: string): boolean => {
+      try {
+        if (base === undefined) {
+          new UrlCtor(input);
+        } else {
+          new UrlCtor(input, base);
+        }
+        return true;
+      } catch {
+        return false;
       }
     };
   }

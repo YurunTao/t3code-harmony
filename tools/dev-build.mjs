@@ -77,7 +77,9 @@ if (rebuildBundle) {
   runStep("Running offline runtime smoke tests", nodeBin, ["tools/smoke/bundle-smoke.mjs"]);
 }
 
-runStep("Assembling HarmonyOS HAP (hvigorw assembleHap)", hvigorBin, ["assembleHap", "--no-daemon"]);
+// hvigor incremental cache may skip CompileArkTS when only HAR .js files change; clean on --rebuild-bundle.
+const hvigorTasks = rebuildBundle ? ["clean", "assembleHap", "--no-daemon"] : ["assembleHap", "--no-daemon"];
+runStep(`Assembling HarmonyOS HAP (hvigorw ${hvigorTasks.join(" ")})`, hvigorBin, hvigorTasks);
 
 const outDir = path.join(repoRoot, "products", "entry", "build", "default", "outputs", "default");
 const signedHap = path.join(outDir, "entry-default-signed.hap");

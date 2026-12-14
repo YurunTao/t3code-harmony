@@ -24,9 +24,11 @@ smoke-verified, and what remains for **emulator / device runtime verification (G
 
 **The honest boundary:** All 7 HarmonyOS modules (`t3runtime`, `uikit`, `chats`, `workspace`, `forge`,
 `settings`, `entry`) and the ES2021 `t3runtime.js` bundle compile cleanly with **0 errors** through
-DevEco Studio `26.0.1` (`hvigorw 6.26.22` + HarmonyOS SDK API 26 + `es2abc`), and all 18 offline
-runtime smoke checks pass (`SMOKE OK`). What has **not yet run** is live runtime execution on a
-signed HarmonyOS emulator or device against a live `t3` server.
+DevEco Studio `26.0.1` (`hvigorw 6.26.22` + HarmonyOS SDK API 26 + `es2abc`), pass all 18 offline
+runtime smoke checks (`SMOKE OK`), and have now **booted and rendered cleanly on the `Mate 90 Pro`
+HarmonyOS emulator** (`entry-default-signed.hap`, 8.43 MB, 0 crashes, Light/Dark reactive theme,
+Settings, Pairing, and Forge screens verified via live screenshots and `-uiLayout`). What remains is
+end-to-end live pairing & chat/workspace verification against a running `t3` server.
 
 ---
 
@@ -78,25 +80,31 @@ signed HarmonyOS emulator or device against a live `t3` server.
 
 ---
 
-## Gate 0 — Emulator & Live Server Verification Checklist (Next)
+## Gate 0 — Emulator Verification Progress
 
-1. **Enable debug signing in DevEco Studio**
-   - Open `<workspace>/t3code-harmony` in DevEco Studio 26.0.1.
-   - Go to **File -> Project Structure -> Project -> Signing Configs**, check **Automatically
-     generate signature** (signs in with Huawei ID / local debug cert) so `hvigorw` produces
-     `products/entry/build/default/outputs/default/entry-default-signed.hap`.
-2. **Start an emulator & run**
-   - Launch `Mate 90 Pro` (compact phone), `Mate X8` (foldable), or `MatePad Pro 13` (tablet),
-     then click **Run** in DevEco Studio or run `node tools/dev-build.mjs --install`.
-3. **Pair against a live `t3` server**
-   - On the host PC, start `t3` server listening on LAN / all interfaces and run `t3 pair`.
-   - From the HarmonyOS emulator, reach the host PC via your host LAN IP (or `10.0.2.2:<port>` if
-     NAT-bridged) using the **Pairing URL** or **Host + Code** tab (or `hdc shell aa start -a
-     EntryAbility -b com.t3code.harmony -U "t3code://pair?..."`).
-4. **Verify end-to-end flows**
-   - Pairing succeeds -> environment persists across cold restart -> phase dot turns `connected`.
-   - Projects & threads load -> open thread -> live WS streaming deltas render smoothly -> send a
-     message & stop/approve a pending tool request.
-   - Open `Tools` inspector -> verify Git status/diff, File browser drill-down & code view,
-     PTY Terminal attach + send `ls`, Preview ArkWeb, and Forge PR/Issue/Workflow/Usage tabs.
-   - Test compact (`Mate 90 Pro`), foldable (`Mate X8`), and tablet (`MatePad Pro 13`) layouts.
+Verified live on `Mate 90 Pro` emulator (`emulator 7.0.0.130`, `x86_64`, `127.0.0.1:5555`):
+- [x] **Automatic debug signing + signed HAP**: `entry-default-signed.hap` (8.43 MB) installs and
+      launches cleanly (`com.t3code.harmony` / `EntryAbility`), `.sign/` added to `.gitignore`.
+- [x] **ArkJS runtime startup fixes caught on emulator**:
+      1. `runtime/src/earlyPolyfills.js` injected at line 1 via esbuild `banner.js` so
+         `TextEncoder`/`TextDecoder`/`AbortController`/`Blob`/`File`/`DOMException`/`btoa`/`atob`
+         exist before `effect`'s top-level `new TextEncoder()` initializers run.
+      2. `tools/bundle-client-runtime.mjs` chunks `WsRpcGroup = RpcGroup.make(275 args)` into
+         five `<= 64`-arg `.add(...)` calls to work around ArkCompiler's >255-argument call/rest-arg
+         miscompilation (`rpc.middleware` undefined).
+      3. `ohosUrlShim.js` & `globals.ts` add ES2024 `URL.canParse`.
+      4. `dev-build.mjs --rebuild-bundle` runs `hvigorw clean assembleHap` so HAR `.js` updates are
+         never skipped by hvigor's incremental cache.
+- [x] **Live UI verified on `Mate 90 Pro`**: Home Pairing screen, Settings (Pairing / Environments /
+      Appearance), live Light ↔ Dark `@ObservedV2` theme switch, and Forge & Usage screens all
+      render with 0 crashes; fixed `⚙` button padding, dark-mode input `placeholderColor`, and
+      Settings `Scroll` top alignment from screenshot review.
+
+Remaining live-server E2E checks:
+1. **Pair against live `t3` server** — run `t3 pair` on the host PC (already listening on
+   `0.0.0.0:3773`, reachable from the emulator via `http://10.0.2.2:3773` or `http://192.168.x.x:3773`)
+   and pair via the **Pairing URL** or **Host + Code** tab (or `t3code://pair?...` deeplink).
+2. **Verify end-to-end flows** — environment persistence across cold restart, live WS streaming
+   deltas, send/stop/approval actions, `Tools` inspector (Git / Diff / Files / PTY Terminal /
+   Preview), Forge data tabs, and multi-form-factor layouts (`Mate X8` foldable, `MatePad Pro 13`
+   tablet).
