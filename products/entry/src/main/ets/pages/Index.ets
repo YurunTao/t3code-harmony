@@ -12,6 +12,7 @@ import {
   activeLanguage,
   AppStateManager,
   CloudStore,
+  composerDraftStore,
   EnvironmentStore,
   preferencesStore,
   ServerSettingsStore,
@@ -21,6 +22,7 @@ import {
   T3RuntimeClient,
   themeStore,
   tr,
+  voiceInputManager,
   type CreateThreadOptions,
   type ModelSelectionInput,
   type NavTabId,
@@ -84,6 +86,7 @@ struct Index {
   @Local lightboxUrl: string = "";
   @Local lightboxCaption: string = "";
   @Local settingsDetailOpen: boolean = false;
+  @Local settingsMounted: boolean = false;
 
   private disposeAppState: (() => void) | null = null;
   private disposeThemeChange: (() => void) | null = null;
@@ -150,6 +153,8 @@ struct Index {
     });
     this.disposeAppState = AppStateManager.subscribe((state: "active" | "background") => {
       if (state === "background") {
+        composerDraftStore.flushNow();
+        void voiceInputManager.cancel();
         this.forgeStore.deactivate();
         this.serverSettingsStore.stopScheduledTasksWatch();
         this.workspaceStore.detachTerminal();
@@ -205,8 +210,15 @@ struct Index {
   }
 
   private switchMainTab(tab: MainTab): void {
-    if (this.mainTab !== tab) {
+    const sameTab = this.mainTab === tab;
+    if (!sameTab) {
       this.mainTab = tab;
+    } else if (tab === "settings" && this.settingsDetailOpen) {
+      this.settingsDetailOpen = false;
+      this.serverSettingsStore.stopScheduledTasksWatch();
+    }
+    if (tab === "settings") {
+      this.settingsMounted = true;
     }
     if (tab === "prs" || tab === "issues" || tab === "usage") {
       this.forgeStore.activate(tab, this.usageSubTab);
@@ -214,7 +226,6 @@ struct Index {
       this.forgeStore.deactivate();
     }
     if (tab !== "settings") {
-      this.settingsDetailOpen = false;
       this.serverSettingsStore.stopScheduledTasksWatch();
     }
     if (tab === "chats" && this.isInspectorVisible()) {
@@ -930,6 +941,7 @@ struct Index {
         })
 
         Composer({
+          threadId: this.selectedThreadId,
           isRunning: this.threadStore.isRunning,
           modelLabel: this.threadStore.view !== null ? this.threadStore.view.modelDisplayName : "",
           effortLabel: this.threadStore.view !== null ? this.threadStore.view.effort : "",
@@ -1120,7 +1132,7 @@ struct Index {
         },
       })
     }
-    .layoutWeight(1)
+    .height("100%")
     .width("100%")
     .backgroundColor(themeStore.p.screen)
   }
@@ -1203,6 +1215,127 @@ struct Index {
     .backgroundColor(themeStore.p.screen)
   }
 
+  @Builder
+  overlayLayer() {
+    if (this.activeOverlay === "connect") {
+      Column() {
+        this.overlayHeader("T3 Connect")
+        Divider().color(themeStore.p.borderSubtle)
+        Scroll() {
+          Column({ space: 14 }) {
+            T3ConnectScreen({
+              cloudStore: this.cloudStore,
+              onConnected: () => {
+                this.activeOverlay = "none";
+                this.mainTab = "chats";
+              },
+            })
+            PairingScreen({
+              busy: this.isBusy,
+              externalStatus: this.statusMessage,
+              onPair: (input: PairingInput) => {
+                this.pair(input);
+              },
+            })
+          }
+          .width("100%")
+          .constraintSize({ maxWidth: 680 })
+          .padding({ top: 8, bottom: 24 + breakpointStore.bottomInsetVp })
+        }
+        .align(Alignment.Top)
+        .layoutWeight(1)
+        .width("100%")
+      }
+      .width("100%")
+      .height("100%")
+      .backgroundColor(themeStore.p.screen)
+    } else if (this.activeOverlay === "pair") {
+      Column() {
+        this.overlayHeader(tr("Pair Locally", "局域网配对"))
+        Divider().color(themeStore.p.borderSubtle)
+        Scroll() {
+          Column() {
+            PairingScreen({
+              busy: this.isBusy,
+              externalStatus: this.statusMessage,
+              onPair: (input: PairingInput) => {
+                this.pair(input);
+              },
+            })
+          }
+          .width("100%")
+          .constraintSize({ maxWidth: 680 })
+          .padding({ top: 8, bottom: 24 + breakpointStore.bottomInsetVp })
+        }
+        .align(Alignment.Top)
+        .layoutWeight(1)
+        .width("100%")
+      }
+      .width("100%")
+      .height("100%")
+      .backgroundColor(themeStore.p.screen)
+    } else if (this.activeOverlay === "newChat") {
+      Column() {
+        this.overlayHeader(tr("New Chat", "新建对话"))
+        Divider().color(themeStore.p.borderSubtle)
+        Column() {
+          NewChatSheet({
+            projects: this.projects(),
+            providers: this.providers(),
+            initialProjectId: this.newChatProjectId,
+            onCreate: (options: CreateThreadOptions) => {
+              this.createThread(options);
+            },
+            onDismiss: () => {
+              this.activeOverlay = "none";
+            },
+          })
+        }
+        .width("100%")
+        .constraintSize({ maxWidth: 680 })
+        .padding({ bottom: breakpointStore.bottomInsetVp })
+        .layoutWeight(1)
+      }
+      .width("100%")
+      .height("100%")
+      .alignItems(HorizontalAlign.Center)
+      .backgroundColor(themeStore.p.screen)
+    } else {
+      Column() {
+        this.overlayHeader(tr("Model & Permissions", "模型与权限"))
+        Divider().color(themeStore.p.borderSubtle)
+        Column() {
+          ModelPickerSheet({
+            providers: this.providers(),
+            currentProviderInstanceId:
+              this.threadStore.view !== null ? this.threadStore.view.modelProviderInstanceId : "",
+            currentModelId: this.threadStore.view !== null ? this.threadStore.view.modelId : "",
+            currentEffort: this.threadStore.view !== null ? this.threadStore.view.effort : "",
+            currentRuntimeMode:
+              this.threadStore.view !== null ? this.threadStore.view.runtimeMode : "full-access",
+            onSelectModel: (selection: ModelSelectionInput) => {
+              this.threadStore.setModel(selection);
+            },
+            onSelectRuntimeMode: (mode: string) => {
+              this.threadStore.setRuntimeMode(mode);
+            },
+            onClose: () => {
+              this.activeOverlay = "none";
+            },
+          })
+        }
+        .width("100%")
+        .constraintSize({ maxWidth: 680 })
+        .padding({ bottom: breakpointStore.bottomInsetVp })
+        .layoutWeight(1)
+      }
+      .width("100%")
+      .height("100%")
+      .alignItems(HorizontalAlign.Center)
+      .backgroundColor(themeStore.p.screen)
+    }
+  }
+
   build() {
     Stack() {
       if (this.shouldShowWelcome()) {
@@ -1216,128 +1349,15 @@ struct Index {
             this.activeOverlay = "pair";
           },
         })
-      } else if (this.activeOverlay === "connect") {
-        Column() {
-          this.overlayHeader("T3 Connect")
-          Divider().color(themeStore.p.borderSubtle)
-          Scroll() {
-            Column({ space: 14 }) {
-              T3ConnectScreen({
-                cloudStore: this.cloudStore,
-                onConnected: () => {
-                  this.activeOverlay = "none";
-                  this.mainTab = "chats";
-                },
-              })
-              PairingScreen({
-                busy: this.isBusy,
-                externalStatus: this.statusMessage,
-                onPair: (input: PairingInput) => {
-                  this.pair(input);
-                },
-              })
-            }
-            .width("100%")
-            .constraintSize({ maxWidth: 680 })
-            .padding({ top: 8, bottom: 24 + breakpointStore.bottomInsetVp })
-          }
-          .align(Alignment.Top)
-          .layoutWeight(1)
-          .width("100%")
-        }
-        .width("100%")
-        .height("100%")
-        .backgroundColor(themeStore.p.screen)
-      } else if (this.activeOverlay === "pair") {
-        Column() {
-          this.overlayHeader(tr("Pair Locally", "局域网配对"))
-          Divider().color(themeStore.p.borderSubtle)
-          Scroll() {
-            Column() {
-              PairingScreen({
-                busy: this.isBusy,
-                externalStatus: this.statusMessage,
-                onPair: (input: PairingInput) => {
-                  this.pair(input);
-                },
-              })
-            }
-            .width("100%")
-            .constraintSize({ maxWidth: 680 })
-            .padding({ top: 8, bottom: 24 + breakpointStore.bottomInsetVp })
-          }
-          .align(Alignment.Top)
-          .layoutWeight(1)
-          .width("100%")
-        }
-        .width("100%")
-        .height("100%")
-        .backgroundColor(themeStore.p.screen)
-      } else if (this.activeOverlay === "newChat") {
-        Column() {
-          this.overlayHeader(tr("New Chat", "新建对话"))
-          Divider().color(themeStore.p.borderSubtle)
-          Column() {
-            NewChatSheet({
-              projects: this.projects(),
-              providers: this.providers(),
-              initialProjectId: this.newChatProjectId,
-              onCreate: (options: CreateThreadOptions) => {
-                this.createThread(options);
-              },
-              onDismiss: () => {
-                this.activeOverlay = "none";
-              },
-            })
-          }
-          .width("100%")
-          .constraintSize({ maxWidth: 680 })
-          .padding({ bottom: breakpointStore.bottomInsetVp })
-          .layoutWeight(1)
-        }
-        .width("100%")
-        .height("100%")
-        .alignItems(HorizontalAlign.Center)
-        .backgroundColor(themeStore.p.screen)
-      } else if (this.activeOverlay === "modelPicker") {
-        Column() {
-          this.overlayHeader(tr("Model & Permissions", "模型与权限"))
-          Divider().color(themeStore.p.borderSubtle)
-          Column() {
-            ModelPickerSheet({
-              providers: this.providers(),
-              currentProviderInstanceId:
-                this.threadStore.view !== null ? this.threadStore.view.modelProviderInstanceId : "",
-              currentModelId: this.threadStore.view !== null ? this.threadStore.view.modelId : "",
-              currentEffort: this.threadStore.view !== null ? this.threadStore.view.effort : "",
-              currentRuntimeMode:
-                this.threadStore.view !== null ? this.threadStore.view.runtimeMode : "full-access",
-              onSelectModel: (selection: ModelSelectionInput) => {
-                this.threadStore.setModel(selection);
-              },
-              onSelectRuntimeMode: (mode: string) => {
-                this.threadStore.setRuntimeMode(mode);
-              },
-              onClose: () => {
-                this.activeOverlay = "none";
-              },
-            })
-          }
-          .width("100%")
-          .constraintSize({ maxWidth: 680 })
-          .padding({ bottom: breakpointStore.bottomInsetVp })
-          .layoutWeight(1)
-        }
-        .width("100%")
-        .height("100%")
-        .alignItems(HorizontalAlign.Center)
-        .backgroundColor(themeStore.p.screen)
       } else {
+        // Keep the main workspace shell mounted underneath overlays AND keep Chats / Settings
+        // mounted inside a Stack so Composer drafts, thread scroll, and Settings scroll survive
+        // switching tabs, opening sub-pages, or picking a model.
         Column() {
           this.mainHeader()
           Divider().color(themeStore.p.borderSubtle)
 
-          if (this.mainTab === "chats") {
+          Stack() {
             Column() {
               WorkspaceShell({
                 showContentInCompact: this.selectedThreadId.length > 0,
@@ -1354,60 +1374,80 @@ struct Index {
                 },
               })
             }
-            .layoutWeight(1)
+            .height("100%")
             .width("100%")
-          } else if (this.mainTab === "prs") {
-            Column() {
+            .visibility(this.mainTab === "chats" ? Visibility.Visible : Visibility.None)
+
+            if (this.settingsMounted) {
               Column() {
-                PullRequestList({
-                  pullRequests: this.forgeStore.pullRequests,
-                  onSelect: (_id: string) => {
-                    this.forgeStore.refresh();
-                  },
-                })
+                this.settingsBody()
               }
+              .height("100%")
               .width("100%")
-              .constraintSize({ maxWidth: 880 })
-              .layoutWeight(1)
+              .visibility(this.mainTab === "settings" ? Visibility.Visible : Visibility.None)
             }
-            .layoutWeight(1)
-            .width("100%")
-            .alignItems(HorizontalAlign.Center)
-            .backgroundColor(themeStore.p.screen)
-          } else if (this.mainTab === "issues") {
-            Column() {
+
+            if (this.mainTab === "prs") {
               Column() {
-                IssueList({
-                  issues: this.forgeStore.issues,
-                  onSelect: (_id: string) => {
-                    this.forgeStore.refresh();
-                  },
-                })
+                Column() {
+                  PullRequestList({
+                    pullRequests: this.forgeStore.pullRequests,
+                    onSelect: (_id: string) => {
+                      this.forgeStore.refresh();
+                    },
+                  })
+                }
+                .width("100%")
+                .constraintSize({ maxWidth: 880 })
+                .layoutWeight(1)
               }
+              .height("100%")
               .width("100%")
-              .constraintSize({ maxWidth: 880 })
-              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Center)
+              .backgroundColor(themeStore.p.screen)
+              .transition(TransitionEffect.OPACITY.animation({ duration: 150, curve: Curve.EaseOut }))
             }
-            .layoutWeight(1)
-            .width("100%")
-            .alignItems(HorizontalAlign.Center)
-            .backgroundColor(themeStore.p.screen)
-          } else if (this.mainTab === "usage") {
-            Column() {
+
+            if (this.mainTab === "issues") {
               Column() {
-                this.usageBody()
+                Column() {
+                  IssueList({
+                    issues: this.forgeStore.issues,
+                    onSelect: (_id: string) => {
+                      this.forgeStore.refresh();
+                    },
+                  })
+                }
+                .width("100%")
+                .constraintSize({ maxWidth: 880 })
+                .layoutWeight(1)
               }
+              .height("100%")
               .width("100%")
-              .constraintSize({ maxWidth: 880 })
-              .layoutWeight(1)
+              .alignItems(HorizontalAlign.Center)
+              .backgroundColor(themeStore.p.screen)
+              .transition(TransitionEffect.OPACITY.animation({ duration: 150, curve: Curve.EaseOut }))
             }
-            .layoutWeight(1)
-            .width("100%")
-            .alignItems(HorizontalAlign.Center)
-            .backgroundColor(themeStore.p.screen)
-          } else {
-            this.settingsBody()
+
+            if (this.mainTab === "usage") {
+              Column() {
+                Column() {
+                  this.usageBody()
+                }
+                .width("100%")
+                .constraintSize({ maxWidth: 880 })
+                .layoutWeight(1)
+              }
+              .height("100%")
+              .width("100%")
+              .alignItems(HorizontalAlign.Center)
+              .backgroundColor(themeStore.p.screen)
+              .transition(TransitionEffect.OPACITY.animation({ duration: 150, curve: Curve.EaseOut }))
+            }
           }
+          .layoutWeight(1)
+          .width("100%")
+          .clip(true)
 
           if (breakpointStore.isCompact && !this.inCompactThreadDetail()) {
             this.bottomTabBar()
@@ -1416,6 +1456,20 @@ struct Index {
         .width("100%")
         .height("100%")
         .backgroundColor(themeStore.p.screen)
+
+        if (this.activeOverlay !== "none") {
+          Column() {
+            this.overlayLayer()
+          }
+          .width("100%")
+          .height("100%")
+          .backgroundColor(themeStore.p.screen)
+          .transition(
+            TransitionEffect.move(TransitionEdge.BOTTOM)
+              .combine(TransitionEffect.OPACITY)
+              .animation({ duration: 220, curve: Curve.FastOutSlowIn }),
+          )
+        }
       }
       if (this.lightboxUrl.length > 0) {
         ImageLightbox({

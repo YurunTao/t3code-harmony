@@ -82,5 +82,10 @@ export struct ImageLightbox {
     .width("100%")
     .height("100%")
     .backgroundColor("#F2000000")
+    .transition(
+      TransitionEffect.OPACITY
+        .combine(TransitionEffect.scale({ x: 0.94, y: 0.94 }))
+        .animation({ duration: 180, curve: Curve.FastOutSlowIn }),
+    )
   }
 }

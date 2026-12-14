@@ -675,11 +675,31 @@ export struct SettingsHub {
 
   build() {
     if (breakpointStore.isCompact) {
-      if (this.compactDetailOpen) {
-        this.detailCanvas(true)
-      } else {
-        this.menuRail(false)
+      // Keep `menuRail` mounted inside Stack so scroll position & search query survive opening/closing sub-pages!
+      Stack() {
+        Column() {
+          this.menuRail(false)
+        }
+        .width("100%")
+        .height("100%")
+        .visibility(this.compactDetailOpen ? Visibility.Hidden : Visibility.Visible)
+
+        if (this.compactDetailOpen) {
+          Column() {
+            this.detailCanvas(true)
+          }
+          .width("100%")
+          .height("100%")
+          .transition(
+            TransitionEffect.move(TransitionEdge.END)
+              .combine(TransitionEffect.OPACITY)
+              .animation({ duration: 220, curve: Curve.FastOutSlowIn }),
+          )
+        }
       }
+      .width("100%")
+      .height("100%")
+      .clip(true)
     } else {
       Row({ space: 0 }) {
         Column() {

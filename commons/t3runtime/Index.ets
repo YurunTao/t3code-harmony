@@ -5,6 +5,7 @@
 export { T3RuntimeClient } from "./src/main/ets/T3RuntimeClient.ets";
 export { HarmonyNativeHost } from "./src/main/ets/HarmonyNativeHost.ets";
 export { AppStateManager } from "./src/main/ets/AppStateManager.ets";
+export { voiceInputManager, VoiceInputManager } from "./src/main/ets/VoiceInputManager.ets";
 
 // Reactive state stores + view-models.
 export { CloudStore, EnvironmentStore, ShellStore, ThreadStore } from "./src/main/ets/store/Stores.ets";
@@ -12,6 +13,7 @@ export { ServerSettingsStore } from "./src/main/ets/store/ServerSettingsStore.et
 export { activeLanguage, formatDisplayTimestamp, tr } from "./src/main/ets/store/I18n.ets";
 export type { ResolvedLang } from "./src/main/ets/store/I18n.ets";
 export { DEFAULT_NAV_TAB_ORDER, preferencesStore, PreferencesStore } from "./src/main/ets/store/Preferences.ets";
+export { composerDraftStore, ComposerDraftStore } from "./src/main/ets/store/DraftStore.ets";
 export type {
   ChatWidthPref,
   ComposerEnterBehaviorPref,
@@ -68,6 +70,7 @@ export type {
   DiffLineKind,
   DiffLineView,
   Disposer,
+  EffortChoiceView,
   EmailSignInChallengeView,
   EnvironmentSummary,
   EnvironmentsWatcher,

@@ -116,6 +116,7 @@ export type {
   DiffFileKind,
   DiffLineKind,
   DiffLineView,
+  EffortChoiceView,
   FileContentView,
   FileDiffView,
   FileEntryView,
@@ -229,6 +230,7 @@ export interface ModelSelectionInput {
   readonly providerInstanceId?: string;
   readonly model: string;
   readonly effort?: string;
+  readonly effortOptionId?: string;
 }
 
 export interface SendMessageOptions {
@@ -330,7 +332,10 @@ function isAppBackground(): boolean {
 }
 
 function buildModelSelectionPayload(sel: ModelSelectionInput): Record<string, unknown> {
+  const instanceId =
+    sel.providerInstanceId && sel.providerInstanceId.length > 0 ? sel.providerInstanceId : sel.provider;
   const out: Record<string, unknown> = {
+    instanceId,
     provider: sel.provider,
     model: sel.model,
   };
@@ -338,7 +343,8 @@ function buildModelSelectionPayload(sel: ModelSelectionInput): Record<string, un
     out["providerInstanceId"] = sel.providerInstanceId;
   }
   if (sel.effort && sel.effort.length > 0) {
-    out["options"] = { effort: sel.effort };
+    const optId = sel.effortOptionId && sel.effortOptionId.length > 0 ? sel.effortOptionId : "effort";
+    out["options"] = [{ id: optId, value: sel.effort }];
   }
   return out;
 }
@@ -1620,6 +1626,17 @@ export class T3Runtime {
   async saveClientPreferencesJson(json: string): Promise<void> {
     const host = getNativeHost();
     await host.setSecureItem("t3code.client.preferences", json);
+  }
+
+  async loadComposerDraftsJson(): Promise<string | null> {
+    const host = getNativeHost();
+    const raw = await host.readCacheFile("composer_drafts.json").catch(() => undefined);
+    return raw !== undefined && raw.length > 0 ? raw : null;
+  }
+
+  async saveComposerDraftsJson(json: string): Promise<void> {
+    const host = getNativeHost();
+    await host.writeCacheFile("composer_drafts.json", json).catch(() => undefined);
   }
 
   async getCacheSizeBytes(relativeDir = ""): Promise<number> {

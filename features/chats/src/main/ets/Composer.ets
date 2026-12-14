@@ -1,12 +1,19 @@
 /**
  * Official T3 Code floating Composer (`apps/mobile-nitro/src/features/thread/Composer.tsx`):
  *  - Rounded-22 elevated surface with subtle hairline border
- *  - Multiline auto-growing `TextArea`
- *  - Bottom control row: Model+Effort pill, Plan/Build toggle pill, Permissions badge, and circular
- *    Send (`↑`) / Stop (`■`) button (supports queueing/sending even while running if text is typed)
+ *  - Multiline auto-growing `TextArea` with per-thread draft persistence (`composerDraftStore`)
+ *  - Native HarmonyOS voice dictation button (`@kit.CoreSpeechKit` via `voiceInputManager`)
+ *  - Bottom control row: Model+Effort pill, Plan/Build toggle pill, Permissions badge, Mic button,
+ *    and circular Send (`↑`) / Stop (`■`) button
  */
 
-import { preferencesStore, themeStore, tr } from "t3runtime";
+import {
+  composerDraftStore,
+  preferencesStore,
+  themeStore,
+  tr,
+  voiceInputManager,
+} from "t3runtime";
 import { breakpointStore } from "uikit";
 
 function shortRuntimeLabel(mode: string): string {
@@ -22,8 +29,17 @@ function shortRuntimeLabel(mode: string): string {
   return tr("Full", "完全权限");
 }
 
+function formatEffortDisplay(raw: string): string {
+  const low = raw.toLowerCase();
+  if (low === "xhigh") {
+    return "xhigh";
+  }
+  return raw;
+}
+
 @ComponentV2
 export struct Composer {
+  @Param threadId: string = "";
   @Param isRunning: boolean = false;
   @Param modelLabel: string = "";
   @Param effortLabel: string = "";
@@ -35,14 +51,90 @@ export struct Composer {
   @Event onTogglePlanMode: () => void = (): void => {};
 
   @Local draft: string = "";
+  @Local listening: boolean = false;
+  @Local voiceError: string = "";
+
+  private baseDraftBeforeVoice: string = "";
+  private syncedThreadId: string = "";
+
+  aboutToAppear(): void {
+    this.loadDraftForThread(this.threadId);
+  }
+
+  aboutToDisappear(): void {
+    if (this.listening) {
+      void voiceInputManager.cancel();
+      this.listening = false;
+    }
+    if (this.syncedThreadId.length > 0) {
+      composerDraftStore.setDraft(this.syncedThreadId, this.draft);
+      composerDraftStore.flushNow();
+    }
+  }
+
+  @Monitor("threadId")
+  onThreadChanged(): void {
+    if (this.listening) {
+      void voiceInputManager.cancel();
+      this.listening = false;
+    }
+    if (this.syncedThreadId.length > 0) {
+      composerDraftStore.setDraft(this.syncedThreadId, this.draft);
+    }
+    this.voiceError = "";
+    this.loadDraftForThread(this.threadId);
+  }
+
+  private loadDraftForThread(tid: string): void {
+    this.syncedThreadId = tid;
+    this.draft = tid.length > 0 ? composerDraftStore.getDraft(tid) : "";
+  }
+
+  private updateDraft(next: string): void {
+    this.draft = next;
+    if (this.threadId.length > 0) {
+      composerDraftStore.setDraft(this.threadId, next);
+    }
+  }
 
   private submit(): void {
+    if (this.listening) {
+      void voiceInputManager.stop();
+      this.listening = false;
+    }
     const text = this.draft.trim();
     if (text.length === 0) {
       return;
     }
     this.onSend(text);
-    this.draft = "";
+    this.voiceError = "";
+    this.updateDraft("");
+  }
+
+  private toggleVoice(): void {
+    if (this.listening) {
+      this.listening = false;
+      void voiceInputManager.stop();
+      return;
+    }
+    this.voiceError = "";
+    this.baseDraftBeforeVoice = this.draft;
+    void voiceInputManager.start(
+      (spoken: string, _isFinal: boolean) => {
+        const base = this.baseDraftBeforeVoice;
+        const sep =
+          base.length > 0 && !base.endsWith(" ") && !base.endsWith("\n") && !base.endsWith("，") && !base.endsWith("。")
+            ? " "
+            : "";
+        this.updateDraft(`${base}${sep}${spoken}`);
+      },
+      (isListening: boolean, err: string) => {
+        this.listening = isListening;
+        if (err.length > 0) {
+          this.voiceError = err;
+        }
+      },
+    );
   }
 
   private hasDraft(): boolean {
@@ -55,21 +147,71 @@ export struct Composer {
     }
     if (preferencesStore.effortDisplay === "bars") {
       const low = this.effortLabel.toLowerCase();
-      if (low === "low") return " · ▂";
+      if (low === "minimal" || low === "low") return " · ▂";
       if (low === "medium") return " · ▂▄";
       if (low === "high") return " · ▂▄▆";
       return " · ▂▄▆█";
     }
-    return ` · ${this.effortLabel}`;
+    return ` · ${formatEffortDisplay(this.effortLabel)}`;
   }
 
   private modelChipText(): string {
-    const base = this.modelLabel.length > 0 ? this.modelLabel : "Model";
+    const base = this.modelLabel.length > 0 ? this.modelLabel : tr("Model", "模型");
     return `${base}${this.effortSuffix()}`;
   }
 
   build() {
-    Column() {
+    Column({ space: 4 }) {
+      if (this.listening) {
+        Row({ space: 8 }) {
+          Column()
+            .width(8)
+            .height(8)
+            .borderRadius(4)
+            .backgroundColor(themeStore.p.danger)
+          Text(tr("Listening… tap mic to stop", "正在聆听，说完后点麦克风停止…"))
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(themeStore.p.danger)
+            .layoutWeight(1)
+          Button(tr("Cancel", "取消"))
+            .fontSize(11)
+            .height(24)
+            .padding({ left: 8, right: 8, top: 0, bottom: 0 })
+            .borderRadius(10)
+            .backgroundColor(themeStore.p.cardAlt)
+            .fontColor(themeStore.p.muted)
+            .onClick(() => {
+              this.listening = false;
+              void voiceInputManager.cancel();
+              this.updateDraft(this.baseDraftBeforeVoice);
+            })
+        }
+        .width("100%")
+        .padding({ left: 12, right: 10, top: 6, bottom: 6 })
+        .borderRadius(14)
+        .backgroundColor(themeStore.p.dangerBackground)
+      } else if (this.voiceError.length > 0) {
+        Row({ space: 6 }) {
+          Text(this.voiceError)
+            .fontSize(11)
+            .fontColor(themeStore.p.danger)
+            .maxLines(2)
+            .layoutWeight(1)
+          Text("✕")
+            .fontSize(12)
+            .fontColor(themeStore.p.muted)
+            .padding({ left: 6, right: 4 })
+            .onClick(() => {
+              this.voiceError = "";
+            })
+        }
+        .width("100%")
+        .padding({ left: 10, right: 8, top: 4, bottom: 4 })
+        .borderRadius(12)
+        .backgroundColor(themeStore.p.dangerBackground)
+      }
+
       Column({ space: 6 }) {
         TextArea({ placeholder: tr("Ask anything…", "输入消息…"), text: this.draft })
           .width("100%")
@@ -84,7 +226,7 @@ export struct Composer {
           )
           .padding({ left: 6, right: 6, top: 6, bottom: 2 })
           .onChange((value: string) => {
-            this.draft = value;
+            this.updateDraft(value);
           })
           .onSubmit(() => {
             if (preferencesStore.composerEnterBehavior === "send") {
@@ -111,7 +253,7 @@ export struct Composer {
           .padding({ left: 10, right: 9, top: 0, bottom: 0 })
           .borderRadius(15)
           .backgroundColor(themeStore.p.cardAlt)
-          .constraintSize({ maxWidth: 185 })
+          .constraintSize({ maxWidth: 165 })
           .onClick(() => {
             this.onOpenModelPicker();
           })
@@ -121,7 +263,7 @@ export struct Composer {
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .height(30)
-            .padding({ left: 10, right: 10, top: 0, bottom: 0 })
+            .padding({ left: 9, right: 9, top: 0, bottom: 0 })
             .borderRadius(15)
             .backgroundColor(
               this.interactionMode === "plan" ? `${themeStore.p.input}26` : themeStore.p.cardAlt,
@@ -137,7 +279,7 @@ export struct Composer {
           Button(shortRuntimeLabel(this.runtimeMode))
             .fontSize(11)
             .height(30)
-            .padding({ left: 9, right: 9, top: 0, bottom: 0 })
+            .padding({ left: 8, right: 8, top: 0, bottom: 0 })
             .borderRadius(15)
             .backgroundColor(themeStore.p.cardAlt)
             .fontColor(themeStore.p.muted)
@@ -146,6 +288,19 @@ export struct Composer {
             })
 
           Blank()
+
+          // Native HarmonyOS Voice Input (CoreSpeechKit) button
+          Button(this.listening ? "●" : "🎙")
+            .fontSize(this.listening ? 12 : 14)
+            .width(34)
+            .height(34)
+            .padding(0)
+            .borderRadius(17)
+            .backgroundColor(this.listening ? themeStore.p.danger : themeStore.p.cardAlt)
+            .fontColor(this.listening ? "#ffffff" : themeStore.p.foreground)
+            .onClick(() => {
+              this.toggleVoice();
+            })
 
           // Stop button when running
           if (this.isRunning) {
@@ -190,7 +345,10 @@ export struct Composer {
       .padding({ left: 10, right: 10, top: 6, bottom: 8 })
       .borderRadius(22)
       .backgroundColor(themeStore.p.composerSurface)
-      .border({ width: 1, color: themeStore.p.composerBorder })
+      .border({
+        width: 1,
+        color: this.listening ? themeStore.p.danger : themeStore.p.composerBorder,
+      })
     }
     .width("100%")
     .padding({ left: 12, right: 12, top: 6, bottom: 10 + breakpointStore.inputBottomInsetVp })

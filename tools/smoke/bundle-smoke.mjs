@@ -177,6 +177,8 @@ const FACADE_METHODS = [
   "watchWorkflows",
   "loadClientPreferencesJson",
   "saveClientPreferencesJson",
+  "loadComposerDraftsJson",
+  "saveComposerDraftsJson",
   "getCacheSizeBytes",
   "clearCacheFiles",
   "getDiagnosticsReport",
@@ -260,6 +262,9 @@ async function main() {
   await runtime.saveClientPreferencesJson('{"theme":"dark","baseFontSize":16}');
   const prefJson = await runtime.loadClientPreferencesJson();
   check("client preferences persist round-trip", prefJson === '{"theme":"dark","baseFontSize":16}');
+  await runtime.saveComposerDraftsJson('{"thread-1":"hello draft"}');
+  const draftJson = await runtime.loadComposerDraftsJson();
+  check("composer drafts persist round-trip", draftJson === '{"thread-1":"hello draft"}');
   const diag = await runtime.getDiagnosticsReport();
   check("getDiagnosticsReport returns structured text", typeof diag === "string" && diag.includes("T3 Code HarmonyOS Diagnostics"));
   const cacheBytes = await runtime.getCacheSizeBytes();

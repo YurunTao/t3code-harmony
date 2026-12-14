@@ -318,10 +318,17 @@ export interface ThreadView {
   readonly pendingRequests: PendingRuntimeRequestView[];
 }
 
+export interface EffortChoiceView {
+  readonly id: string;
+  readonly label: string;
+}
+
 export interface ProviderModelView {
   readonly id: string;
   readonly name: string;
+  readonly effortOptionId: string;
   readonly effortOptions: string[];
+  readonly effortChoices: EffortChoiceView[];
 }
 
 export interface ProviderInfoView {
@@ -611,6 +618,7 @@ export interface ModelSelectionInput {
   readonly providerInstanceId?: string;
   readonly model: string;
   readonly effort?: string;
+  readonly effortOptionId?: string;
 }
 
 export interface SendMessageOptions {
@@ -761,6 +769,8 @@ export declare class T3Runtime {
   // Client Preferences, Storage, Diagnostics & Full Server Settings (v5)
   loadClientPreferencesJson(): Promise<string | null>;
   saveClientPreferencesJson(json: string): Promise<void>;
+  loadComposerDraftsJson(): Promise<string | null>;
+  saveComposerDraftsJson(json: string): Promise<void>;
   getCacheSizeBytes(relativeDir?: string): Promise<number>;
   clearCacheFiles(relativePath?: string): Promise<void>;
   getDiagnosticsReport(): Promise<string>;

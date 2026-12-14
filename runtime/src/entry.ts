@@ -18,6 +18,7 @@ export type {
   DiffLineKind,
   DiffLineView,
   Disposer,
+  EffortChoiceView,
   EmailSignInChallengeView,
   EnvironmentSummary,
   EnvironmentsWatcher,

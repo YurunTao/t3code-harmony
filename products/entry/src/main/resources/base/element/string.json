@@ -11,6 +11,10 @@
     {
       "name": "EntryAbility_label",
       "value": "T3 Code"
+    },
+    {
+      "name": "mic_reason",
+      "value": "用于对话输入框的语音转文字听写功能"
     }
   ]
 }

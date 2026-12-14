@@ -2,10 +2,10 @@
  * WorkspaceShell — the one-development-multidevice layout host.
  *
  * Breakpoints (aligned with docs/internals/11_mobile-layout.md):
- *   - compact  (< 600vp, phone):    shows `sidebar` as root until `showContentInCompact` is true,
- *                                   then transitions to `content`; inspector is shown via sheet/overlay.
- *   - medium   (600–840vp, fold):   `sidebar` (280vp) + `content`; inspector via sheet/overlay.
- *   - expanded (>= 840vp, tablet/2in1): `sidebar` (300vp) + `content` + `inspector` (340vp).
+ *   - compact  (< 600vp, phone):    keeps `sidebar` mounted in a Stack to preserve exact scroll position;
+ *                                   pushes `content` and `inspector` with smooth native slide transitions.
+ *   - medium   (600–840vp, fold):   `sidebar` (288vp) + `content`; inspector slides over content.
+ *   - expanded (>= 840vp, tablet/2in1): `sidebar` (328vp) + `content` + `inspector` (356vp).
  */
 
 import { breakpointStore } from "./Breakpoint.ets";
@@ -13,6 +13,12 @@ import { breakpointStore } from "./Breakpoint.ets";
 const SIDEBAR_WIDTH_VP: number = 328;
 const SIDEBAR_WIDTH_MEDIUM_VP: number = 288;
 const INSPECTOR_WIDTH_VP: number = 356;
+
+function slideRightTransition(): TransitionEffect {
+  return TransitionEffect.move(TransitionEdge.END)
+    .combine(TransitionEffect.OPACITY)
+    .animation({ duration: 220, curve: Curve.FastOutSlowIn });
+}
 
 @ComponentV2
 export struct WorkspaceShell {
@@ -36,25 +42,37 @@ export struct WorkspaceShell {
   build() {
     Row() {
       if (breakpointStore.isCompact) {
-        if (this.showInspectorOverlay) {
-          Column() {
-            this.inspector();
-          }
-          .width("100%")
-          .height("100%")
-        } else if (this.showContentInCompact) {
-          Column() {
-            this.content();
-          }
-          .width("100%")
-          .height("100%")
-        } else {
+        // Stack keeps `sidebar` alive underneath so thread-list scroll position & filters are preserved!
+        Stack() {
           Column() {
             this.sidebar();
           }
           .width("100%")
           .height("100%")
+          .visibility(this.showContentInCompact || this.showInspectorOverlay ? Visibility.Hidden : Visibility.Visible)
+
+          if (this.showContentInCompact) {
+            Column() {
+              this.content();
+            }
+            .width("100%")
+            .height("100%")
+            .visibility(this.showInspectorOverlay ? Visibility.Hidden : Visibility.Visible)
+            .transition(slideRightTransition())
+          }
+
+          if (this.showInspectorOverlay) {
+            Column() {
+              this.inspector();
+            }
+            .width("100%")
+            .height("100%")
+            .transition(slideRightTransition())
+          }
         }
+        .width("100%")
+        .height("100%")
+        .clip(true)
       } else {
         Column() {
           this.sidebar();
@@ -64,12 +82,27 @@ export struct WorkspaceShell {
 
         Divider().vertical(true).height("100%").color(this.dividerColor)
 
-        if (breakpointStore.isMedium && this.showInspectorOverlay) {
-          Column() {
-            this.inspector();
+        if (breakpointStore.isMedium) {
+          Stack() {
+            Column() {
+              this.content();
+            }
+            .width("100%")
+            .height("100%")
+            .visibility(this.showInspectorOverlay ? Visibility.Hidden : Visibility.Visible)
+
+            if (this.showInspectorOverlay) {
+              Column() {
+                this.inspector();
+              }
+              .width("100%")
+              .height("100%")
+              .transition(slideRightTransition())
+            }
           }
           .layoutWeight(1)
           .height("100%")
+          .clip(true)
         } else {
           Column() {
             this.content();

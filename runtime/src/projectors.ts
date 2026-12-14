@@ -175,10 +175,17 @@ export interface ThreadView {
   readonly pendingRequests: PendingRuntimeRequestView[];
 }
 
+export interface EffortChoiceView {
+  readonly id: string;
+  readonly label: string;
+}
+
 export interface ProviderModelView {
   readonly id: string;
   readonly name: string;
+  readonly effortOptionId: string;
   readonly effortOptions: string[];
+  readonly effortChoices: EffortChoiceView[];
 }
 
 export interface ProviderInfoView {
@@ -673,6 +680,57 @@ function extractShortModelName(modelId: string): string {
   return clean.replace(/^claude-/, "Claude ").replace(/^gpt-/, "GPT-").replace(/^gemini-/, "Gemini ");
 }
 
+const REASONING_OPTION_IDS = new Set([
+  "effort",
+  "reasoningEffort",
+  "reasoning_effort",
+  "thought_level",
+  "thinkingLevel",
+  "thinking_level",
+  "variant",
+]);
+
+function extractEffortFromSelection(modelSel: Rec): string {
+  const rawOpts = modelSel["options"];
+  if (Array.isArray(rawOpts)) {
+    for (const entryRaw of rawOpts) {
+      const entry = rec(entryRaw);
+      const oid = str(entry["id"]);
+      if (REASONING_OPTION_IDS.has(oid) && typeof entry["value"] === "string" && entry["value"].length > 0) {
+        return entry["value"];
+      }
+    }
+  } else {
+    const obj = rec(rawOpts);
+    for (const key of REASONING_OPTION_IDS) {
+      const val = str(obj[key]);
+      if (val.length > 0) return val;
+    }
+  }
+  return str(modelSel["effort"]);
+}
+
+function isSyntheticBackgroundNotice(item: Rec, msg: Rec | undefined, text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed === "Background task completed." || trimmed.startsWith("<SYSTEM_MESSAGE>")) {
+    return true;
+  }
+  const createdBy = str(item["createdBy"] ?? msg?.["createdBy"]);
+  const creationSource = str(item["creationSource"] ?? msg?.["creationSource"]);
+  if (createdBy === "agent" && creationSource === "server" && trimmed.toLowerCase().startsWith("background task")) {
+    return true;
+  }
+  return false;
+}
+
+function formatEffortFallbackLabel(id: string): string {
+  const low = id.toLowerCase();
+  if (low === "xhigh") return "Extra High";
+  if (low === "none") return "Off";
+  if (low.length === 0) return "";
+  return low[0].toUpperCase() + low.slice(1);
+}
+
 // ---- Thread projection ----
 
 export function projectThreadView(projectionRaw: unknown, fallbackThreadId: string): ThreadView {
@@ -686,10 +744,9 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
 
   const modelSel = rec(thread["modelSelection"]);
   const modelProvider = str(modelSel["provider"]);
-  const modelProviderInstanceId = str(modelSel["providerInstanceId"]);
+  const modelProviderInstanceId = str(modelSel["instanceId"] ?? modelSel["providerInstanceId"]);
   const modelId = str(modelSel["model"]);
-  const modelOptions = rec(modelSel["options"]);
-  const effort = str(modelOptions["effort"] ?? modelSel["effort"]);
+  const effort = extractEffortFromSelection(modelSel);
   const runtimeMode = str(thread["runtimeMode"], "full-access");
   const interactionMode = str(thread["interactionMode"], "default");
 
@@ -850,7 +907,6 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
     const pendingForNode = nodeId.length > 0 ? pendingByNodeId.get(nodeId) : undefined;
 
     if (type === "user_message" || type === "assistant_message" || type === "system_message") {
-      flushTools();
       const mid = str(item["messageId"]);
       const msg = mid.length > 0 ? messagesById.get(mid) : undefined;
       if (mid.length > 0) seenMessageIds.add(mid);
@@ -860,6 +916,23 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
       const text = str(msg?.["text"]) || str(item["text"]);
       const extracted = extractAttachmentViews(msg?.["attachments"] ?? item["attachments"]);
       if (text.length === 0 && extracted.items.length === 0 && msg?.["streaming"] !== true) continue;
+      if (role === "user" && isSyntheticBackgroundNotice(item, msg, text)) {
+        pendingTools.push({
+          id: itemId || mid || `bg-${idx}`,
+          icon: "command",
+          title: compactText(text, 64) || "Background task completed",
+          subtitle: "",
+          status: "success",
+          command: "",
+          output: text,
+          filePath: "",
+        });
+        if (pendingToolsTime.length === 0) {
+          pendingToolsTime = isoTime(msg?.["createdAt"] ?? item["updatedAt"]);
+        }
+        continue;
+      }
+      flushTools();
       const createdAt = isoTime(msg?.["createdAt"] ?? item["updatedAt"]);
       items.push({
         id: itemId || mid || `msg-${items.length}`,
@@ -964,15 +1037,37 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
       continue;
     }
 
-    if (type === "notification" || type === "context_compaction" || type === "context_handoff") {
+    if (type === "notification") {
+      // Fold background task / system notifications into the collapsed activity strip (upstream parity).
+      const notifText =
+        str(item["summary"]) || str(item["detail"]) || str(item["title"]) || str(item["message"]);
+      if (notifText.length === 0) continue;
+      const outcome = str(item["outcome"]).toLowerCase();
+      pendingTools.push({
+        id: itemId || `notif-${idx}`,
+        icon: "command",
+        title: compactText(notifText, 64),
+        subtitle: "",
+        status: outcome === "failed" ? "failure" : "success",
+        command: "",
+        output: str(item["detail"]) || notifText,
+        filePath: "",
+      });
+      if (pendingToolsTime.length === 0) {
+        pendingToolsTime = isoTime(item["updatedAt"] ?? item["startedAt"]);
+      }
+      continue;
+    }
+
+    if (type === "context_compaction" || type === "context_handoff") {
       flushTools();
       const notifText = str(item["detail"]) || str(item["title"]) || str(item["message"]);
       if (notifText.length === 0) continue;
       const createdAt = isoTime(item["updatedAt"]);
       items.push({
         id: itemId || `sys-${items.length}`,
-        kind: type === "notification" ? "system" : "divider",
-        title: str(item["title"], type === "context_compaction" ? "Context compacted" : "Notice"),
+        kind: "divider",
+        title: str(item["title"], type === "context_compaction" ? "Context compacted" : "Context handoff"),
         subtitle: "",
         text: notifText,
         createdAt,
@@ -992,34 +1087,39 @@ export function projectThreadView(projectionRaw: unknown, fallbackThreadId: stri
 
   flushTools();
 
-  // Fallback: append any messages not referenced by turnItems.
-  for (const m of rawMessages) {
-    const mr = rec(m);
-    const mid = str(mr["id"]);
-    if (mid.length > 0 && seenMessageIds.has(mid)) continue;
-    const role = str(mr["role"], "assistant");
-    const text = str(mr["text"]);
-    const extracted = extractAttachmentViews(mr["attachments"]);
-    if (text.length === 0 && extracted.items.length === 0 && mr["streaming"] !== true) continue;
-    const createdAt = isoTime(mr["createdAt"]);
-    items.push({
-      id: mid || `fallback-msg-${items.length}`,
-      kind: role === "user" ? "user" : role === "assistant" ? "assistant" : "system",
-      title: role === "user" ? "You" : role === "assistant" ? "Assistant" : "System",
-      subtitle: "",
-      text,
-      createdAt,
-      displayTime: formatShortTimestamp(createdAt),
-      streaming: mr["streaming"] === true,
-      awaitingInput: false,
-      requestId: "",
-      toolStatus: "",
-      icon: "tool",
-      planId: "",
-      toolCalls: [],
-      attachments: extracted.names,
-      attachmentItems: extracted.items,
-    });
+  // Only fall back to raw `messages` when the snapshot had no `turnItems` at all;
+  // when `visibleTurnItems` / `turnItems` exist, unreferenced raw messages are intentionally hidden
+  // (e.g. internal background-task wake-up records).
+  if (turnRows.length === 0) {
+    for (const m of rawMessages) {
+      const mr = rec(m);
+      const mid = str(mr["id"]);
+      if (mid.length > 0 && seenMessageIds.has(mid)) continue;
+      const role = str(mr["role"], "assistant");
+      const text = str(mr["text"]);
+      const extracted = extractAttachmentViews(mr["attachments"]);
+      if (text.length === 0 && extracted.items.length === 0 && mr["streaming"] !== true) continue;
+      if (role === "user" && isSyntheticBackgroundNotice(mr, mr, text)) continue;
+      const createdAt = isoTime(mr["createdAt"]);
+      items.push({
+        id: mid || `fallback-msg-${items.length}`,
+        kind: role === "user" ? "user" : role === "assistant" ? "assistant" : "system",
+        title: role === "user" ? "You" : role === "assistant" ? "Assistant" : "System",
+        subtitle: "",
+        text,
+        createdAt,
+        displayTime: formatShortTimestamp(createdAt),
+        streaming: mr["streaming"] === true,
+        awaitingInput: false,
+        requestId: "",
+        toolStatus: "",
+        icon: "tool",
+        planId: "",
+        toolCalls: [],
+        attachments: extracted.names,
+        attachmentItems: extracted.items,
+      });
+    }
   }
 
   return {
@@ -1077,6 +1177,7 @@ export function projectServerOverview(configRaw: unknown): ServerOverviewView {
   const cfg = rec(configRaw);
   const providers: ProviderInfoView[] = [];
   const usage: UsageSummaryView[] = [];
+  const capabilityProfiles = rec(cfg["modelCapabilityProfiles"]);
 
   for (const pRaw of arr(cfg["providers"])) {
     const p = rec(pRaw);
@@ -1090,18 +1191,58 @@ export function projectServerOverview(configRaw: unknown): ServerOverviewView {
       const id = str(m["slug"] ?? m["id"] ?? m["model"]);
       if (id.length === 0) continue;
       const caps = rec(m["capabilities"]);
-      const effortLevels: string[] = [];
-      for (const lvl of arr(caps["reasoningEffortLevels"] ?? m["effortLevels"])) {
-        if (typeof lvl === "string" && lvl.length > 0) effortLevels.push(lvl);
-        else {
-          const val = str(rec(lvl)["value"] ?? rec(lvl)["id"]);
-          if (val.length > 0) effortLevels.push(val);
+      const profileId = str(caps["optionProfileId"]);
+      const rawDescriptors =
+        arr(caps["optionDescriptors"]).length > 0
+          ? arr(caps["optionDescriptors"])
+          : profileId.length > 0
+            ? arr(capabilityProfiles[profileId])
+            : [];
+
+      let effortOptionId = "";
+      const effortChoices: EffortChoiceView[] = [];
+      const effortOptions: string[] = [];
+
+      // 1. Dynamic server option descriptors (supports effort / reasoningEffort / thought_level / xhigh / max / etc.)
+      for (const descRaw of rawDescriptors) {
+        const desc = rec(descRaw);
+        if (str(desc["type"]) !== "select") continue;
+        const descId = str(desc["id"]);
+        const descRole = str(desc["role"]);
+        if (descRole === "reasoning" || REASONING_OPTION_IDS.has(descId)) {
+          effortOptionId = descId || "effort";
+          for (const optRaw of arr(desc["options"])) {
+            const opt = rec(optRaw);
+            const oid = str(opt["id"] ?? opt["value"]);
+            if (oid.length === 0 || effortOptions.includes(oid)) continue;
+            effortOptions.push(oid);
+            effortChoices.push({
+              id: oid,
+              label: str(opt["label"], formatEffortFallbackLabel(oid)),
+            });
+          }
+          break;
         }
       }
+
+      // 2. Legacy fallback if server sent `reasoningEffortLevels` / `effortLevels` directly
+      if (effortChoices.length === 0) {
+        for (const lvl of arr(caps["reasoningEffortLevels"] ?? m["effortLevels"])) {
+          const val = typeof lvl === "string" ? lvl : str(rec(lvl)["value"] ?? rec(lvl)["id"]);
+          if (val.length === 0 || effortOptions.includes(val)) continue;
+          const lbl = typeof lvl === "string" ? formatEffortFallbackLabel(val) : str(rec(lvl)["label"], formatEffortFallbackLabel(val));
+          effortOptionId = "effort";
+          effortOptions.push(val);
+          effortChoices.push({ id: val, label: lbl });
+        }
+      }
+
       models.push({
         id,
         name: str(m["name"] ?? m["displayName"], id),
-        effortOptions: effortLevels,
+        effortOptionId,
+        effortOptions,
+        effortChoices,
       });
     }
     const defaultModel = str(p["defaultModel"]) || (models.length > 0 ? models[0].id : "");
