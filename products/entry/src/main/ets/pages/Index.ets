@@ -83,10 +83,51 @@ struct Index {
   @Local statusMessage: string = "";
   @Local lightboxUrl: string = "";
   @Local lightboxCaption: string = "";
+  @Local settingsDetailOpen: boolean = false;
 
   private disposeAppState: (() => void) | null = null;
   private disposeThemeChange: (() => void) | null = null;
   private wasExpanded: boolean = false;
+
+  onBackPress(): boolean {
+    if (this.lightboxUrl.length > 0) {
+      this.lightboxUrl = "";
+      this.lightboxCaption = "";
+      return true;
+    }
+    if (this.activeOverlay !== "none") {
+      this.activeOverlay = "none";
+      return true;
+    }
+    if (this.showInspectorOverlay) {
+      if (this.inspectorTab === "files" && this.workspaceStore.selectedFileContent !== null) {
+        this.workspaceStore.closeFile();
+        return true;
+      }
+      this.showInspectorOverlay = false;
+      this.workspaceStore.detachTerminal();
+      return true;
+    }
+    if (this.showThreadMenu) {
+      this.showThreadMenu = false;
+      return true;
+    }
+    if (breakpointStore.isCompact && this.mainTab === "chats" && this.selectedThreadId.length > 0) {
+      this.selectedThreadId = "";
+      this.threadStore.unbind();
+      return true;
+    }
+    if (breakpointStore.isCompact && this.mainTab === "settings" && this.settingsDetailOpen) {
+      this.settingsDetailOpen = false;
+      this.serverSettingsStore.stopScheduledTasksWatch();
+      return true;
+    }
+    if (this.mainTab !== "chats") {
+      this.switchMainTab("chats");
+      return true;
+    }
+    return false;
+  }
 
   @Monitor("dismissedWelcome", "activeOverlay", "lightboxUrl")
   onChromeStateChange(): void {
@@ -173,6 +214,7 @@ struct Index {
       this.forgeStore.deactivate();
     }
     if (tab !== "settings") {
+      this.settingsDetailOpen = false;
       this.serverSettingsStore.stopScheduledTasksWatch();
     }
     if (tab === "chats" && this.isInspectorVisible()) {
@@ -1056,6 +1098,10 @@ struct Index {
         projects: this.shellStore.projects,
         pairingBusy: this.isBusy,
         pairingStatus: this.statusMessage,
+        compactDetailOpen: this.settingsDetailOpen,
+        onCompactDetailOpenChange: (open: boolean) => {
+          this.settingsDetailOpen = open;
+        },
         onSelectEnvironment: (id: string) => {
           this.selectEnvironment(id);
           this.switchMainTab("chats");

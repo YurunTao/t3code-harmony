@@ -275,9 +275,12 @@ export class HarmonyNativeHost implements NativeHost {
         connectTimeout: 15000,
         readTimeout: 30000,
       };
-      if (request.bodyBase64 !== undefined) {
-        options.extraData = base64ToArrayBuffer(request.bodyBase64);
-      } else if (request.body !== undefined) {
+      if (request.bodyBase64 !== undefined && request.bodyBase64.length > 0) {
+        const buf = base64ToArrayBuffer(request.bodyBase64);
+        if (buf.byteLength > 0) {
+          options.extraData = buf;
+        }
+      } else if (request.body !== undefined && request.body.length > 0) {
         options.extraData = request.body;
       }
       const response = await httpRequest.request(request.url, options);

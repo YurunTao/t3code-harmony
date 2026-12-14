@@ -323,6 +323,8 @@ export struct SettingsHub {
   @Param projects: ProjectRow[] = [];
   @Param pairingBusy: boolean = false;
   @Param pairingStatus: string = "";
+  @Param compactDetailOpen: boolean = false;
+  @Event onCompactDetailOpenChange: (open: boolean) => void = (): void => {};
   @Event onSelectEnvironment: (id: string) => void = (): void => {};
   @Event onRemoveEnvironment: (id: string) => void = (): void => {};
   @Event onRetryEnvironment: (id: string) => void = (): void => {};
@@ -331,7 +333,6 @@ export struct SettingsHub {
 
   @Local searchQuery: string = "";
   @Local activePage: SettingsPageId = "appearance";
-  @Local compactDetailOpen: boolean = false;
 
   aboutToDisappear(): void {
     this.serverStore.stopScheduledTasksWatch();
@@ -343,7 +344,7 @@ export struct SettingsHub {
 
   private openPage(id: SettingsPageId): void {
     this.activePage = id;
-    this.compactDetailOpen = true;
+    this.onCompactDetailOpenChange(true);
     if (id === "scheduled-tasks") {
       this.serverStore.ensureScheduledTasksWatch();
     } else {
@@ -546,7 +547,7 @@ export struct SettingsHub {
             .backgroundColor(themeStore.p.cardAlt)
             .fontColor(themeStore.p.foreground)
             .onClick(() => {
-              this.compactDetailOpen = false;
+              this.onCompactDetailOpenChange(false);
               this.serverStore.stopScheduledTasksWatch();
             })
         }

@@ -238,7 +238,7 @@ class OhosClerkClient {
         ? `${this.fapiBaseUrl}/v1/client/sessions/${encodeURIComponent(this.sessionId)}/tokens?_is_native=true`
         : `${this.fapiBaseUrl}/v1/client/sessions/${encodeURIComponent(this.sessionId)}/tokens/${encodeURIComponent(template)}?_is_native=true`;
 
-    const resp = await this.sendRequest("POST", path, "");
+    const resp = await this.sendRequest("POST", path, undefined);
     if (resp.status === 401 || resp.status === 404) {
       await this.clearCompletely();
       return null;
@@ -320,7 +320,7 @@ class OhosClerkClient {
       await this.sendRequest(
         "POST",
         `${this.fapiBaseUrl}/v1/client/sessions/${encodeURIComponent(createdSessionId)}/touch?_is_native=true`,
-        "",
+        undefined,
       ).catch(() => undefined);
       await this.refreshClient();
     }
@@ -556,7 +556,7 @@ class OhosClerkClient {
       ["Accept", "application/json"],
       ["x-mobile", "1"],
     ];
-    if (formBody !== undefined) {
+    if (formBody !== undefined && formBody.length > 0) {
       headers.push(["Content-Type", "application/x-www-form-urlencoded"]);
     }
     if (this.clientToken !== null && this.clientToken.length > 0) {
@@ -567,7 +567,7 @@ class OhosClerkClient {
       url,
       method,
       headers,
-      ...(formBody !== undefined ? { body: formBody } : {}),
+      ...(formBody !== undefined && formBody.length > 0 ? { body: formBody } : {}),
     });
 
     const nextAuth = findHeader(resp.headers, "authorization");
