@@ -27,14 +27,21 @@ export class EnvironmentStore {
 
   private runtime: T3Runtime | null = null;
   private disposeWatch: Disposer | null = null;
+  private onSelectionChange: ((environmentId: string) => void) | null = null;
 
-  bind(runtime: T3Runtime): void {
+  bind(runtime: T3Runtime, onSelectionChange?: (environmentId: string) => void): void {
+    this.onSelectionChange = onSelectionChange ?? null;
     if (this.runtime === runtime && this.disposeWatch !== null) {
+      if (this.selectedId.length > 0 && this.onSelectionChange !== null) {
+        this.onSelectionChange(this.selectedId);
+      }
       return;
     }
     this.unbind();
     this.runtime = runtime;
+    this.onSelectionChange = onSelectionChange ?? null;
     this.disposeWatch = runtime.watchEnvironments((list: readonly EnvironmentSummary[]) => {
+      const prevSelected = this.selectedId;
       this.environments = list.slice();
       if (this.selectedId.length === 0 && list.length > 0) {
         this.selectedId = list[0].environmentId;
@@ -46,6 +53,9 @@ export class EnvironmentStore {
         this.selectedId = list[0].environmentId;
       } else if (list.length === 0) {
         this.selectedId = "";
+      }
+      if (this.selectedId !== prevSelected && this.onSelectionChange !== null) {
+        this.onSelectionChange(this.selectedId);
       }
     });
   }

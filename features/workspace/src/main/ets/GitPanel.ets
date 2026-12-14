@@ -52,9 +52,10 @@ export struct GitPanel {
             this.onPull();
           })
         Button("↻")
-          .fontSize(12)
+          .fontSize(14)
           .height(26)
-          .width(30)
+          .width(34)
+          .padding(0)
           .backgroundColor(themeStore.colors.secondary ?? themeStore.surface)
           .fontColor(themeStore.text)
           .onClick(() => {

@@ -291,6 +291,9 @@ export class HarmonyNativeHost implements NativeHost {
       }
       const body = response.result;
       if (typeof body === "string") {
+        if (response.responseCode >= 400) {
+          this.log("warn", `HTTP ${request.method} ${request.url} -> ${response.responseCode}: ${body.slice(0, 300)}`);
+        }
         return {
           status: response.responseCode,
           headers,

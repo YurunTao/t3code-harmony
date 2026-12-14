@@ -145,8 +145,20 @@ function makeLoadOrCreateProofKey(): Effect.Effect<
         Effect.try({
           try: () => {
             const hash = sha256(signingInput);
-            const signature = p256.sign(hash, priv, { prehash: false, format: "compact" });
-            return new Uint8Array(signature);
+            // @noble/curves v1 returns a Signature object (needing .toCompactRawBytes()), while v2
+            // returns a 64-byte Uint8Array directly. Handle both and enforce lowS for ES256 verifiers.
+            const signed = p256.sign(hash, priv, { prehash: false, lowS: true } as {
+              prehash: boolean;
+              lowS: boolean;
+            }) as unknown;
+            if (signed instanceof Uint8Array) {
+              return signed;
+            }
+            const compact = (signed as { toCompactRawBytes?: () => Uint8Array }).toCompactRawBytes?.();
+            if (compact instanceof Uint8Array && compact.byteLength === 64) {
+              return compact;
+            }
+            throw new Error("Unexpected P-256 signature representation.");
           },
           catch: dpopError("Could not sign DPoP proof."),
         }),

@@ -47,6 +47,9 @@ export struct ThreadTimeline {
                   .fontSize(11)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(item.kind === "user" ? themeStore.accent : themeStore.textMuted)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
                 if (item.toolStatus.length > 0) {
                   Text(item.toolStatus)
                     .fontSize(10)

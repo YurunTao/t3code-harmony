@@ -56,11 +56,17 @@ struct Index {
   @Local statusMessage: string = "";
 
   aboutToAppear(): void {
-    this.envStore.bind(this.runtime());
-    // Auto-bind initial environment if one is already persisted in the catalog.
-    if (this.envStore.selectedId.length > 0) {
-      this.bindEnvironmentStores(this.envStore.selectedId);
-    }
+    this.envStore.bind(this.runtime(), (environmentId: string) => {
+      if (environmentId.length > 0) {
+        this.bindEnvironmentStores(environmentId);
+      } else {
+        this.shellStore.unbind();
+        this.threadStore.unbind();
+        this.workspaceStore.unbind();
+        this.forgeStore.unbind();
+        this.selectedThreadId = "";
+      }
+    });
   }
 
   aboutToDisappear(): void {

@@ -91,7 +91,7 @@ function firstString(record: JsonRecord, keys: string[]): string {
 
 function normalizeThreadStatus(raw: string): ThreadStatus {
   const lowered = raw.toLowerCase();
-  if (lowered === "idle") {
+  if (lowered.length === 0 || lowered === "idle" || lowered === "completed" || lowered === "interrupted" || lowered === "failed" || lowered === "ready") {
     return "idle";
   }
   if (lowered === "settled") {
@@ -100,7 +100,7 @@ function normalizeThreadStatus(raw: string): ThreadStatus {
   if (BUSY_STATUSES.has(lowered)) {
     return lowered as ThreadStatus;
   }
-  return "unknown";
+  return "idle";
 }
 
 function parseProject(value: Object): ProjectRow | null {

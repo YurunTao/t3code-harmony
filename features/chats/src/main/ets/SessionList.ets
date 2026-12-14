@@ -74,9 +74,10 @@ export struct SessionList {
             this.onAddEnvironment();
           })
         Button("+")
-          .fontSize(15)
-          .width(30)
+          .fontSize(16)
+          .width(34)
           .height(28)
+          .padding(0)
           .backgroundColor(themeStore.accent)
           .fontColor("#ffffff")
           .onClick(() => {
@@ -134,7 +135,12 @@ export struct SessionList {
 
       Divider()
 
-      this.sectionHeader(`Threads (${this.threads.length})`)
+      Text(`Threads (${this.threads.length})`)
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(themeStore.textMuted)
+        .width("100%")
+        .padding({ left: 12, right: 12, top: 8, bottom: 4 })
 
       TextInput({ placeholder: "Filter threads…", text: this.filterText })
         .fontSize(13)
@@ -142,6 +148,7 @@ export struct SessionList {
         .margin({ left: 10, right: 10, bottom: 6 })
         .backgroundColor(themeStore.colors.input ?? themeStore.surface)
         .fontColor(themeStore.text)
+        .placeholderColor(themeStore.textMuted)
         .onChange((value: string) => {
           this.filterText = value;
         })
@@ -169,13 +176,15 @@ export struct SessionList {
                     .layoutWeight(1)
                 }
                 .width("100%")
-                Text(row.status)
-                  .fontSize(11)
-                  .fontColor(
-                    row.status === "running" || row.status === "waiting"
-                      ? themeStore.accent
-                      : themeStore.textMuted,
-                  )
+                if (row.status !== "idle" && row.status !== "unknown") {
+                  Text(row.status)
+                    .fontSize(11)
+                    .fontColor(
+                      row.status === "running" || row.status === "waiting"
+                        ? themeStore.accent
+                        : themeStore.textMuted,
+                    )
+                }
               }
               .alignItems(HorizontalAlign.Start)
               .width("100%")

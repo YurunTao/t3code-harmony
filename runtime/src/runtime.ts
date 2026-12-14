@@ -38,13 +38,15 @@ import {
   type OrchestrationV2ThreadStreamItem,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import { ManagedRuntime } from "effect";
 import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { installGlobals } from "./globals.ts";
-import { setNativeHost, type NativeHost } from "./nativeHost.ts";
+import { getNativeHost, setNativeHost, type NativeHost } from "./nativeHost.ts";
 import { layerConnection } from "./ohosHostLayer.ts";
 import {
   buildLineDiff,
@@ -155,7 +157,7 @@ export type Disposer = () => void;
 
 function safeStringify(value: unknown): string | null {
   try {
-    return JSON.stringify(value);
+    return JSON.stringify(value, (_key, item) => (typeof item === "bigint" ? item.toString() : item));
   } catch {
     return null;
   }
@@ -186,6 +188,7 @@ function projectShellState(environmentId: string, state: EnvironmentShellState):
 export class T3Runtime {
   private readonly managed: ManagedRuntime<never, never>;
   private readonly shellStates = new Map<string, SubscriptionRef.SubscriptionRef<EnvironmentShellState>>();
+  private readonly shellScopes = new Map<string, Scope.Closeable>();
   private disposed = false;
 
   private constructor(managed: ManagedRuntime<never, never>) {
@@ -220,14 +223,22 @@ export class T3Runtime {
   private async shellStateFor(environmentId: string): Promise<SubscriptionRef.SubscriptionRef<EnvironmentShellState>> {
     const cached = this.shellStates.get(environmentId);
     if (cached !== undefined) return cached;
-    const state = (await this.managed.runPromise(
+    const result = (await this.managed.runPromise(
       Effect.gen(function* () {
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-        return yield* registry.run(environmentId as never, makeEnvironmentShellState());
-      }) as Effect.Effect<SubscriptionRef.SubscriptionRef<EnvironmentShellState>, unknown, never>,
-    )) as SubscriptionRef.SubscriptionRef<EnvironmentShellState>;
-    this.shellStates.set(environmentId, state);
-    return state;
+        const scope = yield* Scope.make();
+        const state = yield* registry.run(
+          environmentId as never,
+          makeEnvironmentShellState().pipe(Scope.provide(scope)),
+        ).pipe(
+          Effect.onError(() => Scope.close(scope, Exit.void)),
+        );
+        return { scope, state };
+      }) as Effect.Effect<{ scope: Scope.Closeable; state: SubscriptionRef.SubscriptionRef<EnvironmentShellState> }, unknown, never>,
+    )) as { scope: Scope.Closeable; state: SubscriptionRef.SubscriptionRef<EnvironmentShellState> };
+    this.shellScopes.set(environmentId, result.scope);
+    this.shellStates.set(environmentId, result.state);
+    return result.state;
   }
 
   // ---- environments (pairing + catalog + connection phase) ----
@@ -304,6 +315,12 @@ export class T3Runtime {
   }
 
   removeEnvironment(environmentId: string): Promise<void> {
+    this.shellStates.delete(environmentId);
+    const scope = this.shellScopes.get(environmentId);
+    if (scope !== undefined) {
+      this.shellScopes.delete(environmentId);
+      void this.managed.runPromise(Scope.close(scope, Exit.void) as Effect.Effect<void, unknown, never>).catch(() => undefined);
+    }
     return this.managed.runPromise(
       Effect.gen(function* () {
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -352,7 +369,17 @@ export class T3Runtime {
         ) as Effect.Effect<void, unknown, never>,
       );
     };
-    void start();
+    void start().catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      try {
+        getNativeHost().log("error", `watchShell(${environmentId}) failed: ${message}`);
+      } catch {
+        // host unavailable
+      }
+      if (!disposed) {
+        callback({ environmentId, status: "empty", generation: 0, snapshotJson: null, error: message });
+      }
+    });
     return () => {
       disposed = true;
       if (fiber !== undefined) {
@@ -792,7 +819,12 @@ export class T3Runtime {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    const scopes = Array.from(this.shellScopes.values());
+    this.shellScopes.clear();
     this.shellStates.clear();
+    for (const scope of scopes) {
+      await this.managed.runPromise(Scope.close(scope, Exit.void) as Effect.Effect<void, unknown, never>).catch(() => undefined);
+    }
     await this.managed.dispose();
   }
 }

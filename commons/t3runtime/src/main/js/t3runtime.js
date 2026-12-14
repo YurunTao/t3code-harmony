@@ -100258,8 +100258,15 @@ function makeLoadOrCreateProofKey() {
       sign: (signingInput) => try_3({
         try: () => {
           const hash2 = sha2563(signingInput);
-          const signature = p256.sign(hash2, priv, { prehash: false, format: "compact" });
-          return new Uint8Array(signature);
+          const signed = p256.sign(hash2, priv, { prehash: false, lowS: true });
+          if (signed instanceof Uint8Array) {
+            return signed;
+          }
+          const compact2 = signed.toCompactRawBytes?.();
+          if (compact2 instanceof Uint8Array && compact2.byteLength === 64) {
+            return compact2;
+          }
+          throw new Error("Unexpected P-256 signature representation.");
         },
         catch: dpopError("Could not sign DPoP proof.")
       })
@@ -101183,7 +101190,7 @@ function projectPreviews(raw2) {
 // runtime/src/runtime.ts
 function safeStringify(value4) {
   try {
-    return JSON.stringify(value4);
+    return JSON.stringify(value4, (_key, item) => typeof item === "bigint" ? item.toString() : item);
   } catch {
     return null;
   }
@@ -101212,6 +101219,7 @@ var T3Runtime = class _T3Runtime {
   constructor(managed) {
     __publicField(this, "managed");
     __publicField(this, "shellStates", /* @__PURE__ */ new Map());
+    __publicField(this, "shellScopes", /* @__PURE__ */ new Map());
     __publicField(this, "disposed", false);
     this.managed = managed;
   }
@@ -101239,14 +101247,22 @@ var T3Runtime = class _T3Runtime {
   async shellStateFor(environmentId) {
     const cached3 = this.shellStates.get(environmentId);
     if (cached3 !== void 0) return cached3;
-    const state2 = await this.managed.runPromise(
+    const result3 = await this.managed.runPromise(
       gen2(function* () {
         const registry = yield* registry_exports.EnvironmentRegistry;
-        return yield* registry.run(environmentId, makeEnvironmentShellState());
+        const scope3 = yield* make7();
+        const state2 = yield* registry.run(
+          environmentId,
+          makeEnvironmentShellState().pipe(provide(scope3))
+        ).pipe(
+          onError2(() => close(scope3, void_2))
+        );
+        return { scope: scope3, state: state2 };
       })
     );
-    this.shellStates.set(environmentId, state2);
-    return state2;
+    this.shellScopes.set(environmentId, result3.scope);
+    this.shellStates.set(environmentId, result3.state);
+    return result3.state;
   }
   // ---- environments (pairing + catalog + connection phase) ----
   registerPairing(input) {
@@ -101315,6 +101331,12 @@ var T3Runtime = class _T3Runtime {
     };
   }
   removeEnvironment(environmentId) {
+    this.shellStates.delete(environmentId);
+    const scope3 = this.shellScopes.get(environmentId);
+    if (scope3 !== void 0) {
+      this.shellScopes.delete(environmentId);
+      void this.managed.runPromise(close(scope3, void_2)).catch(() => void 0);
+    }
     return this.managed.runPromise(
       gen2(function* () {
         const registry = yield* registry_exports.EnvironmentRegistry;
@@ -101360,7 +101382,16 @@ var T3Runtime = class _T3Runtime {
         )
       );
     };
-    void start();
+    void start().catch((error2) => {
+      const message = error2 instanceof Error ? error2.message : String(error2);
+      try {
+        getNativeHost().log("error", `watchShell(${environmentId}) failed: ${message}`);
+      } catch {
+      }
+      if (!disposed) {
+        callback4({ environmentId, status: "empty", generation: 0, snapshotJson: null, error: message });
+      }
+    });
     return () => {
       disposed = true;
       if (fiber2 !== void 0) {
@@ -101728,7 +101759,12 @@ var T3Runtime = class _T3Runtime {
   async dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    const scopes = Array.from(this.shellScopes.values());
+    this.shellScopes.clear();
     this.shellStates.clear();
+    for (const scope3 of scopes) {
+      await this.managed.runPromise(close(scope3, void_2)).catch(() => void 0);
+    }
     await this.managed.dispose();
   }
 };
