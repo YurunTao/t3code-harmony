@@ -325,6 +325,7 @@ export struct SettingsHub {
   @Param pairingBusy: boolean = false;
   @Param pairingStatus: string = "";
   @Param compactDetailOpen: boolean = false;
+  @Param splitSidebarOpen: boolean = true;
   @Event onCompactDetailOpenChange: (open: boolean) => void = (): void => {};
   @Event onSelectEnvironment: (id: string) => void = (): void => {};
   @Event onRemoveEnvironment: (id: string) => void = (): void => {};
@@ -704,15 +705,26 @@ export struct SettingsHub {
     } else {
       Row({ space: 0 }) {
         Column() {
-          this.menuRail(true)
-        }
-        .width(breakpointStore.isExpanded ? 316 : 272)
-        .height("100%")
-
-        Divider()
-          .vertical(true)
+          Column() {
+            this.menuRail(true)
+          }
+          .width(breakpointStore.isExpanded ? 316 : 272)
           .height("100%")
-          .color(themeStore.p.borderSubtle)
+        }
+        .width(this.splitSidebarOpen ? (breakpointStore.isExpanded ? 316 : 272) : 0)
+        .height("100%")
+        .alignItems(HorizontalAlign.End)
+        .opacity(this.splitSidebarOpen ? 1 : 0)
+        .clip(true)
+        .hitTestBehavior(this.splitSidebarOpen ? HitTestMode.Default : HitTestMode.None)
+        .animation({ duration: 220, curve: Curve.FastOutSlowIn })
+
+        if (this.splitSidebarOpen) {
+          Divider()
+            .vertical(true)
+            .height("100%")
+            .color(themeStore.p.borderSubtle)
+        }
 
         Column() {
           this.detailCanvas(false)

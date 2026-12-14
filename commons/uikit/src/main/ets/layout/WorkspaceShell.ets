@@ -32,6 +32,10 @@ export struct WorkspaceShell {
   @Param showContentInCompact: boolean = false;
   /** On compact/medium screens, true presents the inspector pane full-width over content. */
   @Param showInspectorOverlay: boolean = false;
+  /** On medium/expanded screens (>=600vp), toggles the left sidebar column smoothly. */
+  @Param sidebarOpen: boolean = true;
+  /** On expanded screens (>=840vp), toggles the right inspector column smoothly. */
+  @Param inspectorOpen: boolean = true;
   /** Theme-matched vertical pane divider color. */
   @Param dividerColor: ResourceColor = "#1F808080";
 
@@ -74,13 +78,26 @@ export struct WorkspaceShell {
         .height("100%")
         .clip(true)
       } else {
+        // Keep left sidebar mounted at width 0 when collapsed so scroll offset & filters survive
+        // and the collapse/expand animates smoothly.
         Column() {
-          this.sidebar();
+          Column() {
+            this.sidebar();
+          }
+          .width(this.sidebarWidth())
+          .height("100%")
         }
-        .width(this.sidebarWidth())
+        .width(this.sidebarOpen ? this.sidebarWidth() : 0)
         .height("100%")
+        .alignItems(HorizontalAlign.End)
+        .opacity(this.sidebarOpen ? 1 : 0)
+        .clip(true)
+        .hitTestBehavior(this.sidebarOpen ? HitTestMode.Default : HitTestMode.None)
+        .animation({ duration: 220, curve: Curve.FastOutSlowIn })
 
-        Divider().vertical(true).height("100%").color(this.dividerColor)
+        if (this.sidebarOpen) {
+          Divider().vertical(true).height("100%").color(this.dividerColor)
+        }
 
         if (breakpointStore.isMedium) {
           Stack() {
@@ -112,13 +129,24 @@ export struct WorkspaceShell {
         }
 
         if (breakpointStore.isExpanded) {
-          Divider().vertical(true).height("100%").color(this.dividerColor)
+          if (this.inspectorOpen) {
+            Divider().vertical(true).height("100%").color(this.dividerColor)
+          }
 
           Column() {
-            this.inspector();
+            Column() {
+              this.inspector();
+            }
+            .width(INSPECTOR_WIDTH_VP)
+            .height("100%")
           }
-          .width(INSPECTOR_WIDTH_VP)
+          .width(this.inspectorOpen ? INSPECTOR_WIDTH_VP : 0)
           .height("100%")
+          .alignItems(HorizontalAlign.Start)
+          .opacity(this.inspectorOpen ? 1 : 0)
+          .clip(true)
+          .hitTestBehavior(this.inspectorOpen ? HitTestMode.Default : HitTestMode.None)
+          .animation({ duration: 220, curve: Curve.FastOutSlowIn })
         }
       }
     }

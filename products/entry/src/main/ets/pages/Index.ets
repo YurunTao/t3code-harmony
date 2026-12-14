@@ -81,6 +81,9 @@ struct Index {
   @Local newChatProjectId: string = "";
   @Local inspectorTab: InspectorTab = "git";
   @Local showInspectorOverlay: boolean = false;
+  @Local sidebarOpen: boolean = true;
+  @Local inspectorOpen: boolean = true;
+  @Local settingsSidebarOpen: boolean = true;
   @Local showThreadMenu: boolean = false;
   @Local dismissedWelcome: boolean = false;
   @Local isBusy: boolean = false;
@@ -210,7 +213,11 @@ struct Index {
   }
 
   private isInspectorVisible(): boolean {
-    return this.mainTab === "chats" && (breakpointStore.isExpanded || this.showInspectorOverlay);
+    return (
+      this.mainTab === "chats" &&
+      ((breakpointStore.isExpanded && this.inspectorOpen) ||
+        (!breakpointStore.isExpanded && this.showInspectorOverlay))
+    );
   }
 
   private switchMainTab(tab: MainTab): void {
@@ -545,6 +552,36 @@ struct Index {
             })
         }
       } else {
+        if (!breakpointStore.isCompact && (this.mainTab === "chats" || this.mainTab === "settings")) {
+          Button(
+            (this.mainTab === "chats" ? this.sidebarOpen : this.settingsSidebarOpen)
+              ? tr("◀ Sidebar", "◀ 侧栏")
+              : tr("▶ Sidebar", "▶ 侧栏"),
+          )
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .height(32)
+            .padding({ left: 10, right: 10, top: 0, bottom: 0 })
+            .borderRadius(12)
+            .backgroundColor(
+              (this.mainTab === "chats" ? this.sidebarOpen : this.settingsSidebarOpen)
+                ? themeStore.p.cardAlt
+                : themeStore.p.primary,
+            )
+            .fontColor(
+              (this.mainTab === "chats" ? this.sidebarOpen : this.settingsSidebarOpen)
+                ? themeStore.p.foreground
+                : themeStore.p.primaryForeground,
+            )
+            .onClick(() => {
+              if (this.mainTab === "chats") {
+                this.sidebarOpen = !this.sidebarOpen;
+              } else {
+                this.settingsSidebarOpen = !this.settingsSidebarOpen;
+              }
+            })
+        }
+
         Text(
           this.mainTab === "chats"
             ? "T3 Code"
@@ -606,21 +643,40 @@ struct Index {
             })
         }
 
-        if (!breakpointStore.isCompact && !breakpointStore.isExpanded && this.selectedThreadId.length > 0) {
-          Button(this.showInspectorOverlay ? tr("Hide Tools", "收起工具") : tr("Tools", "工具"))
-            .fontSize(12)
-            .height(32)
-            .borderRadius(14)
-            .backgroundColor(this.showInspectorOverlay ? themeStore.p.primary : themeStore.p.cardAlt)
-            .fontColor(this.showInspectorOverlay ? themeStore.p.primaryForeground : themeStore.p.foreground)
-            .onClick(() => {
-              this.showInspectorOverlay = !this.showInspectorOverlay;
-              if (this.showInspectorOverlay) {
-                this.ensureWorkspaceBound(this.inspectorTab);
-              } else {
-                this.workspaceStore.detachTerminal();
-              }
-            })
+        if (!breakpointStore.isCompact && this.mainTab === "chats") {
+          if (breakpointStore.isExpanded) {
+            Button(this.inspectorOpen ? tr("Tools ▶", "工具 ▶") : tr("◀ Tools", "◀ 工具"))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .height(32)
+              .padding({ left: 10, right: 10, top: 0, bottom: 0 })
+              .borderRadius(12)
+              .backgroundColor(this.inspectorOpen ? themeStore.p.cardAlt : themeStore.p.primary)
+              .fontColor(this.inspectorOpen ? themeStore.p.foreground : themeStore.p.primaryForeground)
+              .onClick(() => {
+                this.inspectorOpen = !this.inspectorOpen;
+                if (this.inspectorOpen) {
+                  this.ensureWorkspaceBound(this.inspectorTab);
+                } else {
+                  this.workspaceStore.detachTerminal();
+                }
+              })
+          } else if (this.selectedThreadId.length > 0) {
+            Button(this.showInspectorOverlay ? tr("Hide Tools", "收起工具") : tr("Tools", "工具"))
+              .fontSize(12)
+              .height(32)
+              .borderRadius(14)
+              .backgroundColor(this.showInspectorOverlay ? themeStore.p.primary : themeStore.p.cardAlt)
+              .fontColor(this.showInspectorOverlay ? themeStore.p.primaryForeground : themeStore.p.foreground)
+              .onClick(() => {
+                this.showInspectorOverlay = !this.showInspectorOverlay;
+                if (this.showInspectorOverlay) {
+                  this.ensureWorkspaceBound(this.inspectorTab);
+                } else {
+                  this.workspaceStore.detachTerminal();
+                }
+              })
+          }
         }
       }
     }
@@ -1170,6 +1226,7 @@ struct Index {
         pairingBusy: this.isBusy,
         pairingStatus: this.statusMessage,
         compactDetailOpen: this.settingsDetailOpen,
+        splitSidebarOpen: this.settingsSidebarOpen,
         onCompactDetailOpenChange: (open: boolean) => {
           this.settingsDetailOpen = open;
         },
@@ -1421,6 +1478,8 @@ struct Index {
               WorkspaceShell({
                 showContentInCompact: this.selectedThreadId.length > 0,
                 showInspectorOverlay: this.showInspectorOverlay,
+                sidebarOpen: this.sidebarOpen,
+                inspectorOpen: this.inspectorOpen,
                 dividerColor: themeStore.p.borderSubtle,
                 sidebar: (): void => {
                   this.sidebar();
