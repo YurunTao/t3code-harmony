@@ -1,12 +1,12 @@
 /**
  * Official T3 Code floating Composer (`apps/mobile-nitro/src/features/thread/Composer.tsx` parity):
- *  - Translucent/elevated floating capsule (`borderRadius: 26`, shadow + hairline border) hovering
- *    cleanly over the bottom of `ThreadTimeline`
- *  - Compact single-row resting pill (`[Input] [Model] [Mic] [↑]`) that expands smoothly when typing,
- *    running a turn, listening, or editing a queued message — showing Effort, Plan/Build, and
- *    Queue/Steer controls
+ *  - Elevated floating rounded-22 surface with subtle shadow, hairline border & soft focus ring
+ *  - Single permanently-mounted `TextArea` instance: tapping, focusing, typing, blurring, or
+ *    switching modes NEVER unmounts/remounts the input — zero flash, zero focus loss, zero keyboard bounce
+ *  - Sleek single-row bottom toolbar with Model+Effort chip, Plan/Build toggle, Queue/Steer (or
+ *    Permissions) chip, CoreSpeechKit voice dictation button, Stop, and circular Send (`↑`)
  *  - Crisp Tabler vector icons (`T3Icon`) and real native HarmonyOS haptics (`hapticsManager`)
- *  - Per-thread persistent drafts (`composerDraftStore`) and CoreSpeechKit voice dictation
+ *  - Per-thread persistent drafts (`composerDraftStore`)
  */
 
 import {
@@ -177,7 +177,7 @@ export struct Composer {
         ? tr("Steer the running agent…", "实时引导当前智能体…")
         : tr("Queue a follow-up…", "排队发送追问…");
     }
-    return tr("Ask anything", "输入消息…");
+    return tr("Ask anything…", "输入消息…");
   }
 
   private toggleVoice(): void {
@@ -217,17 +217,6 @@ export struct Composer {
     return this.draft.trim().length > 0;
   }
 
-  private isExpanded(): boolean {
-    return (
-      this.draft.length > 0 ||
-      this.focused ||
-      this.isRunning ||
-      this.editingQueuedRun !== null ||
-      this.listening ||
-      this.interactionMode === "plan"
-    );
-  }
-
   private effortSuffix(): string {
     if (this.effortLabel.length === 0) {
       return "";
@@ -242,14 +231,24 @@ export struct Composer {
     return ` · ${formatEffortDisplay(this.effortLabel)}`;
   }
 
-  private modelChipText(compact: boolean): string {
+  private modelChipText(): string {
     const base = this.modelLabel.length > 0 ? this.modelLabel : tr("Model", "模型");
-    return compact ? base : `${base}${this.effortSuffix()}`;
+    return `${base}${this.effortSuffix()}`;
   }
 
   private barHeight(index: number): number {
-    const phase = (this.waveTick * 0.9 + index * 0.85);
+    const phase = this.waveTick * 0.9 + index * 0.85;
     return Math.round(5 + Math.abs(Math.sin(phase)) * 12);
+  }
+
+  private composerBorderColor(): string {
+    if (this.listening) {
+      return themeStore.p.danger;
+    }
+    if (this.focused) {
+      return themeStore.p.border;
+    }
+    return themeStore.p.composerBorder;
   }
 
   @Builder
@@ -423,193 +422,134 @@ export struct Composer {
         .padding({ left: 14, right: 10, top: 4, bottom: 2 })
       }
 
-      // ---- Official floating capsule / expanded rounded-22 Composer surface ----
-      Column({ space: this.isExpanded() ? 6 : 0 }) {
-        if (!this.isExpanded()) {
-          // Single-row sleek pill (official apps/mobile-nitro resting state)
+      // ---- Single stable elevated rounded-22 Composer (ZERO TextArea remount on focus/blur!) ----
+      Column({ space: 4 }) {
+        TextArea({ placeholder: this.inputPlaceholder(), text: this.draft })
+          .width("100%")
+          .constraintSize({ minHeight: 38, maxHeight: 132 })
+          .fontSize(themeStore.bodyFontSize)
+          .lineHeight(themeStore.bodyFontSize + 6)
+          .backgroundColor(Color.Transparent)
+          .fontColor(themeStore.p.foreground)
+          .placeholderColor(themeStore.p.placeholder)
+          .enterKeyType(
+            preferencesStore.composerEnterBehavior === "send" ? EnterKeyType.Send : EnterKeyType.NEW_LINE,
+          )
+          .padding({ left: 10, right: 10, top: 8, bottom: 2 })
+          .onFocus(() => {
+            this.focused = true;
+          })
+          .onBlur(() => {
+            this.focused = false;
+          })
+          .onChange((value: string) => {
+            this.updateDraft(value);
+          })
+          .onSubmit(() => {
+            if (preferencesStore.composerEnterBehavior === "send") {
+              this.submit();
+            }
+          })
+
+        Row({ space: 6 }) {
+          // Model & Effort Picker chip
           Row({ space: 4 }) {
-            TextArea({ placeholder: this.inputPlaceholder(), text: this.draft })
-              .layoutWeight(1)
-              .constraintSize({ minHeight: 38, maxHeight: 132 })
-              .fontSize(themeStore.bodyFontSize)
-              .lineHeight(themeStore.bodyFontSize + 5)
-              .backgroundColor(Color.Transparent)
-              .fontColor(themeStore.p.foreground)
-              .placeholderColor(themeStore.p.placeholder)
-              .enterKeyType(
-                preferencesStore.composerEnterBehavior === "send" ? EnterKeyType.Send : EnterKeyType.NEW_LINE,
+            Text(this.modelChipText())
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(themeStore.p.secondary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            T3Icon({ name: "chevron_down", iconSize: 11, color: themeStore.p.muted })
+          }
+          .height(30)
+          .padding({ left: 10, right: 8 })
+          .borderRadius(15)
+          .backgroundColor(themeStore.p.cardAlt)
+          .constraintSize({ maxWidth: 176 })
+          .alignItems(VerticalAlign.Center)
+          .onClick(() => {
+            hapticsManager.selection();
+            this.onOpenModelPicker();
+          })
+
+          // Plan / Build toggle chip
+          Row() {
+            Text(this.interactionMode === "plan" ? tr("Plan", "计划") : tr("Build", "执行"))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(
+                this.interactionMode === "plan" ? themeStore.p.input : themeStore.p.secondary,
               )
-              .padding({ left: 8, right: 4, top: 8, bottom: 8 })
-              .onFocus(() => {
-                this.focused = true;
-              })
-              .onBlur(() => {
-                this.focused = false;
-              })
-              .onChange((value: string) => {
-                this.updateDraft(value);
-              })
-              .onSubmit(() => {
-                if (preferencesStore.composerEnterBehavior === "send") {
-                  this.submit();
-                }
-              })
-
-            Row({ space: 3 }) {
-              Text(this.modelChipText(true))
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(themeStore.p.secondary)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-              T3Icon({ name: "chevron_down", iconSize: 11, color: themeStore.p.muted })
-            }
-            .height(30)
-            .padding({ left: 9, right: 7 })
-            .borderRadius(15)
-            .backgroundColor(themeStore.p.cardAlt)
-            .constraintSize({ maxWidth: 116 })
-            .alignItems(VerticalAlign.Center)
-            .onClick(() => {
-              hapticsManager.selection();
-              this.onOpenModelPicker();
-            })
-
-            this.sendOrStopControls()
           }
-          .width("100%")
+          .height(30)
+          .padding({ left: 10, right: 10 })
+          .borderRadius(15)
           .alignItems(VerticalAlign.Center)
-          .padding({ left: 6, right: 6, top: 4, bottom: 4 })
-        } else {
-          // Expanded multi-control Composer (official apps/mobile-nitro drafting/running state)
-          TextArea({ placeholder: this.inputPlaceholder(), text: this.draft })
-            .width("100%")
-            .constraintSize({ minHeight: 40, maxHeight: 132 })
-            .fontSize(themeStore.bodyFontSize)
-            .lineHeight(themeStore.bodyFontSize + 6)
-            .backgroundColor(Color.Transparent)
-            .fontColor(themeStore.p.foreground)
-            .placeholderColor(themeStore.p.placeholder)
-            .enterKeyType(
-              preferencesStore.composerEnterBehavior === "send" ? EnterKeyType.Send : EnterKeyType.NEW_LINE,
-            )
-            .padding({ left: 8, right: 8, top: 8, bottom: 2 })
-            .onFocus(() => {
-              this.focused = true;
-            })
-            .onBlur(() => {
-              this.focused = false;
-            })
-            .onChange((value: string) => {
-              this.updateDraft(value);
-            })
-            .onSubmit(() => {
-              if (preferencesStore.composerEnterBehavior === "send") {
-                this.submit();
-              }
-            })
+          .backgroundColor(
+            this.interactionMode === "plan" ? `${themeStore.p.input}26` : themeStore.p.cardAlt,
+          )
+          .onClick(() => {
+            hapticsManager.selection();
+            this.onTogglePlanMode();
+          })
 
-          Row({ space: 6 }) {
-            // Model & Effort Picker chip
-            Row({ space: 4 }) {
-              Text(this.modelChipText(false))
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(themeStore.p.secondary)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-              T3Icon({ name: "chevron_down", iconSize: 11, color: themeStore.p.muted })
-            }
-            .height(30)
-            .padding({ left: 10, right: 8 })
-            .borderRadius(15)
-            .backgroundColor(themeStore.p.cardAlt)
-            .constraintSize({ maxWidth: 168 })
-            .alignItems(VerticalAlign.Center)
-            .onClick(() => {
-              hapticsManager.selection();
-              this.onOpenModelPicker();
-            })
-
-            // Plan / Build toggle chip
+          // Runtime mode indicator chip (or live Queue / Steer switcher while agent is running)
+          if (this.isRunning && this.editingQueuedRun === null) {
             Row() {
-              Text(this.interactionMode === "plan" ? tr("Plan", "计划") : tr("Build", "执行"))
-                .fontSize(12)
+              Text(
+                preferencesStore.followUpBehavior === "steer"
+                  ? tr("Steer", "实时引导")
+                  : tr("Queue", "排队发送"),
+              )
+                .fontSize(11)
                 .fontWeight(FontWeight.Medium)
-                .fontColor(
-                  this.interactionMode === "plan" ? themeStore.p.input : themeStore.p.secondary,
-                )
+                .fontColor(themeStore.p.working)
             }
             .height(30)
-            .padding({ left: 10, right: 10 })
+            .padding({ left: 9, right: 9 })
             .borderRadius(15)
             .alignItems(VerticalAlign.Center)
-            .backgroundColor(
-              this.interactionMode === "plan" ? `${themeStore.p.input}26` : themeStore.p.cardAlt,
-            )
+            .backgroundColor(`${themeStore.p.working}22`)
             .onClick(() => {
               hapticsManager.selection();
-              this.onTogglePlanMode();
+              preferencesStore.followUpBehavior =
+                preferencesStore.followUpBehavior === "steer" ? "queue" : "steer";
+              preferencesStore.persist();
             })
-
-            // Runtime mode indicator chip (or live Queue / Steer switcher while agent is running)
-            if (this.isRunning && this.editingQueuedRun === null) {
-              Row() {
-                Text(
-                  preferencesStore.followUpBehavior === "steer"
-                    ? tr("Steer", "实时引导")
-                    : tr("Queue", "排队发送"),
-                )
-                  .fontSize(11)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(themeStore.p.working)
-              }
-              .height(30)
-              .padding({ left: 9, right: 9 })
-              .borderRadius(15)
-              .alignItems(VerticalAlign.Center)
-              .backgroundColor(`${themeStore.p.working}22`)
-              .onClick(() => {
-                hapticsManager.selection();
-                preferencesStore.followUpBehavior =
-                  preferencesStore.followUpBehavior === "steer" ? "queue" : "steer";
-                preferencesStore.persist();
-              })
-            } else {
-              Row() {
-                Text(shortRuntimeLabel(this.runtimeMode))
-                  .fontSize(11)
-                  .fontColor(themeStore.p.muted)
-              }
-              .height(30)
-              .padding({ left: 9, right: 9 })
-              .borderRadius(15)
-              .alignItems(VerticalAlign.Center)
-              .backgroundColor(themeStore.p.cardAlt)
-              .onClick(() => {
-                hapticsManager.selection();
-                this.onOpenModelPicker();
-              })
+          } else {
+            Row() {
+              Text(shortRuntimeLabel(this.runtimeMode))
+                .fontSize(11)
+                .fontColor(themeStore.p.muted)
             }
-
-            Blank()
-
-            this.sendOrStopControls()
+            .height(30)
+            .padding({ left: 9, right: 9 })
+            .borderRadius(15)
+            .alignItems(VerticalAlign.Center)
+            .backgroundColor(themeStore.p.cardAlt)
+            .onClick(() => {
+              hapticsManager.selection();
+              this.onOpenModelPicker();
+            })
           }
-          .width("100%")
-          .padding({ left: 6, right: 6, bottom: 6 })
-          .alignItems(VerticalAlign.Center)
+
+          Blank()
+
+          this.sendOrStopControls()
         }
+        .width("100%")
+        .padding({ left: 8, right: 8, bottom: 7 })
+        .alignItems(VerticalAlign.Center)
       }
       .width("100%")
-      .borderRadius(this.isExpanded() ? 22 : 26)
+      .borderRadius(22)
       .backgroundColor(themeStore.p.composerSurface)
       .border({
         width: 1,
-        color: this.listening ? themeStore.p.danger : themeStore.p.composerBorder,
+        color: this.composerBorderColor(),
       })
       .shadow({ radius: 20, color: "#28000000", offsetX: 0, offsetY: 6 })
-      .animation({ duration: 180, curve: Curve.FastOutSlowIn })
     }
     .width("100%")
     .padding({ left: 12, right: 12, top: 4, bottom: 8 + breakpointStore.inputBottomInsetVp })
