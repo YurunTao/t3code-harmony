@@ -60,6 +60,7 @@ export interface NativeUrlProviders {
 export interface NativeHost {
   log(level: NativeLogLevel, message: string): void;
   request(request: NativeHttpRequest): Promise<NativeHttpResponse>;
+  uploadLocalFile?(url: string, localPath: string, mimeType: string, sizeBytes: number): Promise<number>;
   openWebSocket(url: string, headers: readonly NativeHeader[]): NativeSocketBridge;
   currentNetworkPath(): NativeNetworkPath;
   onNetworkPathChange(listener: (path: NativeNetworkPath) => void): NativeSubscription;
@@ -654,6 +655,22 @@ export interface SendMessageOptions {
   readonly context?: Object;
 }
 
+export interface LocalAttachmentUploadRequest {
+  readonly localPath: string;
+  readonly kind: "image" | "file";
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+}
+
+export interface UploadedAttachmentRef {
+  readonly type: "image" | "file";
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+}
+
 export interface ApprovalInput {
   readonly threadId: string;
   readonly requestId: string;
@@ -732,6 +749,11 @@ export declare class T3Runtime {
   watchThreadSnapshot(environmentId: string, threadId: string, callback: ThreadWatcher): Disposer;
 
   // Commands
+  uploadAttachment(
+    environmentId: string,
+    attachment: LocalAttachmentUploadRequest,
+  ): Promise<UploadedAttachmentRef>;
+  deletePendingAttachment(environmentId: string, attachmentId: string): Promise<void>;
   sendMessage(environmentId: string, threadId: string, text: string, options?: SendMessageOptions): Promise<void>;
   approvePlan(environmentId: string, threadId: string, planId: string, runtimeMode?: string): Promise<void>;
   stopThread(environmentId: string, threadId: string, runId?: string): Promise<void>;

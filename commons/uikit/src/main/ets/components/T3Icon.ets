@@ -46,6 +46,7 @@ export type T3IconName =
   | "archive"
   | "trash"
   | "paperclip"
+  | "photo"
   | "brain"
   | "terminal"
   | "eye"
@@ -105,6 +106,7 @@ function iconResource(name: T3IconName): Resource {
     case "archive": return $r("app.media.ic_archive");
     case "trash": return $r("app.media.ic_trash");
     case "paperclip": return $r("app.media.ic_paperclip");
+    case "photo": return $r("app.media.ic_photo");
     case "brain": return $r("app.media.ic_brain");
     case "terminal": return $r("app.media.ic_terminal");
     case "eye": return $r("app.media.ic_eye");

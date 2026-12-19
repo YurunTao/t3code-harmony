@@ -85,6 +85,9 @@ export interface NativeHost {
   /** Single HTTP request/response via `rcp`. Supports cancellation through `request.signal`. */
   request(request: NativeHttpRequest): Promise<NativeHttpResponse>;
 
+  /** Upload raw bytes from a local sandbox file path to a signed upload URL. Returns HTTP status code. */
+  uploadLocalFile?(url: string, localPath: string, mimeType: string, sizeBytes: number): Promise<number>;
+
   /**
    * Open a WebSocket that can carry custom handshake headers (Authorization / DPoP). This is what
    * lets the kernel run with `directWebSocketHeaders: true` and skip the browser ticket exchange.

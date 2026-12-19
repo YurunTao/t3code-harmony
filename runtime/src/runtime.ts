@@ -243,6 +243,22 @@ export interface SendMessageOptions {
   readonly context?: unknown;
 }
 
+export interface LocalAttachmentUploadRequest {
+  readonly localPath: string;
+  readonly kind: "image" | "file";
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+}
+
+export interface UploadedAttachmentRef {
+  readonly type: "image" | "file";
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+}
+
 export type EnvironmentsWatcher = (environments: readonly EnvironmentSummary[]) => void;
 export type CloudAccountWatcher = (account: CloudAccountView | null) => void;
 export type ShellWatcher = (snapshot: ShellSnapshot) => void;
@@ -1065,6 +1081,101 @@ export class T3Runtime {
   }
 
   // ---- commands ----
+
+  async uploadAttachment(
+    environmentId: string,
+    attachment: LocalAttachmentUploadRequest,
+  ): Promise<UploadedAttachmentRef> {
+    const host = getNativeHost();
+    if (typeof host.uploadLocalFile !== "function") {
+      throw new Error("Attachment upload is not supported on this host.");
+    }
+    const maxBytes = attachment.kind === "image" ? 10 * 1024 * 1024 : 50 * 1024 * 1024;
+    if (!Number.isInteger(attachment.sizeBytes) || attachment.sizeBytes < 1) {
+      throw new Error(`Attachment '${attachment.name}' is empty.`);
+    }
+    if (attachment.sizeBytes > maxBytes) {
+      const limitLabel = attachment.kind === "image" ? "10 MB" : "50 MB";
+      throw new Error(`Attachment '${attachment.name}' exceeds the ${limitLabel} limit.`);
+    }
+    const mintInput =
+      attachment.kind === "image"
+        ? {
+            type: "image" as const,
+            name: attachment.name,
+            mimeType: attachment.mimeType,
+            sizeBytes: attachment.sizeBytes,
+          }
+        : {
+            type: "file" as const,
+            name: attachment.name,
+            mimeType: attachment.mimeType,
+            sizeBytes: attachment.sizeBytes,
+          };
+
+    const minted = await this.runInEnvironment(
+      environmentId,
+      Effect.gen(function* () {
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+        if (Option.isNone(prepared)) {
+          throw new Error("The environment is not connected.");
+        }
+        const res = (yield* request(
+          WS_METHODS.attachmentsCreateUploadUrl,
+          mintInput as never,
+        )) as { attachmentId?: string; relativeUrl?: string };
+        if (
+          typeof res?.attachmentId !== "string" ||
+          res.attachmentId.length === 0 ||
+          typeof res?.relativeUrl !== "string" ||
+          res.relativeUrl.length === 0
+        ) {
+          throw new Error("Server did not return a valid attachment upload URL.");
+        }
+        const fullUrl = new URL(res.relativeUrl, prepared.value.httpBaseUrl).toString();
+        return { attachmentId: res.attachmentId, fullUrl };
+      }) as Effect.Effect<{ attachmentId: string; fullUrl: string }, unknown, never>,
+    );
+
+    let status: number;
+    try {
+      status = await host.uploadLocalFile(
+        minted.fullUrl,
+        attachment.localPath,
+        attachment.mimeType,
+        attachment.sizeBytes,
+      );
+    } catch (error) {
+      await this.deletePendingAttachment(environmentId, minted.attachmentId).catch(() => undefined);
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`Could not upload '${attachment.name}': ${detail}`);
+    }
+
+    if (status < 200 || status >= 300) {
+      await this.deletePendingAttachment(environmentId, minted.attachmentId).catch(() => undefined);
+      throw new Error(`Upload failed for '${attachment.name}' (HTTP ${status}).`);
+    }
+
+    return {
+      type: attachment.kind,
+      id: minted.attachmentId,
+      name: attachment.name,
+      mimeType: attachment.mimeType,
+      sizeBytes: attachment.sizeBytes,
+    };
+  }
+
+  deletePendingAttachment(environmentId: string, attachmentId: string): Promise<void> {
+    return this.runInEnvironment(
+      environmentId,
+      request(WS_METHODS.attachmentsDelete, { attachmentId } as never) as Effect.Effect<
+        void,
+        unknown,
+        never
+      >,
+    );
+  }
 
   sendMessage(environmentId: string, threadId: string, text: string, options: SendMessageOptions = {}): Promise<void> {
     const input: Record<string, unknown> = {

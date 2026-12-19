@@ -375,6 +375,85 @@ export class HarmonyNativeHost implements NativeHost {
     }
   }
 
+  async uploadLocalFile(
+    url: string,
+    localPath: string,
+    mimeType: string,
+    sizeBytes: number,
+  ): Promise<number> {
+    let file: fs.File | undefined = undefined;
+    let buf: ArrayBuffer;
+    try {
+      file = fs.openSync(localPath, fs.OpenMode.READ_ONLY);
+      const stat = fs.statSync(file.fd);
+      const byteLen = stat.size > 0 ? stat.size : sizeBytes;
+      if (byteLen <= 0) {
+        throw new Error("Local attachment file is empty.");
+      }
+      buf = new ArrayBuffer(byteLen);
+      let offset = 0;
+      while (offset < byteLen) {
+        const read = fs.readSync(file.fd, buf, { offset, length: byteLen - offset });
+        if (read <= 0) {
+          break;
+        }
+        offset += read;
+      }
+      if (offset !== byteLen) {
+        buf = buf.slice(0, offset);
+      }
+    } finally {
+      if (file !== undefined) {
+        try {
+          fs.closeSync(file);
+        } catch {
+          // ignore close errors
+        }
+      }
+    }
+
+    const doUpload = async (fresh: boolean): Promise<number> => {
+      const httpRequest = http.createHttp();
+      try {
+        const header: Record<string, string> = {};
+        header["Content-Type"] = mimeType;
+        header["Content-Length"] = String(buf.byteLength);
+        if (fresh) {
+          header["Connection"] = "close";
+        }
+        const options: http.HttpRequestOptions = {
+          method: http.RequestMethod.POST,
+          header,
+          extraData: buf,
+          usingCache: false,
+          connectTimeout: 20000,
+          readTimeout: 120000,
+        };
+        const response = await httpRequest.request(url, options);
+        if (response.responseCode >= 400) {
+          const detail = typeof response.result === "string" ? response.result.slice(0, 240) : "";
+          this.log("warn", `Upload POST ${url} -> ${response.responseCode}: ${detail}`);
+        }
+        return response.responseCode;
+      } finally {
+        httpRequest.destroy();
+      }
+    };
+
+    try {
+      return await doUpload(false);
+    } catch (firstError) {
+      const firstBiz = firstError as BusinessError;
+      if (this.isRetryableSocketError(firstBiz?.code)) {
+        this.log("warn", `Upload POST hit stale socket (${firstBiz?.code}), retrying`);
+        return await doUpload(true);
+      }
+      throw new Error(
+        `Upload failed (${firstBiz?.code ?? "?"}): ${firstBiz?.message ?? String(firstError)}`,
+      );
+    }
+  }
+
   private toHttpMethod(method: string): http.RequestMethod {
     switch (method.toUpperCase()) {
       case "POST":

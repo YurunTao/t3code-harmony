@@ -18,7 +18,9 @@ import {
   type ServerOverviewView,
   type ShellView,
   type ThreadView,
+  type UploadedAttachmentRef,
 } from "../../js/t3runtime.js";
+import { attachmentPicker, type DraftAttachmentItem } from "../AttachmentPicker.ets";
 import { hapticsManager } from "../HapticsManager.ets";
 import { preferencesStore } from "./Preferences.ets";
 import { tr } from "./I18n.ets";
@@ -536,6 +538,7 @@ export class ThreadStore {
   @Trace canSendQueuedNow: boolean = false;
   @Trace canPromoteQueuedToSteer: boolean = false;
   @Trace queueBusyRunId: string = "";
+  @Trace uploadingAttachments: boolean = false;
   @Trace error: string | null = null;
   @Trace revision: number = 0;
 
@@ -641,6 +644,58 @@ export class ThreadStore {
     runtime.sendMessage(this.environmentId, this.threadId, text, effectiveOptions).catch((error: Error) => {
       this.error = error instanceof Error ? error.message : String(error);
     });
+  }
+
+  /** Upload local attachments and send the message. Returns "" on success, or an error string on failure. */
+  async sendWithAttachments(text: string, attachments: DraftAttachmentItem[]): Promise<string> {
+    const runtime = this.runtime;
+    const trimmed = text.trim();
+    if (runtime === null) {
+      return tr("Not connected to an environment.", "未连接到环境");
+    }
+    if (trimmed.length === 0 && attachments.length === 0) {
+      return "";
+    }
+    if (attachments.length === 0) {
+      this.send(text);
+      return "";
+    }
+    this.error = null;
+    this.uploadingAttachments = true;
+    const uploadedRefs: UploadedAttachmentRef[] = [];
+    try {
+      for (let i = 0; i < attachments.length; i++) {
+        const item = attachments[i];
+        const ref = await runtime.uploadAttachment(this.environmentId, {
+          localPath: item.localPath,
+          kind: item.kind,
+          name: item.name,
+          mimeType: item.mimeType,
+          sizeBytes: item.sizeBytes,
+        });
+        uploadedRefs.push(ref);
+      }
+      const effectiveOptions: SendMessageOptions = {
+        runtimeMode: this.view !== null ? this.view.runtimeMode : "full-access",
+        interactionMode: this.view !== null ? this.view.interactionMode : "default",
+        dispatchMode: this.isRunning ? preferencesStore.followUpBehavior : undefined,
+        attachments: uploadedRefs,
+      };
+      await runtime.sendMessage(this.environmentId, this.threadId, text, effectiveOptions);
+      for (let i = 0; i < attachments.length; i++) {
+        attachmentPicker.discardFile(attachments[i].localPath);
+      }
+      return "";
+    } catch (error) {
+      for (let i = 0; i < uploadedRefs.length; i++) {
+        runtime.deletePendingAttachment(this.environmentId, uploadedRefs[i].id).catch(() => undefined);
+      }
+      const msg = error instanceof Error ? error.message : String(error);
+      this.error = msg;
+      return msg;
+    } finally {
+      this.uploadingAttachments = false;
+    }
   }
 
   approvePlan(planId: string): void {

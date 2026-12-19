@@ -25,6 +25,7 @@ import {
   tr,
   voiceInputManager,
   type CreateThreadOptions,
+  type DraftAttachmentItem,
   type ModelSelectionInput,
   type NavTabId,
   type PairingInput,
@@ -1160,6 +1161,7 @@ struct Index {
             Composer({
               threadId: this.selectedThreadId,
               isRunning: this.threadStore.isRunning,
+              uploading: this.threadStore.uploadingAttachments,
               modelLabel: this.threadStore.view !== null ? this.threadStore.view.modelDisplayName : "",
               effortLabel: this.threadStore.view !== null ? this.threadStore.view.effort : "",
               interactionMode: this.threadStore.view !== null ? this.threadStore.view.interactionMode : "default",
@@ -1167,6 +1169,9 @@ struct Index {
               editingQueuedRun: this.activeEditingQueuedRun(),
               onSend: (text: string) => {
                 this.threadStore.send(text);
+              },
+              onSendWithAttachments: (text: string, attachments: DraftAttachmentItem[]): Promise<string> => {
+                return this.threadStore.sendWithAttachments(text, attachments);
               },
               onStop: () => {
                 this.threadStore.stop();

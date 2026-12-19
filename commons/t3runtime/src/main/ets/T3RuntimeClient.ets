@@ -9,6 +9,7 @@
 import { common } from "@kit.AbilityKit";
 import { T3Runtime } from "../js/t3runtime.js";
 import type { CloudAccountView, EnvironmentSummary, PairingInput } from "../js/t3runtime.js";
+import { attachmentPicker } from "./AttachmentPicker.ets";
 import { HarmonyNativeHost } from "./HarmonyNativeHost.ets";
 import { composerDraftStore } from "./store/DraftStore.ets";
 import { preferencesStore } from "./store/Preferences.ets";
@@ -29,6 +30,7 @@ export class T3RuntimeClient {
   /** Create the runtime against `cacheDir`, `filesDir`, and the ability context. Idempotent. */
   start(cacheDir: string, filesDir?: string, abilityContext?: common.UIAbilityContext): void {
     voiceInputManager.setContext(abilityContext);
+    attachmentPicker.setContext(abilityContext, cacheDir);
     if (this.runtime !== undefined) {
       if (this.host !== undefined && abilityContext !== undefined) {
         this.host.setAbilityContext(abilityContext);

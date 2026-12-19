@@ -7,6 +7,12 @@ export { HarmonyNativeHost } from "./src/main/ets/HarmonyNativeHost.ets";
 export { AppStateManager } from "./src/main/ets/AppStateManager.ets";
 export { hapticsManager, HapticsManager } from "./src/main/ets/HapticsManager.ets";
 export { voiceInputManager, VoiceInputManager } from "./src/main/ets/VoiceInputManager.ets";
+export {
+  attachmentPicker,
+  AttachmentPicker,
+  formatAttachmentFileSize,
+} from "./src/main/ets/AttachmentPicker.ets";
+export type { DraftAttachmentItem } from "./src/main/ets/AttachmentPicker.ets";
 
 // Reactive state stores + view-models.
 export { CloudStore, EnvironmentStore, ShellStore, ThreadStore } from "./src/main/ets/store/Stores.ets";
@@ -95,6 +101,7 @@ export type {
   GitChangedFileView,
   GitStatusView,
   IssueView,
+  LocalAttachmentUploadRequest,
   McpServerView,
   MessageAttachmentView,
   ModelSelectionInput,
@@ -138,6 +145,7 @@ export type {
   ThreadWatcher,
   ToolCallDetailView,
   ToolCategoryIcon,
+  UploadedAttachmentRef,
   UsageAnalyticsView,
   UsageBucketView,
   UsageModelBreakdownView,

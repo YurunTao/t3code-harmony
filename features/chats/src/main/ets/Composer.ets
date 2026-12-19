@@ -3,23 +3,29 @@
  *  - Elevated floating rounded-22 surface with subtle shadow, hairline border & soft focus ring
  *  - Single permanently-mounted `TextArea` instance: tapping, focusing, typing, blurring, or
  *    switching modes NEVER unmounts/remounts the input — zero flash, zero focus loss, zero keyboard bounce
- *  - Sleek single-row bottom toolbar with Model+Effort chip, Plan/Build toggle, Queue/Steer (or
- *    Permissions) chip, CoreSpeechKit voice dictation button, Stop, and circular Send (`↑`)
+ *  - Native HarmonyOS image & file attachments (`PhotoViewPicker` + `DocumentViewPicker`),
+ *    inline thumbnail/file preview strip, HEIC/oversized auto-conversion, and per-thread retention
+ *  - Scrollable left chip rail (`+`, Model+Effort, Plan/Build, Steer/Queue/Permissions) + pinned
+ *    right controls (CoreSpeechKit Mic, Stop, Send/Spinner) so narrow phones never clip
  *  - Crisp Tabler vector icons (`T3Icon`) and real native HarmonyOS haptics (`hapticsManager`)
- *  - Per-thread persistent drafts (`composerDraftStore`)
  */
 
 import {
+  attachmentPicker,
   composerDraftStore,
+  formatAttachmentFileSize,
   hapticsManager,
   localizeEffortChoice,
   preferencesStore,
   themeStore,
   tr,
   voiceInputManager,
+  type DraftAttachmentItem,
   type QueuedRunView,
 } from "t3runtime";
 import { breakpointStore, T3Icon } from "uikit";
+
+const MAX_DRAFT_ATTACHMENTS: number = 20;
 
 function shortRuntimeLabel(mode: string): string {
   if (mode === "approval-required") {
@@ -42,12 +48,15 @@ function formatEffortDisplay(raw: string): string {
 export struct Composer {
   @Param threadId: string = "";
   @Param isRunning: boolean = false;
+  @Param uploading: boolean = false;
   @Param modelLabel: string = "";
   @Param effortLabel: string = "";
   @Param interactionMode: string = "default";
   @Param runtimeMode: string = "full-access";
   @Param editingQueuedRun: QueuedRunView | null = null;
   @Event onSend: (text: string) => void = (): void => {};
+  @Event onSendWithAttachments: (text: string, attachments: DraftAttachmentItem[]) => Promise<string> =
+    (): Promise<string> => Promise.resolve("");
   @Event onStop: () => void = (): void => {};
   @Event onOpenModelPicker: () => void = (): void => {};
   @Event onTogglePlanMode: () => void = (): void => {};
@@ -55,11 +64,17 @@ export struct Composer {
   @Event onCancelQueuedEdit: () => void = (): void => {};
 
   @Local draft: string = "";
+  @Local attachments: DraftAttachmentItem[] = [];
+  @Local showAttachMenu: boolean = false;
+  @Local pickingAttachments: boolean = false;
+  @Local sendingAttachments: boolean = false;
+  @Local attachError: string = "";
   @Local listening: boolean = false;
   @Local voiceError: string = "";
   @Local focused: boolean = false;
   @Local waveTick: number = 0;
 
+  private attachmentsByThread: Map<string, DraftAttachmentItem[]> = new Map<string, DraftAttachmentItem[]>();
   private baseDraftBeforeVoice: string = "";
   private syncedThreadId: string = "";
   private activeEditRunId: string = "";
@@ -80,6 +95,7 @@ export struct Composer {
       const toPersist = this.activeEditRunId.length > 0 ? this.stashedDraftBeforeEdit : this.draft;
       composerDraftStore.setDraft(this.syncedThreadId, toPersist);
       composerDraftStore.flushNow();
+      this.saveAttachmentsForThread(this.syncedThreadId, this.attachments);
     }
   }
 
@@ -98,6 +114,17 @@ export struct Composer {
     }
   }
 
+  private saveAttachmentsForThread(tid: string, list: DraftAttachmentItem[]): void {
+    if (tid.length === 0) {
+      return;
+    }
+    if (list.length === 0) {
+      this.attachmentsByThread.delete(tid);
+    } else {
+      this.attachmentsByThread.set(tid, list.slice());
+    }
+  }
+
   @Monitor("threadId")
   onThreadChanged(): void {
     this.stopWaveTimer();
@@ -108,10 +135,13 @@ export struct Composer {
     if (this.syncedThreadId.length > 0) {
       const toPersist = this.activeEditRunId.length > 0 ? this.stashedDraftBeforeEdit : this.draft;
       composerDraftStore.setDraft(this.syncedThreadId, toPersist);
+      this.saveAttachmentsForThread(this.syncedThreadId, this.attachments);
     }
     this.activeEditRunId = "";
     this.stashedDraftBeforeEdit = "";
     this.voiceError = "";
+    this.attachError = "";
+    this.showAttachMenu = false;
     this.loadDraftForThread(this.threadId);
   }
 
@@ -124,6 +154,7 @@ export struct Composer {
       }
       this.activeEditRunId = next.runId;
       this.draft = next.text;
+      this.showAttachMenu = false;
     } else if (this.activeEditRunId.length > 0) {
       this.activeEditRunId = "";
       this.draft = this.stashedDraftBeforeEdit;
@@ -134,6 +165,8 @@ export struct Composer {
   private loadDraftForThread(tid: string): void {
     this.syncedThreadId = tid;
     this.draft = tid.length > 0 ? composerDraftStore.getDraft(tid) : "";
+    const saved = tid.length > 0 ? this.attachmentsByThread.get(tid) : undefined;
+    this.attachments = saved !== undefined ? saved.slice() : [];
   }
 
   private updateDraft(next: string): void {
@@ -143,18 +176,117 @@ export struct Composer {
     }
   }
 
+  private setThreadAttachments(next: DraftAttachmentItem[]): void {
+    this.attachments = next;
+    this.saveAttachmentsForThread(this.syncedThreadId, next);
+  }
+
+  private removeAttachment(id: string): void {
+    hapticsManager.tap();
+    const next: DraftAttachmentItem[] = [];
+    for (let i = 0; i < this.attachments.length; i++) {
+      const item = this.attachments[i];
+      if (item.id === id) {
+        attachmentPicker.discardFile(item.localPath);
+      } else {
+        next.push(item);
+      }
+    }
+    this.setThreadAttachments(next);
+    if (next.length === 0 && this.attachError.length > 0) {
+      this.attachError = "";
+    }
+  }
+
+  private async pickImages(): Promise<void> {
+    this.showAttachMenu = false;
+    const remaining = MAX_DRAFT_ATTACHMENTS - this.attachments.length;
+    if (remaining <= 0) {
+      hapticsManager.warning();
+      this.attachError = tr(
+        `Up to ${MAX_DRAFT_ATTACHMENTS} attachments per message.`,
+        `每条消息最多添加 ${MAX_DRAFT_ATTACHMENTS} 个附件`,
+      );
+      return;
+    }
+    this.attachError = "";
+    this.pickingAttachments = true;
+    try {
+      const picked = await attachmentPicker.pickImages(
+        remaining,
+        preferencesStore.resizeImageAttachments,
+      );
+      if (picked.length > 0) {
+        hapticsManager.selection();
+        this.setThreadAttachments(this.attachments.concat(picked));
+      }
+    } catch (err) {
+      hapticsManager.error();
+      this.attachError = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.pickingAttachments = false;
+    }
+  }
+
+  private async pickFiles(): Promise<void> {
+    this.showAttachMenu = false;
+    const remaining = MAX_DRAFT_ATTACHMENTS - this.attachments.length;
+    if (remaining <= 0) {
+      hapticsManager.warning();
+      this.attachError = tr(
+        `Up to ${MAX_DRAFT_ATTACHMENTS} attachments per message.`,
+        `每条消息最多添加 ${MAX_DRAFT_ATTACHMENTS} 个附件`,
+      );
+      return;
+    }
+    this.attachError = "";
+    this.pickingAttachments = true;
+    try {
+      const picked = await attachmentPicker.pickFiles(
+        remaining,
+        preferencesStore.resizeImageAttachments,
+      );
+      if (picked.length > 0) {
+        hapticsManager.selection();
+        this.setThreadAttachments(this.attachments.concat(picked));
+      }
+    } catch (err) {
+      hapticsManager.error();
+      this.attachError = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.pickingAttachments = false;
+    }
+  }
+
+  private isBusyUploading(): boolean {
+    return this.uploading || this.sendingAttachments;
+  }
+
+  private canSubmit(): boolean {
+    if (this.isBusyUploading()) {
+      return false;
+    }
+    if (this.editingQueuedRun !== null) {
+      return this.draft.trim().length > 0;
+    }
+    return this.draft.trim().length > 0 || this.attachments.length > 0;
+  }
+
   private submit(): void {
+    if (this.isBusyUploading()) {
+      return;
+    }
     if (this.listening) {
       this.stopWaveTimer();
       void voiceInputManager.stop();
       this.listening = false;
     }
     const text = this.draft.trim();
-    if (text.length === 0) {
-      return;
-    }
-    hapticsManager.impact();
     if (this.editingQueuedRun !== null) {
+      if (text.length === 0) {
+        return;
+      }
+      hapticsManager.impact();
       const runId = this.editingQueuedRun.runId;
       this.activeEditRunId = "";
       this.draft = this.stashedDraftBeforeEdit;
@@ -163,14 +295,45 @@ export struct Composer {
       this.onSaveQueuedEdit(runId, text);
       return;
     }
-    this.onSend(text);
+    if (text.length === 0 && this.attachments.length === 0) {
+      return;
+    }
+    hapticsManager.impact();
     this.voiceError = "";
-    this.updateDraft("");
+    this.attachError = "";
+    if (this.attachments.length === 0) {
+      this.onSend(text);
+      this.updateDraft("");
+      return;
+    }
+    const toSend = this.attachments.slice();
+    const textToSend = text;
+    this.sendingAttachments = true;
+    this.onSendWithAttachments(textToSend, toSend)
+      .then((errMsg: string) => {
+        if (errMsg.length === 0) {
+          this.updateDraft("");
+          this.setThreadAttachments([]);
+        } else {
+          hapticsManager.error();
+          this.attachError = errMsg;
+        }
+      })
+      .catch((err: Error) => {
+        hapticsManager.error();
+        this.attachError = err instanceof Error ? err.message : String(err);
+      })
+      .finally(() => {
+        this.sendingAttachments = false;
+      });
   }
 
   private inputPlaceholder(): string {
     if (this.editingQueuedRun !== null) {
       return tr("Edit queued message…", "编辑排队消息内容…");
+    }
+    if (this.attachments.length > 0) {
+      return tr("Add a message or tap send…", "补充说明，或直接发送附件…");
     }
     if (this.isRunning) {
       return preferencesStore.followUpBehavior === "steer"
@@ -213,10 +376,6 @@ export struct Composer {
     );
   }
 
-  private hasDraft(): boolean {
-    return this.draft.trim().length > 0;
-  }
-
   private effortSuffix(): string {
     if (this.effortLabel.length === 0) {
       return "";
@@ -252,19 +411,135 @@ export struct Composer {
   }
 
   @Builder
+  attachMenu() {
+    Column({ space: 2 }) {
+      Row({ space: 10 }) {
+        T3Icon({ name: "photo", iconSize: 18, color: themeStore.p.foreground })
+        Text(tr("Photos", "选择图片"))
+          .fontSize(14)
+          .fontColor(themeStore.p.foreground)
+      }
+      .width(164)
+      .height(42)
+      .padding({ left: 12, right: 12 })
+      .borderRadius(10)
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => {
+        void this.pickImages();
+      })
+
+      Row({ space: 10 }) {
+        T3Icon({ name: "paperclip", iconSize: 18, color: themeStore.p.foreground })
+        Text(tr("Files", "选择文件"))
+          .fontSize(14)
+          .fontColor(themeStore.p.foreground)
+      }
+      .width(164)
+      .height(42)
+      .padding({ left: 12, right: 12 })
+      .borderRadius(10)
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => {
+        void this.pickFiles();
+      })
+    }
+    .padding(6)
+    .backgroundColor(themeStore.p.groupedCard)
+  }
+
+  @Builder
+  attachmentStrip() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(
+          this.attachments,
+          (att: DraftAttachmentItem) => {
+            Stack({ alignContent: Alignment.TopEnd }) {
+              if (att.kind === "image") {
+                Image(att.localUri)
+                  .width(64)
+                  .height(64)
+                  .borderRadius(14)
+                  .objectFit(ImageFit.Cover)
+                  .backgroundColor(themeStore.p.cardAlt)
+                  .border({ width: 1, color: themeStore.p.borderSubtle })
+              } else {
+                Row({ space: 8 }) {
+                  Row() {
+                    T3Icon({ name: "file_text", iconSize: 18, color: themeStore.p.secondary })
+                  }
+                  .width(32)
+                  .height(32)
+                  .borderRadius(9)
+                  .backgroundColor(themeStore.p.groupedCard)
+                  .justifyContent(FlexAlign.Center)
+                  .alignItems(VerticalAlign.Center)
+
+                  Column({ space: 2 }) {
+                    Text(att.name)
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(themeStore.p.foreground)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text(formatAttachmentFileSize(att.sizeBytes))
+                      .fontSize(10)
+                      .fontColor(themeStore.p.muted)
+                      .maxLines(1)
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .constraintSize({ maxWidth: 128 })
+                }
+                .height(64)
+                .padding({ left: 10, right: 18 })
+                .borderRadius(14)
+                .backgroundColor(themeStore.p.cardAlt)
+                .border({ width: 1, color: themeStore.p.borderSubtle })
+                .alignItems(VerticalAlign.Center)
+              }
+
+              // Remove corner badge
+              Row() {
+                T3Icon({ name: "x", iconSize: 11, color: "#FFFFFF" })
+              }
+              .width(20)
+              .height(20)
+              .margin({ top: 4, right: 4 })
+              .borderRadius(10)
+              .backgroundColor("#B8000000")
+              .justifyContent(FlexAlign.Center)
+              .alignItems(VerticalAlign.Center)
+              .onClick(() => {
+                if (!this.isBusyUploading()) {
+                  this.removeAttachment(att.id);
+                }
+              })
+            }
+          },
+          (att: DraftAttachmentItem) => att.id,
+        )
+      }
+      .padding({ left: 10, right: 10, top: 8, bottom: 2 })
+    }
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+    .width("100%")
+  }
+
+  @Builder
   sendOrStopControls() {
-    Row({ space: 6 }) {
+    Row({ space: 5 }) {
       // Native HarmonyOS Voice Input (CoreSpeechKit) button
       Row() {
         T3Icon({
           name: this.listening ? "stop_filled" : "mic",
-          iconSize: this.listening ? 12 : 18,
+          iconSize: this.listening ? 12 : 17,
           color: this.listening ? "#ffffff" : themeStore.p.foreground,
         })
       }
-      .width(34)
-      .height(34)
-      .borderRadius(17)
+      .width(32)
+      .height(32)
+      .borderRadius(16)
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
       .backgroundColor(this.listening ? themeStore.p.danger : Color.Transparent)
@@ -277,13 +552,13 @@ export struct Composer {
         Row() {
           T3Icon({
             name: "stop_filled",
-            iconSize: 13,
+            iconSize: 12,
             color: themeStore.p.danger,
           })
         }
-        .width(34)
-        .height(34)
-        .borderRadius(17)
+        .width(32)
+        .height(32)
+        .borderRadius(16)
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
         .backgroundColor(themeStore.p.dangerBackground)
@@ -293,24 +568,33 @@ export struct Composer {
         })
       }
 
-      // Send (or Save queued edit) circular primary button
-      if (!this.isRunning || this.hasDraft() || this.editingQueuedRun !== null) {
+      // Send (or Upload spinner / Save queued edit) circular primary button
+      if (!this.isRunning || this.canSubmit() || this.isBusyUploading() || this.editingQueuedRun !== null) {
         Row() {
-          T3Icon({
-            name: this.editingQueuedRun !== null ? "check" : "arrow_up",
-            iconSize: 17,
-            color: this.hasDraft() ? themeStore.p.primaryForeground : themeStore.p.tertiary,
-          })
+          if (this.isBusyUploading()) {
+            LoadingProgress()
+              .width(16)
+              .height(16)
+              .color(themeStore.p.primaryForeground)
+          } else {
+            T3Icon({
+              name: this.editingQueuedRun !== null ? "check" : "arrow_up",
+              iconSize: 17,
+              color: this.canSubmit() ? themeStore.p.primaryForeground : themeStore.p.tertiary,
+            })
+          }
         }
-        .width(34)
-        .height(34)
-        .borderRadius(17)
+        .width(32)
+        .height(32)
+        .borderRadius(16)
         .justifyContent(FlexAlign.Center)
         .alignItems(VerticalAlign.Center)
         .backgroundColor(
-          this.hasDraft() ? themeStore.p.primary : themeStore.p.composerSendDisabled,
+          this.canSubmit() || this.isBusyUploading()
+            ? themeStore.p.primary
+            : themeStore.p.composerSendDisabled,
         )
-        .enabled(this.hasDraft())
+        .enabled(this.canSubmit())
         .onClick(() => {
           this.submit();
         })
@@ -321,7 +605,7 @@ export struct Composer {
 
   build() {
     Column({ space: 6 }) {
-      // ---- Floating Voice Recording / Error notice ----
+      // ---- Floating Voice Recording / Error / Upload notice ----
       if (this.listening) {
         Row({ space: 10 }) {
           Row({ space: 3 }) {
@@ -368,10 +652,26 @@ export struct Composer {
         .backgroundColor(themeStore.p.groupedCard)
         .border({ width: 1, color: themeStore.p.danger })
         .shadow({ radius: 10, color: "#22000000", offsetX: 0, offsetY: 2 })
-      } else if (this.voiceError.length > 0) {
+      } else if (this.isBusyUploading()) {
+        Row({ space: 8 }) {
+          LoadingProgress()
+            .width(14)
+            .height(14)
+            .color(themeStore.p.working)
+          Text(tr("Uploading attachments…", "正在上传附件…"))
+            .fontSize(11)
+            .fontColor(themeStore.p.secondary)
+            .layoutWeight(1)
+        }
+        .width("100%")
+        .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+        .borderRadius(14)
+        .backgroundColor(themeStore.p.groupedCard)
+        .border({ width: 1, color: themeStore.p.borderSubtle })
+      } else if (this.attachError.length > 0 || this.voiceError.length > 0) {
         Row({ space: 6 }) {
           T3Icon({ name: "alert_circle", iconSize: 14, color: themeStore.p.danger })
-          Text(this.voiceError)
+          Text(this.attachError.length > 0 ? this.attachError : this.voiceError)
             .fontSize(11)
             .fontColor(themeStore.p.danger)
             .maxLines(2)
@@ -385,6 +685,7 @@ export struct Composer {
           .alignItems(VerticalAlign.Center)
           .onClick(() => {
             hapticsManager.tap();
+            this.attachError = "";
             this.voiceError = "";
           })
         }
@@ -424,6 +725,10 @@ export struct Composer {
 
       // ---- Single stable elevated rounded-22 Composer (ZERO TextArea remount on focus/blur!) ----
       Column({ space: 4 }) {
+        if (this.attachments.length > 0 && this.editingQueuedRun === null) {
+          this.attachmentStrip()
+        }
+
         TextArea({ placeholder: this.inputPlaceholder(), text: this.draft })
           .width("100%")
           .constraintSize({ minHeight: 38, maxHeight: 132 })
@@ -452,89 +757,126 @@ export struct Composer {
           })
 
         Row({ space: 6 }) {
-          // Model & Effort Picker chip
-          Row({ space: 4 }) {
-            Text(this.modelChipText())
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(themeStore.p.secondary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-            T3Icon({ name: "chevron_down", iconSize: 11, color: themeStore.p.muted })
-          }
-          .height(30)
-          .padding({ left: 10, right: 8 })
-          .borderRadius(15)
-          .backgroundColor(themeStore.p.cardAlt)
-          .constraintSize({ maxWidth: 176 })
-          .alignItems(VerticalAlign.Center)
-          .onClick(() => {
-            hapticsManager.selection();
-            this.onOpenModelPicker();
-          })
-
-          // Plan / Build toggle chip
-          Row() {
-            Text(this.interactionMode === "plan" ? tr("Plan", "计划") : tr("Build", "执行"))
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(
-                this.interactionMode === "plan" ? themeStore.p.input : themeStore.p.secondary,
-              )
-          }
-          .height(30)
-          .padding({ left: 10, right: 10 })
-          .borderRadius(15)
-          .alignItems(VerticalAlign.Center)
-          .backgroundColor(
-            this.interactionMode === "plan" ? `${themeStore.p.input}26` : themeStore.p.cardAlt,
-          )
-          .onClick(() => {
-            hapticsManager.selection();
-            this.onTogglePlanMode();
-          })
-
-          // Runtime mode indicator chip (or live Queue / Steer switcher while agent is running)
-          if (this.isRunning && this.editingQueuedRun === null) {
+          // Attach image / file (+) button
+          if (this.editingQueuedRun === null) {
             Row() {
-              Text(
-                preferencesStore.followUpBehavior === "steer"
-                  ? tr("Steer", "实时引导")
-                  : tr("Queue", "排队发送"),
-              )
-                .fontSize(11)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(themeStore.p.working)
+              if (this.pickingAttachments) {
+                LoadingProgress()
+                  .width(14)
+                  .height(14)
+                  .color(themeStore.p.foreground)
+              } else {
+                T3Icon({ name: "plus", iconSize: 16, color: themeStore.p.foreground })
+              }
             }
+            .width(30)
             .height(30)
-            .padding({ left: 9, right: 9 })
             .borderRadius(15)
-            .alignItems(VerticalAlign.Center)
-            .backgroundColor(`${themeStore.p.working}22`)
-            .onClick(() => {
-              hapticsManager.selection();
-              preferencesStore.followUpBehavior =
-                preferencesStore.followUpBehavior === "steer" ? "queue" : "steer";
-              preferencesStore.persist();
-            })
-          } else {
-            Row() {
-              Text(shortRuntimeLabel(this.runtimeMode))
-                .fontSize(11)
-                .fontColor(themeStore.p.muted)
-            }
-            .height(30)
-            .padding({ left: 9, right: 9 })
-            .borderRadius(15)
-            .alignItems(VerticalAlign.Center)
             .backgroundColor(themeStore.p.cardAlt)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .enabled(!this.pickingAttachments && !this.isBusyUploading())
+            .bindMenu(this.showAttachMenu, this.attachMenu(), {
+              onDisappear: () => {
+                this.showAttachMenu = false;
+              },
+            })
             .onClick(() => {
               hapticsManager.selection();
-              this.onOpenModelPicker();
+              this.showAttachMenu = true;
             })
           }
 
-          Blank()
+          // Horizontally scrollable option chips so narrow phones never clip or overlap
+          Scroll() {
+            Row({ space: 6 }) {
+              // Model & Effort Picker chip
+              Row({ space: 4 }) {
+                Text(this.modelChipText())
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(themeStore.p.secondary)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                T3Icon({ name: "chevron_down", iconSize: 11, color: themeStore.p.muted })
+              }
+              .height(30)
+              .padding({ left: 10, right: 8 })
+              .borderRadius(15)
+              .backgroundColor(themeStore.p.cardAlt)
+              .constraintSize({ maxWidth: 184 })
+              .alignItems(VerticalAlign.Center)
+              .onClick(() => {
+                hapticsManager.selection();
+                this.onOpenModelPicker();
+              })
+
+              // Plan / Build toggle chip
+              Row() {
+                Text(this.interactionMode === "plan" ? tr("Plan", "计划") : tr("Build", "执行"))
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(
+                    this.interactionMode === "plan" ? themeStore.p.input : themeStore.p.secondary,
+                  )
+              }
+              .height(30)
+              .padding({ left: 10, right: 10 })
+              .borderRadius(15)
+              .alignItems(VerticalAlign.Center)
+              .backgroundColor(
+                this.interactionMode === "plan" ? `${themeStore.p.input}26` : themeStore.p.cardAlt,
+              )
+              .onClick(() => {
+                hapticsManager.selection();
+                this.onTogglePlanMode();
+              })
+
+              // Runtime mode indicator chip (or live Queue / Steer switcher while agent is running)
+              if (this.isRunning && this.editingQueuedRun === null) {
+                Row() {
+                  Text(
+                    preferencesStore.followUpBehavior === "steer"
+                      ? tr("Steer", "实时引导")
+                      : tr("Queue", "排队发送"),
+                  )
+                    .fontSize(11)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(themeStore.p.working)
+                }
+                .height(30)
+                .padding({ left: 9, right: 9 })
+                .borderRadius(15)
+                .alignItems(VerticalAlign.Center)
+                .backgroundColor(`${themeStore.p.working}22`)
+                .onClick(() => {
+                  hapticsManager.selection();
+                  preferencesStore.followUpBehavior =
+                    preferencesStore.followUpBehavior === "steer" ? "queue" : "steer";
+                  preferencesStore.persist();
+                })
+              } else {
+                Row() {
+                  Text(shortRuntimeLabel(this.runtimeMode))
+                    .fontSize(11)
+                    .fontColor(themeStore.p.muted)
+                }
+                .height(30)
+                .padding({ left: 9, right: 9 })
+                .borderRadius(15)
+                .alignItems(VerticalAlign.Center)
+                .backgroundColor(themeStore.p.cardAlt)
+                .onClick(() => {
+                  hapticsManager.selection();
+                  this.onOpenModelPicker();
+                })
+              }
+            }
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
+          .align(Alignment.Start)
+          .layoutWeight(1)
 
           this.sendOrStopControls()
         }
