@@ -10,6 +10,29 @@
   Pure ArkUI V2 UI driven by the official <code>@t3tools/client-runtime</code> connection graph.
 </p>
 
+<p align="center">
+  <a href="https://github.com/YurunTao/t3code-harmony/releases"><img src="https://img.shields.io/github/downloads/YurunTao/t3code-harmony/total?style=flat-square&amp;logo=github" alt="Downloads" /></a>
+  <a href="https://github.com/YurunTao/t3code-harmony/releases/latest"><img src="https://img.shields.io/github/v/release/YurunTao/t3code-harmony?style=flat-square" alt="Latest Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/YurunTao/t3code-harmony?style=flat-square" alt="License" /></a>
+  <img src="https://img.shields.io/badge/HarmonyOS-NEXT%20API%2012%2B-0A59F7?style=flat-square" alt="HarmonyOS NEXT" />
+</p>
+
+---
+
+## Download & Install (下载与侧载安装)
+
+Pre-built **unsigned Release `.hap`** packages are published on [GitHub Releases](https://github.com/YurunTao/t3code-harmony/releases/latest) (following HarmonyOS NEXT open-source distribution conventions such as ClashBox — signed debug HAPs are tied to individual developer certificates and device UDIDs).
+
+You can sign and sideload `T3Code-HarmonyOS-v*-unsigned.hap` onto a phone, foldable, or tablet using:
+- **[Auto-Installer (小白调试助手)](https://github.com/likuai2010/auto-installer/releases)** (Windows / macOS / Linux)
+- **[DevEco Testing](https://developer.huawei.com/consumer/cn/deveco-testing/)** (Huawei official tool)
+
+> [!IMPORTANT]
+> 华为签名服务器限制非中国大陆 IP；如果在海外网络环境下侧载签名，请确保访问华为签名服务时使用中国大陆网络环境。
+
+> [!NOTE]
+> 在 HarmonyOS NEXT 上使用自签名侧载的应用默认有效期为 **14 天**；完成[华为开发者实名认证](https://developer.huawei.com/consumer/cn/verified/enrollment)后，签名有效期可提升至 **180 天**。
+
 ---
 
 ## Highlights
@@ -25,7 +48,8 @@
   - Virtualized 120Hz `ThreadTimeline` (`LazyForEach` + LRU-cached native Markdown renderer), compact default-collapsed Thinking & Tool Activity strips, Proposed Plan approval cards, and full-screen `ImageLightbox`.
   - **Interactive Question & Approval Cards**: docked `PendingUserInputCard` above the Composer (single/multi-select, custom answers, collapse pill, dismiss support) + `ApprovalCard` + resolved Q&A history in the timeline.
   - **Queued Messages**: live `QueuedMessagesBar`, inline Composer edit mode, and Queue / Steer dispatch switching.
-  - **Dynamic Model & Reasoning Effort**: server-driven capability profiles (`low` / `medium` / `high` / `xhigh` / `max`), per-thread persistent drafts, and native HarmonyOS **`CoreSpeechKit`** on-device voice dictation.
+  - **Dynamic Model & Reasoning Effort**: server-driven capability profiles (`low` / `medium` / `high` / `xhigh` / `max`), **star/favorite models** (with dedicated Favorites rail tab), **hide/manage unneeded models** persisted locally, per-thread persistent drafts, single-instance flash-free Composer, and native HarmonyOS **`CoreSpeechKit`** on-device voice dictation.
+- **Official Vector Icons & Native Haptics**: 51 official Tabler SVG icons matching `mobile-nitro`, smooth `ThreadTimeline` scroll-anchor stability (never jumps down while reading upward), and `@kit.SensorServiceKit` preset haptic feedback (including throttled streaming ticks).
 - **Workspace & Forge**:
   - Git status & commit history, native LCS file Diff viewer with inline `"Comment to Agent"`, remote File Browser, live PTY Terminal, ArkWeb Preview, Pull Requests, Issues, Workflows, and live Usage Quotas + Cost/Token Analytics.
 - **Full 21-Page Settings Hub & Localization**:
