@@ -7,7 +7,8 @@
  *  - Supports `variant: "default" | "userBubble"` so user bubbles keep crisp bubble contrast
  */
 
-import { preferencesStore, T3RuntimeClient, themeStore, tr } from "t3runtime";
+import { hapticsManager, preferencesStore, T3RuntimeClient, themeStore, tr } from "t3runtime";
+import { T3Icon } from "uikit";
 import { RemoteImageCard } from "./RemoteImageCard.ets";
 
 type BlockKind = "code" | "heading" | "quote" | "list" | "table" | "hr" | "image" | "text";
@@ -359,6 +360,7 @@ export struct MarkdownView {
   }
 
   private copyCode(code: string, index: number): void {
+    hapticsManager.success();
     T3RuntimeClient.shared().copyToClipboard(code).catch(() => undefined);
     this.copiedBlockIndex = index;
     if (this.copyTimerId !== -1) {
@@ -420,16 +422,24 @@ export struct MarkdownView {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(themeStore.p.muted)
                 .layoutWeight(1)
-              Button(this.copiedBlockIndex === index ? tr("Copied ✓", "已复制 ✓") : tr("Copy", "复制"))
-                .fontSize(11)
-                .height(24)
-                .padding({ left: 8, right: 8, top: 0, bottom: 0 })
-                .borderRadius(8)
-                .backgroundColor(themeStore.p.cardAlt)
-                .fontColor(this.copiedBlockIndex === index ? themeStore.p.done : themeStore.p.secondary)
-                .onClick(() => {
-                  this.copyCode(block.content, index);
+              Row({ space: 4 }) {
+                T3Icon({
+                  name: this.copiedBlockIndex === index ? "check" : "copy",
+                  iconSize: 13,
+                  color: this.copiedBlockIndex === index ? themeStore.p.done : themeStore.p.secondary,
                 })
+                Text(this.copiedBlockIndex === index ? tr("Copied", "已复制") : tr("Copy", "复制"))
+                  .fontSize(11)
+                  .fontColor(this.copiedBlockIndex === index ? themeStore.p.done : themeStore.p.secondary)
+              }
+              .height(24)
+              .padding({ left: 8, right: 8 })
+              .borderRadius(8)
+              .backgroundColor(themeStore.p.cardAlt)
+              .alignItems(VerticalAlign.Center)
+              .onClick(() => {
+                this.copyCode(block.content, index);
+              })
             }
             .width("100%")
             .padding({ left: 12, right: 8, top: 6, bottom: 6 })

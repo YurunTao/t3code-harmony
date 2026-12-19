@@ -11,6 +11,7 @@
 
 import {
   activeLanguage,
+  hapticsManager,
   preferencesStore,
   themeStore,
   tr,
@@ -812,6 +813,9 @@ export struct ChatSettingsPage {
             onChange: (v: boolean) => {
               preferencesStore.streamingHapticsEnabled = v;
               preferencesStore.persist();
+              if (v) {
+                hapticsManager.streamTick();
+              }
             },
           })
         }

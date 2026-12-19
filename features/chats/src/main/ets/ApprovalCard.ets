@@ -6,6 +6,7 @@
  */
 
 import {
+  hapticsManager,
   localizeApprovalOption,
   themeStore,
   tr,
@@ -106,6 +107,11 @@ export struct ApprovalCard {
               .opacity(this.busy || (this.request !== null && !this.request.canRespond) ? 0.55 : 1)
               .onClick(() => {
                 if (this.request !== null && !this.busy && this.request.canRespond) {
+                  if (opt.decision === "decline" || opt.decision === "cancel") {
+                    hapticsManager.warning();
+                  } else {
+                    hapticsManager.impact();
+                  }
                   this.onRespond(this.request.requestId, opt.decision);
                 }
               })

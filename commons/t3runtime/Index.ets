@@ -5,6 +5,7 @@
 export { T3RuntimeClient } from "./src/main/ets/T3RuntimeClient.ets";
 export { HarmonyNativeHost } from "./src/main/ets/HarmonyNativeHost.ets";
 export { AppStateManager } from "./src/main/ets/AppStateManager.ets";
+export { hapticsManager, HapticsManager } from "./src/main/ets/HapticsManager.ets";
 export { voiceInputManager, VoiceInputManager } from "./src/main/ets/VoiceInputManager.ets";
 
 // Reactive state stores + view-models.

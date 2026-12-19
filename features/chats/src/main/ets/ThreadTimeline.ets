@@ -1,16 +1,19 @@
 /**
  * Official T3 Code thread timeline (`apps/mobile-nitro/src/features/thread/Timeline.tsx` parity):
- *  - Right-aligned rounded-20 user bubbles with attachment chips, timestamp, and copy button
- *  - Full-width assistant Markdown prose with copy feedback & timestamp
- *  - Collapsible Thinking / Reasoning blocks ("Thought ▸" / "Thinking…")
- *  - Collapsible Tool Activity Groups ("Ran 3 commands ▸", "Edited 2 files ▸") with expandable tool details
- *  - Proposed Plan cards with 1-tap "Approve & Implement"
- *  - Pending Approval & User Input question cards
- *  - Auto-scroll to bottom + floating circular "↓" jump-to-bottom button
+ *  - Bulletproof scroll pinning: NEVER yanks the user back to the bottom after dragging/scrolling up
+ *    (even inside a tall streaming assistant message). Tracks `ScrollSource`, negative `scrollOffset`,
+ *    `onScrollStop` + `scroller.isAtEnd()`, and `maintainVisibleContentPosition(true)`.
+ *  - Official visual rhythm & vector iconography (`T3Icon` Tabler SVGs):
+ *      - Right-aligned rounded-20 user bubbles with image attachments, timestamp & icon-only copy
+ *      - Full-width assistant prose with icon-only copy, timestamp & animated streaming pulse
+ *      - Ultra-compact default-collapsed Thinking & Tool Activity rows with vector icons & live timer
+ *      - Proposed Plan cards, resolved Question/Answer history rows, context dividers
+ *  - Floating circular frosted Jump-to-Bottom (`↓`) button with haptic feedback
  */
 
 import {
   formatDisplayTimestamp,
+  hapticsManager,
   localizePlanStatus,
   localizeToolSummary,
   preferencesStore,
@@ -24,32 +27,33 @@ import {
   type ToolCategoryIcon,
   type ToolCallVisibilityPref,
 } from "t3runtime";
+import { T3Icon, type T3IconName } from "uikit";
 import { MarkdownView } from "./MarkdownView.ets";
 import { RemoteImageCard } from "./RemoteImageCard.ets";
 
-function toolIconGlyph(icon: ToolCategoryIcon): string {
+function toolIconName(icon: ToolCategoryIcon): T3IconName {
   if (icon === "thinking") {
-    return "✦";
+    return "brain";
   }
   if (icon === "command") {
-    return "$";
+    return "terminal";
   }
   if (icon === "edit") {
-    return "✎";
+    return "edit";
   }
   if (icon === "read") {
-    return "◎";
+    return "eye";
   }
   if (icon === "search") {
-    return "⌕";
+    return "search";
   }
   if (icon === "browser") {
-    return "🌐";
+    return "world";
   }
   if (icon === "agent") {
-    return "◈";
+    return "robot";
   }
-  return "⚙";
+  return "tool";
 }
 
 function toolStatusColor(status: string): string {
@@ -160,6 +164,16 @@ class TimelineDataSource implements IDataSource {
   }
 }
 
+function isUserScrollSource(source: ScrollSource): boolean {
+  return (
+    source === ScrollSource.DRAG ||
+    source === ScrollSource.FLING ||
+    source === ScrollSource.SCROLL_BAR ||
+    source === ScrollSource.SCROLL_BAR_FLING ||
+    source === ScrollSource.EDGE_EFFECT
+  );
+}
+
 @ComponentV2
 export struct ThreadTimeline {
   @Param environmentId: string = "";
@@ -171,6 +185,8 @@ export struct ThreadTimeline {
   @Param activeToolLabel: string = "";
   @Param revision: number = 0;
   @Param toolCallVisibility: ToolCallVisibilityPref = "showAll";
+  /** Extra space reserved at the bottom so content scrolls cleanly behind the floating Composer. */
+  @Param bottomContentOffset: number = 0;
   @Event onRespondApproval: (requestId: string, decision: string) => void = (): void => {};
   @Event onSubmitUserInput: (requestId: string, answers: Object) => void = (): void => {};
   @Event onApprovePlan: (planId: string) => void = (): void => {};
@@ -180,62 +196,161 @@ export struct ThreadTimeline {
   private timelineSource: TimelineDataSource = new TimelineDataSource();
   @Local expandedIds: Record<string, boolean> = {};
   @Local copiedId: string = "";
-  @Local atBottom: boolean = true;
+  @Local showJumpToBottom: boolean = false;
+  @Local pulseBright: boolean = true;
 
+  // Non-reactive scroll state machine so scrolling stays 120Hz with zero unnecessary re-renders.
+  private pinnedToBottom: boolean = true;
+  private userScrolling: boolean = false;
+  private userScrollCooldownUntil: number = 0;
+  private programmaticScrollUntil: number = 0;
+  private lastStreamScrollAt: number = 0;
   private lastThreadId: string = "";
   private lastItemCount: number = 0;
   private scrollTimerId: number = -1;
   private copyTimerId: number = -1;
+  private pulseTimerId: number = -1;
 
   aboutToAppear(): void {
     this.lastThreadId = this.threadId;
     this.lastItemCount = this.items.length;
     this.timelineSource.update(this.computeVisibleItems());
+    this.syncPulseTimer();
+    if (this.items.length > 0) {
+      this.scheduleScrollToBottom(80, true);
+    }
   }
 
   aboutToDisappear(): void {
-    if (this.scrollTimerId !== -1) {
-      clearTimeout(this.scrollTimerId);
-      this.scrollTimerId = -1;
-    }
+    this.clearScrollTimer();
     if (this.copyTimerId !== -1) {
       clearTimeout(this.copyTimerId);
       this.copyTimerId = -1;
     }
+    this.stopPulseTimer();
   }
 
-  private scheduleScrollToBottom(delayMs: number): void {
+  private clearScrollTimer(): void {
     if (this.scrollTimerId !== -1) {
       clearTimeout(this.scrollTimerId);
+      this.scrollTimerId = -1;
     }
+  }
+
+  private stopPulseTimer(): void {
+    if (this.pulseTimerId !== -1) {
+      clearInterval(this.pulseTimerId);
+      this.pulseTimerId = -1;
+    }
+    this.pulseBright = true;
+  }
+
+  private syncPulseTimer(): void {
+    if (this.isRunning) {
+      if (this.pulseTimerId === -1) {
+        this.pulseTimerId = setInterval(() => {
+          this.pulseBright = !this.pulseBright;
+        }, 700);
+      }
+    } else {
+      this.stopPulseTimer();
+    }
+  }
+
+  @Monitor("isRunning")
+  onRunningChanged(): void {
+    this.syncPulseTimer();
+  }
+
+  private isNearBottom(): boolean {
+    try {
+      return this.scroller.isAtEnd();
+    } catch {
+      return false;
+    }
+  }
+
+  private scheduleScrollToBottom(delayMs: number, force: boolean): void {
+    if (!force && (!this.pinnedToBottom || this.userScrolling || Date.now() < this.userScrollCooldownUntil)) {
+      return;
+    }
+    this.clearScrollTimer();
     this.scrollTimerId = setTimeout(() => {
       this.scrollTimerId = -1;
-      this.scrollToBottom();
+      if (!force && (!this.pinnedToBottom || this.userScrolling || Date.now() < this.userScrollCooldownUntil)) {
+        return;
+      }
+      this.scrollToBottom(force);
     }, delayMs);
   }
 
   @Monitor("threadId", "revision", "items", "toolCallVisibility")
   onTimelineChange(): void {
     const switched = this.threadId !== this.lastThreadId;
-    const grew = this.items.length > this.lastItemCount;
+    const prevCount = this.lastItemCount;
+    const grew = this.items.length > prevCount;
+    const lastKind = this.items.length > 0 ? this.items[this.items.length - 1].kind : "";
     this.lastThreadId = this.threadId;
     this.lastItemCount = this.items.length;
     this.timelineSource.update(this.computeVisibleItems());
+
     if (switched) {
       this.expandedIds = {};
-      this.atBottom = true;
-      this.scheduleScrollToBottom(60);
-    } else if (this.atBottom && (grew || this.isRunning)) {
-      this.scheduleScrollToBottom(30);
+      this.pinnedToBottom = true;
+      this.userScrolling = false;
+      this.userScrollCooldownUntil = 0;
+      this.showJumpToBottom = false;
+      this.scheduleScrollToBottom(70, true);
+      return;
+    }
+
+    // Sending a new user message always snaps back down to follow the fresh turn.
+    if (grew && lastKind === "user") {
+      this.pinnedToBottom = true;
+      this.showJumpToBottom = false;
+      this.userScrollCooldownUntil = 0;
+      this.scheduleScrollToBottom(40, true);
+      return;
+    }
+
+    // During streaming or incoming assistant updates: ONLY follow when genuinely pinned at bottom!
+    const now = Date.now();
+    if (
+      this.pinnedToBottom &&
+      !this.userScrolling &&
+      now >= this.userScrollCooldownUntil &&
+      (grew || this.isRunning) &&
+      now - this.lastStreamScrollAt >= 120
+    ) {
+      this.lastStreamScrollAt = now;
+      this.scheduleScrollToBottom(40, false);
     }
   }
 
-  private scrollToBottom(): void {
+  private scrollToBottom(force: boolean = false): void {
+    if (!force && (!this.pinnedToBottom || this.userScrolling || Date.now() < this.userScrollCooldownUntil)) {
+      return;
+    }
     try {
+      this.programmaticScrollUntil = Date.now() + 260;
       this.scroller.scrollEdge(Edge.Bottom);
-      this.atBottom = true;
+      if (force) {
+        this.pinnedToBottom = true;
+        this.showJumpToBottom = false;
+      }
     } catch {
       // scroller not attached yet
+    }
+  }
+
+  private handleUserScrollUp(): void {
+    // Immediately cancel any pending auto-scroll timer the moment the user drags upward,
+    // even if still inside a tall last assistant message!
+    this.clearScrollTimer();
+    this.pinnedToBottom = false;
+    this.userScrollCooldownUntil = Date.now() + 360;
+    if (!this.showJumpToBottom) {
+      this.showJumpToBottom = true;
     }
   }
 
@@ -244,6 +359,7 @@ export struct ThreadTimeline {
   }
 
   private toggleExpanded(id: string): void {
+    hapticsManager.tap();
     const next: Record<string, boolean> = {};
     const keys = Object.keys(this.expandedIds);
     for (let i = 0; i < keys.length; i++) {
@@ -257,6 +373,7 @@ export struct ThreadTimeline {
     if (text.length === 0) {
       return;
     }
+    hapticsManager.success();
     T3RuntimeClient.shared().copyToClipboard(text).catch(() => undefined);
     this.copiedId = id;
     if (this.copyTimerId !== -1) {
@@ -267,7 +384,7 @@ export struct ThreadTimeline {
       if (this.copiedId === id) {
         this.copiedId = "";
       }
-    }, 1300);
+    }, 1200);
   }
 
   private computeVisibleItems(): ThreadTimelineItem[] {
@@ -317,36 +434,43 @@ export struct ThreadTimeline {
     return 760;
   }
 
+  private safeEndOffset(): number {
+    // Clamp offset so ArkUI never resets both offsets to 0 on short viewports.
+    return Math.max(16, Math.min(260, Math.round(this.bottomContentOffset) + 12));
+  }
+
   build() {
     Column() {
       Stack({ alignContent: Alignment.BottomEnd }) {
         if (this.items.length === 0 && this.pendingRequests.length === 0) {
           Column({ space: 8 }) {
-            Text(this.isRunning ? tr("Starting turn…", "正在开始回合…") : tr("Start the conversation", "开始对话"))
-              .fontSize(16)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(themeStore.p.muted)
+            Text(this.isRunning ? tr("Starting turn…", "正在开始回合…") : tr("No conversation yet", "还没有对话"))
+              .fontSize(18)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(themeStore.p.foreground)
             Text(
               tr(
-                "Type a message below or tap the model chip to customize permissions.",
-                "在下方输入消息，或点击模型胶囊切换模型与权限。",
+                "Ask the agent to inspect the repo, run a command, or continue the active thread.",
+                "让智能体查看代码、执行命令，或继续当前会话。",
               ),
             )
-              .fontSize(13)
-              .fontColor(themeStore.p.tertiary)
+              .fontSize(14)
+              .lineHeight(20)
+              .fontColor(themeStore.p.secondary)
               .textAlign(TextAlign.Center)
+              .constraintSize({ maxWidth: 320 })
           }
           .width("100%")
           .height("100%")
-          .padding(32)
+          .padding({ left: 28, right: 28, bottom: this.safeEndOffset() })
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
         } else {
-          List({ space: 6, scroller: this.scroller }) {
+          List({ space: 4, scroller: this.scroller }) {
             LazyForEach(this.timelineSource, (item: ThreadTimelineItem) => {
               ListItem() {
                 if (item.kind === "user") {
-                  // ---- Official right-aligned user bubble + real image attachments ----
+                  // ---- Official right-aligned user bubble (apps/mobile-nitro Timeline.tsx) ----
                   Column({ space: 5 }) {
                     if (item.attachmentItems.length > 0) {
                       Column({ space: 6 }) {
@@ -368,14 +492,17 @@ export struct ThreadTimeline {
                               },
                             })
                           } else {
-                            Text(`📎 ${att.name}`)
-                              .fontSize(11)
-                              .fontColor(themeStore.p.secondary)
-                              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                              .borderRadius(10)
-                              .backgroundColor(themeStore.p.cardAlt)
-                              .maxLines(1)
-                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            Row({ space: 6 }) {
+                              T3Icon({ name: "paperclip", iconSize: 13, color: themeStore.p.secondary })
+                              Text(att.name)
+                                .fontSize(12)
+                                .fontColor(themeStore.p.secondary)
+                                .maxLines(1)
+                                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            }
+                            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                            .borderRadius(10)
+                            .backgroundColor(themeStore.p.cardAlt)
                           }
                         }, (att: MessageAttachmentView, attIdx: number) => `${att.id || att.name}-${attIdx}`)
                       }
@@ -403,25 +530,36 @@ export struct ThreadTimeline {
                       .borderRadius(20)
                     }
 
-                    Row({ space: 8 }) {
+                    Row({ space: 4 }) {
                       if (item.createdAt.length > 0 || item.displayTime.length > 0) {
                         Text(formatDisplayTimestamp(item.createdAt, item.displayTime))
-                          .fontSize(11)
-                          .fontColor(themeStore.p.tertiary)
+                          .fontSize(12)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(themeStore.p.secondary)
                       }
                       if (item.text.length > 0) {
-                        Text(this.copiedId === item.id ? tr("Copied ✓", "已复制 ✓") : tr("Copy", "复制"))
-                          .fontSize(11)
-                          .fontColor(this.copiedId === item.id ? themeStore.p.done : themeStore.p.tertiary)
-                          .onClick(() => {
-                            this.copyMessage(item.id, item.text);
+                        Row() {
+                          T3Icon({
+                            name: this.copiedId === item.id ? "check" : "copy",
+                            iconSize: 13,
+                            color: this.copiedId === item.id ? themeStore.p.done : themeStore.p.tertiary,
                           })
+                        }
+                        .width(26)
+                        .height(26)
+                        .borderRadius(13)
+                        .justifyContent(FlexAlign.Center)
+                        .alignItems(VerticalAlign.Center)
+                        .onClick(() => {
+                          this.copyMessage(item.id, item.text);
+                        })
                       }
                     }
-                    .padding({ right: 4 })
+                    .alignItems(VerticalAlign.Center)
+                    .padding({ right: 2 })
                   }
                   .width("100%")
-                  .padding({ left: 48, right: 4, top: 4 })
+                  .padding({ left: 52, right: 4, top: 12 })
                   .alignItems(HorizontalAlign.End)
                 } else if (item.kind === "assistant") {
                   // ---- Official full-width assistant prose ----
@@ -438,47 +576,72 @@ export struct ThreadTimeline {
                     })
 
                     if (!item.streaming) {
-                      Row({ space: 10 }) {
-                        Text(this.copiedId === item.id ? tr("✓ Copied", "✓ 已复制") : tr("Copy", "复制"))
-                          .fontSize(12)
-                          .fontColor(this.copiedId === item.id ? themeStore.p.done : themeStore.p.tertiary)
+                      Row({ space: 6 }) {
+                        if (item.text.length > 0) {
+                          Row() {
+                            T3Icon({
+                              name: this.copiedId === item.id ? "check" : "copy",
+                              iconSize: 14,
+                              color: this.copiedId === item.id ? themeStore.p.done : themeStore.p.tertiary,
+                            })
+                          }
+                          .width(28)
+                          .height(28)
+                          .borderRadius(14)
+                          .justifyContent(FlexAlign.Center)
+                          .alignItems(VerticalAlign.Center)
                           .onClick(() => {
                             this.copyMessage(item.id, item.text);
                           })
+                        }
                         if (item.createdAt.length > 0 || item.displayTime.length > 0) {
                           Text(formatDisplayTimestamp(item.createdAt, item.displayTime))
                             .fontSize(12)
-                            .fontColor(themeStore.p.tertiary)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(themeStore.p.secondary)
                         }
                       }
-                      .padding({ top: 2 })
+                      .alignItems(VerticalAlign.Center)
+                      .padding({ top: 1 })
                     } else {
                       Row({ space: 6 }) {
-                        Text("●")
-                          .fontSize(10)
-                          .fontColor(themeStore.p.working)
-                        Text(tr("Streaming…", "正在输出…"))
-                          .fontSize(11)
+                        Column()
+                          .width(6)
+                          .height(6)
+                          .borderRadius(3)
+                          .backgroundColor(themeStore.p.working)
+                          .opacity(this.pulseBright ? 1 : 0.3)
+                          .animation({ duration: 500, curve: Curve.EaseInOut })
+                        Text(tr("Generating…", "正在输出…"))
+                          .fontSize(12)
                           .fontColor(themeStore.p.muted)
+                          .opacity(this.pulseBright ? 0.95 : 0.5)
+                          .animation({ duration: 500, curve: Curve.EaseInOut })
                       }
+                      .alignItems(VerticalAlign.Center)
+                      .padding({ top: 2 })
                     }
                   }
                   .alignItems(HorizontalAlign.Start)
                   .width("100%")
-                  .padding({ left: 4, right: 4, top: 4, bottom: 6 })
+                  .padding({ left: 4, right: 4, top: 6, bottom: 10 })
                 } else if (item.kind === "thinking") {
-                  // ---- Ultra-compact inline collapsed Thinking strip ----
+                  // ---- Official ultra-compact Thinking strip ----
                   Column({ space: 4 }) {
                     Row({ space: 6 }) {
-                      Text(item.streaming ? "●" : "✦")
-                        .fontSize(11)
-                        .fontColor(item.streaming ? themeStore.p.working : themeStore.p.tertiary)
+                      T3Icon({
+                        name: "brain",
+                        iconSize: 14,
+                        color: item.streaming ? themeStore.p.foreground : themeStore.p.tertiary,
+                      })
                       Text(item.streaming ? tr("Thinking…", "思考中…") : tr("Thought", "已思考"))
-                        .fontSize(12)
-                        .fontColor(themeStore.p.muted)
+                        .fontSize(13)
+                        .fontColor(item.streaming ? themeStore.p.foreground : themeStore.p.muted)
+                        .opacity(item.streaming ? (this.pulseBright ? 1 : 0.45) : 1)
+                        .animation({ duration: 500, curve: Curve.EaseInOut })
                       if (!this.isExpanded(item.id) && item.subtitle.length > 0) {
                         Text(item.subtitle)
-                          .fontSize(11)
+                          .fontSize(12)
                           .fontColor(themeStore.p.tertiary)
                           .maxLines(1)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -486,12 +649,16 @@ export struct ThreadTimeline {
                       } else {
                         Blank()
                       }
-                      Text(this.isExpanded(item.id) ? "▾" : "▸")
-                        .fontSize(11)
-                        .fontColor(themeStore.p.tertiary)
+                      T3Icon({
+                        name: this.isExpanded(item.id) ? "chevron_up" : "chevron_down",
+                        iconSize: 12,
+                        color: themeStore.p.tertiary,
+                      })
                     }
                     .width("100%")
-                    .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+                    .constraintSize({ minHeight: 28 })
+                    .alignItems(VerticalAlign.Center)
+                    .padding({ left: 6, right: 4, top: 2, bottom: 2 })
                     .onClick(() => {
                       this.toggleExpanded(item.id);
                     })
@@ -502,33 +669,40 @@ export struct ThreadTimeline {
                         .lineHeight(18)
                         .fontColor(themeStore.p.muted)
                         .width("100%")
-                        .padding({ left: 10, right: 8, top: 4, bottom: 6 })
+                        .padding({ left: 12, right: 8, top: 4, bottom: 6 })
                         .border({ width: { left: 2 }, color: themeStore.p.borderSubtle })
                         .copyOption(CopyOptions.LocalDevice)
                     }
                   }
                   .width("100%")
                 } else if (item.kind === "tool_group") {
-                  // ---- Ultra-compact collapsed Work / Tool Activity strip (default collapsed!) ----
+                  // ---- Official WorkToggle row (default collapsed, crisp vector icons) ----
                   Column({ space: 4 }) {
                     Row({ space: 6 }) {
-                      Text(toolIconGlyph(item.icon))
-                        .fontSize(11)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(toolStatusColor(item.toolStatus))
-                        .width(14)
-                        .textAlign(TextAlign.Center)
+                      Row() {
+                        T3Icon({
+                          name: toolIconName(item.icon),
+                          iconSize: 14,
+                          color: item.streaming
+                            ? (this.pulseBright ? themeStore.p.foreground : themeStore.p.muted)
+                            : toolStatusColor(item.toolStatus),
+                        })
+                      }
+                      .width(18)
+                      .justifyContent(FlexAlign.Center)
 
                       Text(localizeToolSummary(item.title))
-                        .fontSize(12)
+                        .fontSize(13)
                         .fontWeight(item.streaming ? FontWeight.Medium : FontWeight.Normal)
                         .fontColor(item.streaming ? themeStore.p.foreground : themeStore.p.muted)
+                        .opacity(item.streaming ? (this.pulseBright ? 1 : 0.45) : 1)
+                        .animation({ duration: 500, curve: Curve.EaseInOut })
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
                       if (item.subtitle.length > 0 && item.subtitle !== item.title) {
                         Text(localizeToolSummary(item.subtitle))
-                          .fontSize(11)
+                          .fontSize(12)
                           .fontColor(themeStore.p.tertiary)
                           .maxLines(1)
                           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -537,17 +711,16 @@ export struct ThreadTimeline {
                         Blank()
                       }
 
-                      if (item.streaming) {
-                        Text("●")
-                          .fontSize(8)
-                          .fontColor(themeStore.p.working)
-                      }
-                      Text(this.isExpanded(item.id) ? "▾" : "▸")
-                        .fontSize(11)
-                        .fontColor(themeStore.p.tertiary)
+                      T3Icon({
+                        name: this.isExpanded(item.id) ? "chevron_up" : "chevron_down",
+                        iconSize: 12,
+                        color: themeStore.p.tertiary,
+                      })
                     }
                     .width("100%")
-                    .padding({ left: 4, right: 4, top: 3, bottom: 3 })
+                    .constraintSize({ minHeight: 30 })
+                    .alignItems(VerticalAlign.Center)
+                    .padding({ left: 6, right: 4, top: 2, bottom: 2 })
                     .onClick(() => {
                       this.toggleExpanded(item.id);
                     })
@@ -557,34 +730,42 @@ export struct ThreadTimeline {
                         ForEach(item.toolCalls, (tc: ToolCallDetailView) => {
                           Column({ space: 3 }) {
                             Row({ space: 6 }) {
-                              Text(toolIconGlyph(tc.icon))
-                                .fontSize(10)
-                                .fontColor(toolStatusColor(tc.status))
-                                .width(14)
-                                .textAlign(TextAlign.Center)
+                              Row() {
+                                T3Icon({
+                                  name: toolIconName(tc.icon),
+                                  iconSize: 12,
+                                  color: toolStatusColor(tc.status),
+                                })
+                              }
+                              .width(16)
+                              .justifyContent(FlexAlign.Center)
                               Text(localizeToolSummary(tc.title))
                                 .fontSize(12)
                                 .fontColor(themeStore.p.secondary)
                                 .maxLines(1)
                                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                                 .layoutWeight(1)
-                              Text(
-                                tc.status === "failure"
-                                  ? "✕"
-                                  : tc.status === "running"
-                                    ? "…"
-                                    : "✓",
-                              )
-                                .fontSize(10)
-                                .fontColor(toolStatusColor(tc.status))
+                              T3Icon({
+                                name:
+                                  tc.status === "failure"
+                                    ? "alert_circle"
+                                    : tc.status === "running"
+                                      ? "circle_dashed"
+                                      : "check",
+                                iconSize: 12,
+                                color: toolStatusColor(tc.status),
+                              })
                               if (tc.command.length > 0 || tc.output.length > 0) {
-                                Text(this.isExpanded(tc.id) ? "▾" : "▸")
-                                  .fontSize(10)
-                                  .fontColor(themeStore.p.tertiary)
+                                T3Icon({
+                                  name: this.isExpanded(tc.id) ? "chevron_up" : "chevron_down",
+                                  iconSize: 11,
+                                  color: themeStore.p.tertiary,
+                                })
                               }
                             }
                             .width("100%")
-                            .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+                            .alignItems(VerticalAlign.Center)
+                            .padding({ left: 6, right: 6, top: 5, bottom: 5 })
                             .onClick(() => {
                               if (tc.command.length > 0 || tc.output.length > 0) {
                                 this.toggleExpanded(tc.id);
@@ -622,7 +803,7 @@ export struct ThreadTimeline {
                             }
                           }
                           .width("100%")
-                          .borderRadius(8)
+                          .borderRadius(10)
                           .backgroundColor(themeStore.p.subtle)
                         }, (tc: ToolCallDetailView) => `${tc.id}-${tc.status}-${this.isExpanded(tc.id) ? 1 : 0}`)
                       }
@@ -678,6 +859,7 @@ export struct ThreadTimeline {
                         .backgroundColor(themeStore.p.primary)
                         .fontColor(themeStore.p.primaryForeground)
                         .onClick(() => {
+                          hapticsManager.impact();
                           this.onApprovePlan(item.planId);
                         })
                     }
@@ -692,15 +874,7 @@ export struct ThreadTimeline {
                   // ---- Resolved Ask-Question / User-Input History Row ----
                   Column({ space: 6 }) {
                     Row({ space: 8 }) {
-                      Text("?")
-                        .fontSize(11)
-                        .fontWeight(FontWeight.Bold)
-                        .fontColor(themeStore.p.primaryForeground)
-                        .textAlign(TextAlign.Center)
-                        .width(18)
-                        .height(18)
-                        .borderRadius(9)
-                        .backgroundColor(themeStore.p.input)
+                      T3Icon({ name: "message_question", iconSize: 15, color: themeStore.p.input })
 
                       Text(
                         item.subtitle.length > 0
@@ -714,9 +888,11 @@ export struct ThreadTimeline {
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .layoutWeight(1)
 
-                      Text(this.isExpanded(item.id) ? "▾" : "▸")
-                        .fontSize(12)
-                        .fontColor(themeStore.p.tertiary)
+                      T3Icon({
+                        name: this.isExpanded(item.id) ? "chevron_up" : "chevron_right",
+                        iconSize: 12,
+                        color: themeStore.p.tertiary,
+                      })
                     }
                     .width("100%")
                     .alignItems(VerticalAlign.Center)
@@ -736,7 +912,7 @@ export struct ThreadTimeline {
                   }
                   .alignItems(HorizontalAlign.Start)
                   .width("100%")
-                  .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                  .padding({ left: 12, right: 12, top: 9, bottom: 9 })
                   .borderRadius(14)
                   .backgroundColor(themeStore.p.groupedCard)
                   .border({ width: 1, color: themeStore.p.borderSubtle })
@@ -751,9 +927,9 @@ export struct ThreadTimeline {
                     Divider().layoutWeight(1).color(themeStore.p.borderSubtle)
                   }
                   .width("100%")
-                  .padding({ top: 4, bottom: 4 })
+                  .padding({ top: 6, bottom: 6 })
                 } else {
-                  // ---- Fallback system / legacy tool notice ----
+                  // ---- Fallback system notice ----
                   Column({ space: 4 }) {
                     if (item.title.length > 0) {
                       Text(item.title)
@@ -781,68 +957,80 @@ export struct ThreadTimeline {
               }
             }, (item: ThreadTimelineItem) => `${item.id}-${item.text.length}-${item.toolCalls.length}-${item.attachmentItems.length}-${item.streaming ? 1 : 0}-${item.toolStatus}`)
           }
-          .cachedCount(4)
+          .cachedCount(6)
+          .maintainVisibleContentPosition(true)
+          .contentStartOffset(4)
+          .contentEndOffset(this.safeEndOffset())
           .width("100%")
           .constraintSize({ maxWidth: this.chatMaxWidth() })
           .height("100%")
-          .padding({ left: 12, right: 12, top: 8, bottom: 16 })
+          .padding({ left: 12, right: 12 })
           .scrollBar(BarState.Auto)
-          .onReachEnd(() => {
-            this.atBottom = true;
+          .edgeEffect(EdgeEffect.Spring)
+          .onWillScroll((scrollOffset: number, _scrollState: ScrollState, scrollSource: ScrollSource) => {
+            if (isUserScrollSource(scrollSource) && scrollOffset < -0.5) {
+              this.handleUserScrollUp();
+            }
           })
-          .onScrollIndex((_start: number, end: number) => {
-            const total = this.items.length;
-            this.atBottom = end >= total - 2;
+          .onScrollStart(() => {
+            if (Date.now() > this.programmaticScrollUntil) {
+              this.userScrolling = true;
+            }
+          })
+          .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
+            if (scrollState !== ScrollState.Idle) {
+              if (scrollOffset < -1.0 && Date.now() > this.programmaticScrollUntil) {
+                this.handleUserScrollUp();
+              } else if (scrollOffset > 0.5 && this.isNearBottom() && !this.userScrolling) {
+                this.pinnedToBottom = true;
+                if (this.showJumpToBottom) {
+                  this.showJumpToBottom = false;
+                }
+              }
+            }
+          })
+          .onScrollStop(() => {
+            this.userScrolling = false;
+            if (this.isNearBottom()) {
+              this.pinnedToBottom = true;
+              this.showJumpToBottom = false;
+            } else if (Date.now() > this.programmaticScrollUntil) {
+              this.pinnedToBottom = false;
+              this.showJumpToBottom = true;
+            }
           })
         }
 
-        // Floating Jump-to-Bottom button when scrolled up
-        if (!this.atBottom && this.items.length > 3) {
-          Button("↓")
-            .fontSize(16)
-            .fontWeight(FontWeight.Bold)
-            .width(38)
-            .height(38)
-            .padding(0)
-            .borderRadius(19)
-            .backgroundColor(themeStore.p.groupedCard)
-            .fontColor(themeStore.p.foreground)
-            .border({ width: 1, color: themeStore.p.border })
-            .margin({ right: 14, bottom: 12 })
-            .onClick(() => {
-              this.scrollToBottom();
-            })
+        // Official floating Jump-to-Bottom pill hovering smoothly above the Composer
+        if (this.showJumpToBottom && this.items.length > 0) {
+          Row() {
+            T3Icon({ name: "arrow_down", iconSize: 18, color: themeStore.p.foreground })
+          }
+          .width(40)
+          .height(40)
+          .borderRadius(20)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .backgroundColor(themeStore.p.groupedCard)
+          .border({ width: 1, color: themeStore.p.border })
+          .shadow({ radius: 14, color: "#30000000", offsetX: 0, offsetY: 4 })
+          .margin({ right: 16, bottom: Math.max(14, this.bottomContentOffset + 12) })
+          .transition(
+            TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.85, y: 0.85 }))
+              .animation({ duration: 160, curve: Curve.FastOutSlowIn }),
+          )
+          .onClick(() => {
+            hapticsManager.tap();
+            this.scrollToBottom(true);
+          })
         }
       }
       .width("100%")
       .layoutWeight(1)
-
-      // Live working status strip (shows exact active tool or thinking status)
-      if (this.isRunning) {
-        Row({ space: 8 }) {
-          Column()
-            .width(8)
-            .height(8)
-            .borderRadius(4)
-            .backgroundColor(themeStore.p.working)
-          Text(
-            this.activeToolLabel.length > 0
-              ? localizeToolSummary(this.activeToolLabel)
-              : tr("Agent working…", "智能体运行中…"),
-          )
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(themeStore.p.muted)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-        }
-        .width("100%")
-        .padding({ left: 16, right: 16, top: 5, bottom: 3 })
-      }
+      .alignContent(Alignment.BottomEnd)
     }
     .width("100%")
     .layoutWeight(1)
-    .backgroundColor(themeStore.p.screen)
+    .alignItems(HorizontalAlign.Center)
   }
 }

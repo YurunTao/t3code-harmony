@@ -7,13 +7,14 @@
  *  - Full T3 Connect (Google / GitHub / Email OAuth + Cloud Machines + Host Requests) + Local Pairing
  */
 
-import { WorkspaceShell, breakpointStore } from "uikit";
+import { T3Icon, WorkspaceShell, breakpointStore, type T3IconName } from "uikit";
 import {
   activeLanguage,
   AppStateManager,
   CloudStore,
   composerDraftStore,
   EnvironmentStore,
+  hapticsManager,
   preferencesStore,
   ServerSettingsStore,
   ShellStore,
@@ -96,6 +97,7 @@ struct Index {
   @Local settingsDetailOpen: boolean = false;
   @Local settingsMounted: boolean = false;
   @Local editingQueuedRun: QueuedRunView | null = null;
+  @Local composerDockHeight: number = 84;
 
   private disposeAppState: (() => void) | null = null;
   private disposeThemeChange: (() => void) | null = null;
@@ -393,13 +395,13 @@ struct Index {
       view !== null && view.projectId.length > 0 ? this.shellStore.projectTitleFor(view.projectId) : "";
     const branch = view !== null ? view.branch : "";
     if (projectTitle.length > 0 && branch.length > 0) {
-      return `${projectTitle} · ⎇ ${branch}`;
+      return `${projectTitle} · ${branch}`;
     }
     if (projectTitle.length > 0) {
       return projectTitle;
     }
     if (branch.length > 0) {
-      return `⎇ ${branch}`;
+      return branch;
     }
     return "";
   }
@@ -488,23 +490,25 @@ struct Index {
   mainHeader() {
     Row({ space: 8 }) {
       if (this.inCompactThreadDetail()) {
-        Button("←")
-          .fontSize(16)
-          .width(34)
-          .height(34)
-          .padding(0)
-          .borderRadius(17)
-          .backgroundColor(themeStore.p.cardAlt)
-          .fontColor(themeStore.p.foreground)
-          .onClick(() => {
-            if (this.showInspectorOverlay) {
-              this.showInspectorOverlay = false;
-            } else {
-              this.selectedThreadId = "";
-              this.showThreadMenu = false;
-              this.threadStore.unbind();
-            }
-          })
+        Row() {
+          T3Icon({ name: "arrow_left", iconSize: 18, color: themeStore.p.foreground })
+        }
+        .width(34)
+        .height(34)
+        .borderRadius(17)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .backgroundColor(themeStore.p.cardAlt)
+        .onClick(() => {
+          hapticsManager.selection();
+          if (this.showInspectorOverlay) {
+            this.showInspectorOverlay = false;
+          } else {
+            this.selectedThreadId = "";
+            this.showThreadMenu = false;
+            this.threadStore.unbind();
+          }
+        })
 
         Column({ space: 1 }) {
           Text(this.showInspectorOverlay ? tr("Workspace Tools", "工作区工具") : this.currentThreadTitle())
@@ -524,65 +528,74 @@ struct Index {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Button(this.showInspectorOverlay ? tr("Chat", "对话") : tr("Tools", "工具"))
-          .fontSize(12)
-          .fontWeight(FontWeight.Medium)
-          .height(32)
-          .padding({ left: 12, right: 12, top: 0, bottom: 0 })
-          .borderRadius(14)
-          .backgroundColor(this.showInspectorOverlay ? themeStore.p.primary : themeStore.p.cardAlt)
-          .fontColor(this.showInspectorOverlay ? themeStore.p.primaryForeground : themeStore.p.foreground)
-          .onClick(() => {
-            this.showInspectorOverlay = !this.showInspectorOverlay;
-            if (this.showInspectorOverlay) {
-              this.ensureWorkspaceBound(this.inspectorTab);
-            } else {
-              this.workspaceStore.detachTerminal();
-            }
+        Row() {
+          T3Icon({
+            name: this.showInspectorOverlay ? "messages" : "sidebar_right",
+            iconSize: 17,
+            color: this.showInspectorOverlay ? themeStore.p.primaryForeground : themeStore.p.foreground,
           })
+        }
+        .width(34)
+        .height(34)
+        .borderRadius(17)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .backgroundColor(this.showInspectorOverlay ? themeStore.p.primary : themeStore.p.cardAlt)
+        .onClick(() => {
+          hapticsManager.selection();
+          this.showInspectorOverlay = !this.showInspectorOverlay;
+          if (this.showInspectorOverlay) {
+            this.ensureWorkspaceBound(this.inspectorTab);
+          } else {
+            this.workspaceStore.detachTerminal();
+          }
+        })
 
         if (!this.showInspectorOverlay) {
-          Button("⋯")
-            .fontSize(16)
-            .width(32)
-            .height(32)
-            .padding(0)
-            .borderRadius(16)
-            .backgroundColor(themeStore.p.cardAlt)
-            .fontColor(themeStore.p.foreground)
-            .onClick(() => {
-              this.showThreadMenu = !this.showThreadMenu;
-            })
+          Row() {
+            T3Icon({ name: "dots", iconSize: 18, color: themeStore.p.foreground })
+          }
+          .width(34)
+          .height(34)
+          .borderRadius(17)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .backgroundColor(themeStore.p.cardAlt)
+          .onClick(() => {
+            hapticsManager.tap();
+            this.showThreadMenu = !this.showThreadMenu;
+          })
         }
       } else {
         if (!breakpointStore.isCompact && (this.mainTab === "chats" || this.mainTab === "settings")) {
-          Button(
-            (this.mainTab === "chats" ? this.sidebarOpen : this.settingsSidebarOpen)
-              ? tr("◀ Sidebar", "◀ 侧栏")
-              : tr("▶ Sidebar", "▶ 侧栏"),
-          )
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .height(32)
-            .padding({ left: 10, right: 10, top: 0, bottom: 0 })
-            .borderRadius(12)
-            .backgroundColor(
-              (this.mainTab === "chats" ? this.sidebarOpen : this.settingsSidebarOpen)
-                ? themeStore.p.cardAlt
-                : themeStore.p.primary,
-            )
-            .fontColor(
-              (this.mainTab === "chats" ? this.sidebarOpen : this.settingsSidebarOpen)
-                ? themeStore.p.foreground
-                : themeStore.p.primaryForeground,
-            )
-            .onClick(() => {
-              if (this.mainTab === "chats") {
-                this.sidebarOpen = !this.sidebarOpen;
-              } else {
-                this.settingsSidebarOpen = !this.settingsSidebarOpen;
-              }
+          Row() {
+            T3Icon({
+              name: "sidebar_left",
+              iconSize: 18,
+              color:
+                (this.mainTab === "chats" ? this.sidebarOpen : this.settingsSidebarOpen)
+                  ? themeStore.p.foreground
+                  : themeStore.p.primaryForeground,
             })
+          }
+          .width(34)
+          .height(34)
+          .borderRadius(17)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .backgroundColor(
+            (this.mainTab === "chats" ? this.sidebarOpen : this.settingsSidebarOpen)
+              ? themeStore.p.cardAlt
+              : themeStore.p.primary,
+          )
+          .onClick(() => {
+            hapticsManager.selection();
+            if (this.mainTab === "chats") {
+              this.sidebarOpen = !this.sidebarOpen;
+            } else {
+              this.settingsSidebarOpen = !this.settingsSidebarOpen;
+            }
+          })
         }
 
         Text(
@@ -619,66 +632,91 @@ struct Index {
         }
 
         if (this.mainTab === "chats") {
-          Button(this.cloudStore.account !== null ? tr("● Cloud", "● 云端已连") : tr("Connect", "连接"))
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .height(32)
-            .padding({ left: 10, right: 10, top: 0, bottom: 0 })
-            .borderRadius(14)
-            .backgroundColor(
-              this.cloudStore.account !== null ? `${themeStore.p.online}22` : themeStore.p.cardAlt,
-            )
-            .fontColor(this.cloudStore.account !== null ? themeStore.p.online : themeStore.p.foreground)
-            .onClick(() => {
-              this.activeOverlay = "connect";
+          Row({ space: 5 }) {
+            T3Icon({
+              name: "cloud",
+              iconSize: 15,
+              color: this.cloudStore.account !== null ? themeStore.p.online : themeStore.p.foreground,
             })
+            Text(this.cloudStore.account !== null ? tr("Cloud", "云端") : tr("Connect", "连接"))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.cloudStore.account !== null ? themeStore.p.online : themeStore.p.foreground)
+          }
+          .height(32)
+          .padding({ left: 10, right: 11 })
+          .borderRadius(16)
+          .alignItems(VerticalAlign.Center)
+          .backgroundColor(
+            this.cloudStore.account !== null ? `${themeStore.p.online}22` : themeStore.p.cardAlt,
+          )
+          .onClick(() => {
+            hapticsManager.tap();
+            this.activeOverlay = "connect";
+          })
         } else if (this.mainTab === "prs" || this.mainTab === "issues" || this.mainTab === "usage") {
-          Button("↻")
-            .fontSize(15)
-            .width(34)
-            .height(34)
-            .padding(0)
-            .borderRadius(17)
-            .backgroundColor(themeStore.p.cardAlt)
-            .fontColor(themeStore.p.foreground)
-            .onClick(() => {
-              this.forgeStore.refresh();
-            })
+          Row() {
+            T3Icon({ name: "refresh", iconSize: 16, color: themeStore.p.foreground })
+          }
+          .width(34)
+          .height(34)
+          .borderRadius(17)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .backgroundColor(themeStore.p.cardAlt)
+          .onClick(() => {
+            hapticsManager.tap();
+            this.forgeStore.refresh();
+          })
         }
 
         if (!breakpointStore.isCompact && this.mainTab === "chats") {
           if (breakpointStore.isExpanded) {
-            Button(this.inspectorOpen ? tr("Tools ▶", "工具 ▶") : tr("◀ Tools", "◀ 工具"))
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .height(32)
-              .padding({ left: 10, right: 10, top: 0, bottom: 0 })
-              .borderRadius(12)
-              .backgroundColor(this.inspectorOpen ? themeStore.p.cardAlt : themeStore.p.primary)
-              .fontColor(this.inspectorOpen ? themeStore.p.foreground : themeStore.p.primaryForeground)
-              .onClick(() => {
-                this.inspectorOpen = !this.inspectorOpen;
-                if (this.inspectorOpen) {
-                  this.ensureWorkspaceBound(this.inspectorTab);
-                } else {
-                  this.workspaceStore.detachTerminal();
-                }
+            Row() {
+              T3Icon({
+                name: "sidebar_right",
+                iconSize: 18,
+                color: this.inspectorOpen ? themeStore.p.foreground : themeStore.p.primaryForeground,
               })
+            }
+            .width(34)
+            .height(34)
+            .borderRadius(17)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .backgroundColor(this.inspectorOpen ? themeStore.p.cardAlt : themeStore.p.primary)
+            .onClick(() => {
+              hapticsManager.selection();
+              this.inspectorOpen = !this.inspectorOpen;
+              if (this.inspectorOpen) {
+                this.ensureWorkspaceBound(this.inspectorTab);
+              } else {
+                this.workspaceStore.detachTerminal();
+              }
+            })
           } else if (this.selectedThreadId.length > 0) {
-            Button(this.showInspectorOverlay ? tr("Hide Tools", "收起工具") : tr("Tools", "工具"))
-              .fontSize(12)
-              .height(32)
-              .borderRadius(14)
-              .backgroundColor(this.showInspectorOverlay ? themeStore.p.primary : themeStore.p.cardAlt)
-              .fontColor(this.showInspectorOverlay ? themeStore.p.primaryForeground : themeStore.p.foreground)
-              .onClick(() => {
-                this.showInspectorOverlay = !this.showInspectorOverlay;
-                if (this.showInspectorOverlay) {
-                  this.ensureWorkspaceBound(this.inspectorTab);
-                } else {
-                  this.workspaceStore.detachTerminal();
-                }
+            Row() {
+              T3Icon({
+                name: "sidebar_right",
+                iconSize: 18,
+                color: this.showInspectorOverlay ? themeStore.p.primaryForeground : themeStore.p.foreground,
               })
+            }
+            .width(34)
+            .height(34)
+            .borderRadius(17)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .backgroundColor(this.showInspectorOverlay ? themeStore.p.primary : themeStore.p.cardAlt)
+            .onClick(() => {
+              hapticsManager.selection();
+              this.showInspectorOverlay = !this.showInspectorOverlay;
+              if (this.showInspectorOverlay) {
+                this.ensureWorkspaceBound(this.inspectorTab);
+              } else {
+                this.workspaceStore.detachTerminal();
+              }
+            })
           }
         }
       }
@@ -701,12 +739,12 @@ struct Index {
     return tr("Settings", "设置");
   }
 
-  private mainTabIcon(tab: MainTab): string {
-    if (tab === "chats") return "💬";
-    if (tab === "prs") return "⎇";
-    if (tab === "issues") return "◎";
-    if (tab === "usage") return "◔";
-    return "⚙";
+  private mainTabIconName(tab: MainTab): T3IconName {
+    if (tab === "chats") return "messages";
+    if (tab === "prs") return "git_pr";
+    if (tab === "issues") return "circle_dot";
+    if (tab === "usage") return "chart_bar";
+    return "settings";
   }
 
   private inspectorTabLabel(tab: InspectorTab): string {
@@ -719,35 +757,52 @@ struct Index {
 
   @Builder
   desktopNavChip(tab: MainTab) {
-    Button(this.mainTabLabel(tab))
-      .fontSize(12)
-      .fontWeight(this.mainTab === tab ? FontWeight.Bold : FontWeight.Normal)
-      .height(30)
-      .padding({ left: 10, right: 10, top: 0, bottom: 0 })
-      .borderRadius(12)
-      .backgroundColor(this.mainTab === tab ? themeStore.p.primary : themeStore.p.cardAlt)
-      .fontColor(this.mainTab === tab ? themeStore.p.primaryForeground : themeStore.p.foreground)
-      .onClick(() => {
-        this.switchMainTab(tab);
+    Row({ space: 5 }) {
+      T3Icon({
+        name: this.mainTabIconName(tab),
+        iconSize: 14,
+        color: this.mainTab === tab ? themeStore.p.primaryForeground : themeStore.p.muted,
       })
+      Text(this.mainTabLabel(tab))
+        .fontSize(12)
+        .fontWeight(this.mainTab === tab ? FontWeight.Bold : FontWeight.Normal)
+        .fontColor(this.mainTab === tab ? themeStore.p.primaryForeground : themeStore.p.foreground)
+    }
+    .height(30)
+    .padding({ left: 10, right: 11 })
+    .borderRadius(15)
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(this.mainTab === tab ? themeStore.p.primary : themeStore.p.cardAlt)
+    .onClick(() => {
+      hapticsManager.selection();
+      this.switchMainTab(tab);
+    })
   }
 
   @Builder
   bottomTabItem(tab: MainTab) {
-    Column({ space: 2 }) {
-      Text(this.mainTabIcon(tab))
-        .fontSize(16)
-        .fontColor(this.mainTab === tab ? themeStore.p.primary : themeStore.p.muted)
+    Column({ space: 3 }) {
+      Row() {
+        T3Icon({
+          name: this.mainTabIconName(tab),
+          iconSize: 20,
+          color: this.mainTab === tab ? themeStore.p.primary : themeStore.p.muted,
+        })
+      }
+      .padding({ left: 14, right: 14, top: 3, bottom: 3 })
+      .borderRadius(14)
+      .backgroundColor(this.mainTab === tab ? `${themeStore.p.primary}1F` : Color.Transparent)
       Text(this.mainTabLabel(tab))
         .fontSize(10)
-        .fontWeight(this.mainTab === tab ? FontWeight.Bold : FontWeight.Normal)
+        .fontWeight(this.mainTab === tab ? FontWeight.Bold : FontWeight.Medium)
         .fontColor(this.mainTab === tab ? themeStore.p.primary : themeStore.p.muted)
     }
     .layoutWeight(1)
-    .height(54)
+    .height(56)
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
     .onClick(() => {
+      hapticsManager.selection();
       this.switchMainTab(tab);
     })
   }
@@ -795,6 +850,12 @@ struct Index {
       },
       onAddEnvironment: () => {
         this.activeOverlay = "connect";
+      },
+      onRefresh: () => {
+        if (this.envStore.selectedId.length > 0) {
+          this.shellStore.refreshOverview();
+          this.runtime().retryEnvironment(this.envStore.selectedId).catch(() => undefined);
+        }
       },
       onPinThread: (threadId: string, pinned: boolean) => {
         this.shellStore.pinThread(threadId, pinned);
@@ -902,17 +963,19 @@ struct Index {
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
 
-            Button("⋯")
-              .fontSize(16)
-              .width(32)
-              .height(32)
-              .padding(0)
-              .borderRadius(16)
-              .backgroundColor(themeStore.p.cardAlt)
-              .fontColor(themeStore.p.foreground)
-              .onClick(() => {
-                this.showThreadMenu = !this.showThreadMenu;
-              })
+            Row() {
+              T3Icon({ name: "dots", iconSize: 18, color: themeStore.p.foreground })
+            }
+            .width(32)
+            .height(32)
+            .borderRadius(16)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .backgroundColor(themeStore.p.cardAlt)
+            .onClick(() => {
+              hapticsManager.tap();
+              this.showThreadMenu = !this.showThreadMenu;
+            })
           }
           .width("100%")
           .padding({ left: 16, right: 12, top: 8, bottom: 8 })
@@ -995,56 +1058,135 @@ struct Index {
             .backgroundColor(themeStore.p.dangerBackground)
         }
 
-        ThreadTimeline({
-          environmentId: this.envStore.selectedId,
-          threadId: this.selectedThreadId,
-          cwd: this.activeCwd(),
-          items: this.threadStore.view === null ? [] : this.threadStore.view.items,
-          pendingRequests: this.threadStore.pendingRequests,
-          isRunning: this.threadStore.isRunning,
-          activeToolLabel: this.threadStore.activeToolLabel,
-          revision: this.threadStore.revision,
-          toolCallVisibility: preferencesStore.toolCallVisibility,
-          onRespondApproval: (requestId: string, decision: string) => {
-            this.threadStore.respondApproval(requestId, decision);
-          },
-          onSubmitUserInput: (requestId: string, answers: Object) => {
-            this.threadStore.respondUserInput(requestId, answers);
-          },
-          onApprovePlan: (planId: string) => {
-            this.threadStore.approvePlan(planId);
-          },
-          onOpenImage: (url: string, caption: string) => {
-            this.lightboxUrl = url;
-            this.lightboxCaption = caption;
-          },
-        })
+        Stack({ alignContent: Alignment.Bottom }) {
+          ThreadTimeline({
+            environmentId: this.envStore.selectedId,
+            threadId: this.selectedThreadId,
+            cwd: this.activeCwd(),
+            items: this.threadStore.view === null ? [] : this.threadStore.view.items,
+            pendingRequests: this.threadStore.pendingRequests,
+            isRunning: this.threadStore.isRunning,
+            activeToolLabel: this.threadStore.activeToolLabel,
+            revision: this.threadStore.revision,
+            toolCallVisibility: preferencesStore.toolCallVisibility,
+            bottomContentOffset: this.composerDockHeight,
+            onRespondApproval: (requestId: string, decision: string) => {
+              this.threadStore.respondApproval(requestId, decision);
+            },
+            onSubmitUserInput: (requestId: string, answers: Object) => {
+              this.threadStore.respondUserInput(requestId, answers);
+            },
+            onApprovePlan: (planId: string) => {
+              this.threadStore.approvePlan(planId);
+            },
+            onOpenImage: (url: string, caption: string) => {
+              this.lightboxUrl = url;
+              this.lightboxCaption = caption;
+            },
+          })
 
-        if (this.threadStore.pendingRequests.length > 0) {
-          Column({ space: 8 }) {
-            ForEach(this.threadStore.pendingRequests, (req: PendingRuntimeRequestView) => {
-              if (req.kind === "user_input") {
-                PendingUserInputCard({
-                  request: req,
-                  busy: this.threadStore.respondingRequestId === req.requestId,
-                  maxCardHeight: breakpointStore.isCompact ? 380 : 480,
-                  onSubmit: (requestId: string, answers: Object) => {
-                    this.threadStore.respondUserInput(requestId, answers);
-                  },
-                  onDismiss: (requestId: string) => {
-                    this.threadStore.dismissUserInput(requestId);
-                  },
-                })
-              } else {
-                ApprovalCard({
-                  request: req,
-                  busy: this.threadStore.respondingRequestId === req.requestId,
-                  onRespond: (requestId: string, decision: string) => {
-                    this.threadStore.respondApproval(requestId, decision);
-                  },
-                })
+          // Subtle bottom fade scrim so scrolling messages melt behind the floating Composer pill
+          Column()
+            .width("100%")
+            .height(Math.min(130, Math.max(72, this.composerDockHeight + 16)))
+            .hitTestBehavior(HitTestMode.None)
+            .linearGradient({
+              direction: GradientDirection.Bottom,
+              colors: [[`${themeStore.p.screen.length === 7 ? "#00" + themeStore.p.screen.slice(1) : "#00000000"}`, 0.0], [themeStore.p.screen, 0.85]],
+            })
+
+          // Official floating bottom dock: Request Cards + Queued Pill + Capsule Composer
+          Column({ space: 6 }) {
+            if (this.threadStore.pendingRequests.length > 0) {
+              Column({ space: 8 }) {
+                ForEach(this.threadStore.pendingRequests, (req: PendingRuntimeRequestView) => {
+                  if (req.kind === "user_input") {
+                    PendingUserInputCard({
+                      request: req,
+                      busy: this.threadStore.respondingRequestId === req.requestId,
+                      maxCardHeight: breakpointStore.isCompact ? 340 : 440,
+                      onSubmit: (requestId: string, answers: Object) => {
+                        this.threadStore.respondUserInput(requestId, answers);
+                      },
+                      onDismiss: (requestId: string) => {
+                        this.threadStore.dismissUserInput(requestId);
+                      },
+                    })
+                  } else {
+                    ApprovalCard({
+                      request: req,
+                      busy: this.threadStore.respondingRequestId === req.requestId,
+                      onRespond: (requestId: string, decision: string) => {
+                        this.threadStore.respondApproval(requestId, decision);
+                      },
+                    })
+                  }
+                }, (req: PendingRuntimeRequestView) => `${req.requestId}-${req.questions.length}-${req.options.length}-${req.canRespond ? 1 : 0}`)
               }
-            }, (req: PendingRuntimeRequestView) => `${req.requestId}-${req.questions.length}-${req.options.length}-${req.canRespond ? 1 : 0}`)
+              .width("100%")
+              .padding({ left: 12, right: 12, top: 4, bottom: 2 })
+            }
+
+            QueuedMessagesBar({
+              queuedRuns: this.threadStore.queuedRuns,
+              queueHeld: this.threadStore.queueHeld,
+              canSendNow: this.threadStore.canSendQueuedNow,
+              canPromoteToSteer: this.threadStore.canPromoteQueuedToSteer,
+              busyRunId: this.threadStore.queueBusyRunId,
+              editingRunId: this.activeEditingQueuedRun() !== null ? this.activeEditingQueuedRun()!.runId : "",
+              onSendNow: (runId: string) => {
+                if (this.editingQueuedRun !== null && this.editingQueuedRun.runId === runId) {
+                  this.editingQueuedRun = null;
+                }
+                this.threadStore.sendQueuedNow(runId);
+              },
+              onResumeQueue: () => {
+                this.threadStore.resumeQueue();
+              },
+              onEdit: (item: QueuedRunView) => {
+                this.editingQueuedRun = item;
+              },
+              onReorder: (runId: string, beforeRunId: string | null) => {
+                this.threadStore.reorderQueuedRun(runId, beforeRunId);
+              },
+              onRemove: (runId: string) => {
+                if (this.editingQueuedRun !== null && this.editingQueuedRun.runId === runId) {
+                  this.editingQueuedRun = null;
+                }
+                this.threadStore.removeQueuedRun(runId);
+              },
+            })
+
+            Composer({
+              threadId: this.selectedThreadId,
+              isRunning: this.threadStore.isRunning,
+              modelLabel: this.threadStore.view !== null ? this.threadStore.view.modelDisplayName : "",
+              effortLabel: this.threadStore.view !== null ? this.threadStore.view.effort : "",
+              interactionMode: this.threadStore.view !== null ? this.threadStore.view.interactionMode : "default",
+              runtimeMode: this.threadStore.view !== null ? this.threadStore.view.runtimeMode : "full-access",
+              editingQueuedRun: this.activeEditingQueuedRun(),
+              onSend: (text: string) => {
+                this.threadStore.send(text);
+              },
+              onStop: () => {
+                this.threadStore.stop();
+              },
+              onOpenModelPicker: () => {
+                this.shellStore.refreshOverview();
+                this.activeOverlay = "modelPicker";
+              },
+              onTogglePlanMode: () => {
+                const current = this.threadStore.view !== null ? this.threadStore.view.interactionMode : "default";
+                this.threadStore.setInteractionMode(current === "plan" ? "default" : "plan");
+              },
+              onSaveQueuedEdit: (runId: string, text: string) => {
+                this.editingQueuedRun = null;
+                this.threadStore.editQueuedRun(runId, text);
+              },
+              onCancelQueuedEdit: () => {
+                this.editingQueuedRun = null;
+              },
+            })
           }
           .width("100%")
           .constraintSize({
@@ -1055,69 +1197,15 @@ struct Index {
                   ? 980
                   : 760,
           })
-          .padding({ left: 12, right: 12, top: 6, bottom: 4 })
+          .onAreaChange((_oldArea: Area, newArea: Area) => {
+            const h = Math.round(Number(newArea.height) / 4) * 4;
+            if (h > 0 && Math.abs(h - this.composerDockHeight) >= 4) {
+              this.composerDockHeight = h;
+            }
+          })
         }
-
-        QueuedMessagesBar({
-          queuedRuns: this.threadStore.queuedRuns,
-          queueHeld: this.threadStore.queueHeld,
-          canSendNow: this.threadStore.canSendQueuedNow,
-          canPromoteToSteer: this.threadStore.canPromoteQueuedToSteer,
-          busyRunId: this.threadStore.queueBusyRunId,
-          editingRunId: this.activeEditingQueuedRun() !== null ? this.activeEditingQueuedRun()!.runId : "",
-          onSendNow: (runId: string) => {
-            if (this.editingQueuedRun !== null && this.editingQueuedRun.runId === runId) {
-              this.editingQueuedRun = null;
-            }
-            this.threadStore.sendQueuedNow(runId);
-          },
-          onResumeQueue: () => {
-            this.threadStore.resumeQueue();
-          },
-          onEdit: (item: QueuedRunView) => {
-            this.editingQueuedRun = item;
-          },
-          onReorder: (runId: string, beforeRunId: string | null) => {
-            this.threadStore.reorderQueuedRun(runId, beforeRunId);
-          },
-          onRemove: (runId: string) => {
-            if (this.editingQueuedRun !== null && this.editingQueuedRun.runId === runId) {
-              this.editingQueuedRun = null;
-            }
-            this.threadStore.removeQueuedRun(runId);
-          },
-        })
-
-        Composer({
-          threadId: this.selectedThreadId,
-          isRunning: this.threadStore.isRunning,
-          modelLabel: this.threadStore.view !== null ? this.threadStore.view.modelDisplayName : "",
-          effortLabel: this.threadStore.view !== null ? this.threadStore.view.effort : "",
-          interactionMode: this.threadStore.view !== null ? this.threadStore.view.interactionMode : "default",
-          runtimeMode: this.threadStore.view !== null ? this.threadStore.view.runtimeMode : "full-access",
-          editingQueuedRun: this.activeEditingQueuedRun(),
-          onSend: (text: string) => {
-            this.threadStore.send(text);
-          },
-          onStop: () => {
-            this.threadStore.stop();
-          },
-          onOpenModelPicker: () => {
-            this.shellStore.refreshOverview();
-            this.activeOverlay = "modelPicker";
-          },
-          onTogglePlanMode: () => {
-            const current = this.threadStore.view !== null ? this.threadStore.view.interactionMode : "default";
-            this.threadStore.setInteractionMode(current === "plan" ? "default" : "plan");
-          },
-          onSaveQueuedEdit: (runId: string, text: string) => {
-            this.editingQueuedRun = null;
-            this.threadStore.editQueuedRun(runId, text);
-          },
-          onCancelQueuedEdit: () => {
-            this.editingQueuedRun = null;
-          },
-        })
+        .layoutWeight(1)
+        .width("100%")
       }
       .width("100%")
       .height("100%")

@@ -19,6 +19,7 @@ import {
   type ShellView,
   type ThreadView,
 } from "../../js/t3runtime.js";
+import { hapticsManager } from "../HapticsManager.ets";
 import { preferencesStore } from "./Preferences.ets";
 import { tr } from "./I18n.ets";
 import {
@@ -542,6 +543,43 @@ export class ThreadStore {
   private environmentId: string = "";
   private threadId: string = "";
   private disposeWatch: Disposer | null = null;
+  private streamHapticSeeded: boolean = false;
+  private lastStreamMsgId: string = "";
+  private lastStreamMsgLen: number = 0;
+
+  private processStreamHaptics(next: ThreadView): void {
+    let latestId = "";
+    let latestLen = 0;
+    let found = false;
+    for (let i = next.items.length - 1; i >= 0; i--) {
+      const it = next.items[i];
+      if (it.kind === "assistant" && it.streaming) {
+        latestId = it.id;
+        latestLen = it.text.length;
+        found = true;
+        break;
+      }
+    }
+    if (!this.streamHapticSeeded) {
+      // First snapshot only seeds state so opening a thread mid-stream stays silent.
+      this.streamHapticSeeded = true;
+      this.lastStreamMsgId = latestId;
+      this.lastStreamMsgLen = latestLen;
+      return;
+    }
+    if (!found) {
+      this.lastStreamMsgId = "";
+      this.lastStreamMsgLen = 0;
+      return;
+    }
+    const idChanged = latestId !== this.lastStreamMsgId;
+    const textGrew = latestLen > this.lastStreamMsgLen;
+    this.lastStreamMsgId = latestId;
+    this.lastStreamMsgLen = latestLen;
+    if (preferencesStore.streamingHapticsEnabled && (idChanged || textGrew)) {
+      hapticsManager.streamTick();
+    }
+  }
 
   bind(runtime: T3Runtime, environmentId: string, threadId: string): void {
     if (environmentId.length === 0 || threadId.length === 0) {
@@ -584,6 +622,7 @@ export class ThreadStore {
       this.canSendQueuedNow = next.canSendQueuedNow === true;
       this.canPromoteQueuedToSteer = next.canPromoteQueuedToSteer === true;
       this.revision += 1;
+      this.processStreamHaptics(next);
     });
     runtime.visitThread(environmentId, threadId).catch(() => undefined);
   }
@@ -857,5 +896,8 @@ export class ThreadStore {
     this.canPromoteQueuedToSteer = false;
     this.queueBusyRunId = "";
     this.error = null;
+    this.streamHapticSeeded = false;
+    this.lastStreamMsgId = "";
+    this.lastStreamMsgLen = 0;
   }
 }

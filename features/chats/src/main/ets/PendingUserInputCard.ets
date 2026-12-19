@@ -9,12 +9,14 @@
  */
 
 import {
+  hapticsManager,
   themeStore,
   tr,
   type PendingQuestionOptionView,
   type PendingRuntimeRequestView,
   type PendingUserQuestionView,
 } from "t3runtime";
+import { T3Icon } from "uikit";
 
 @ComponentV2
 export struct PendingUserInputCard {
@@ -91,6 +93,7 @@ export struct PendingUserInputCard {
     if (this.busy || (this.request !== null && !this.request.canRespond)) {
       return;
     }
+    hapticsManager.selection();
     const val = this.optionValue(opt);
     const nextSelected: Record<string, string[]> = {};
     const keys = Object.keys(this.selectedValues);
@@ -220,6 +223,7 @@ export struct PendingUserInputCard {
     if (answers === null) {
       return;
     }
+    hapticsManager.impact();
     this.onSubmit(req.requestId, answers);
   }
 
@@ -251,15 +255,7 @@ export struct PendingUserInputCard {
       if (this.collapsed) {
         Row() {
           Row({ space: 8 }) {
-            Text("?")
-              .fontSize(12)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(themeStore.p.primaryForeground)
-              .textAlign(TextAlign.Center)
-              .width(20)
-              .height(20)
-              .borderRadius(10)
-              .backgroundColor(themeStore.p.input)
+            T3Icon({ name: "message_question", iconSize: 16, color: themeStore.p.input })
 
             Text(this.collapsedPillText())
               .fontSize(13)
@@ -268,16 +264,16 @@ export struct PendingUserInputCard {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-            Text("▴")
-              .fontSize(12)
-              .fontColor(themeStore.p.muted)
+            T3Icon({ name: "chevron_up", iconSize: 13, color: themeStore.p.muted })
           }
           .height(40)
           .padding({ left: 12, right: 14 })
           .borderRadius(20)
           .backgroundColor(themeStore.p.groupedCard)
           .border({ width: 1, color: themeStore.p.border })
+          .shadow({ radius: 14, color: "#26000000", offsetX: 0, offsetY: 4 })
           .onClick(() => {
+            hapticsManager.tap();
             this.collapsed = false;
           })
         }
@@ -300,16 +296,21 @@ export struct PendingUserInputCard {
                 .fontColor(themeStore.p.muted)
             }
 
-            Button(tr("Collapse", "收起") + " ▾")
-              .height(26)
-              .fontSize(12)
-              .fontColor(themeStore.p.secondary)
-              .backgroundColor(themeStore.p.subtle)
-              .borderRadius(13)
-              .padding({ left: 10, right: 10 })
-              .onClick(() => {
-                this.collapsed = true;
-              })
+            Row({ space: 3 }) {
+              Text(tr("Collapse", "收起"))
+                .fontSize(12)
+                .fontColor(themeStore.p.secondary)
+              T3Icon({ name: "chevron_down", iconSize: 12, color: themeStore.p.secondary })
+            }
+            .height(26)
+            .padding({ left: 10, right: 8 })
+            .borderRadius(13)
+            .alignItems(VerticalAlign.Center)
+            .backgroundColor(themeStore.p.subtle)
+            .onClick(() => {
+              hapticsManager.tap();
+              this.collapsed = true;
+            })
           }
           .width("100%")
           .alignItems(VerticalAlign.Center)
@@ -392,10 +393,7 @@ export struct PendingUserInputCard {
                             .layoutWeight(1)
 
                             if (this.isOptionSelected(q, opt)) {
-                              Text("✓")
-                                .fontSize(14)
-                                .fontWeight(FontWeight.Bold)
-                                .fontColor(themeStore.p.primary)
+                              T3Icon({ name: "check", iconSize: 16, color: themeStore.p.primary })
                             }
                           }
                           .width("100%")
@@ -493,6 +491,7 @@ export struct PendingUserInputCard {
                 .enabled(!this.busy)
                 .onClick(() => {
                   if (this.request !== null) {
+                    hapticsManager.warning();
                     this.onDismiss(this.request.requestId);
                   }
                 })

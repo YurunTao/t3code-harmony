@@ -14,10 +14,12 @@
 
 import {
   activeLanguage,
+  hapticsManager,
   themeStore,
   tr,
   type QueuedRunView,
 } from "t3runtime";
+import { T3Icon } from "uikit";
 
 @ComponentV2
 export struct QueuedMessagesBar {
@@ -118,18 +120,22 @@ export struct QueuedMessagesBar {
               .fontColor(themeStore.p.primaryForeground)
               .enabled(this.busyRunId.length === 0)
               .onClick(() => {
+                hapticsManager.impact();
                 this.onResumeQueue();
               })
           }
 
-          Text(this.expanded ? "▾" : "▸")
-            .fontSize(12)
-            .fontColor(themeStore.p.tertiary)
-            .padding({ left: 4, right: 2 })
+          T3Icon({
+            name: this.expanded ? "chevron_down" : "chevron_right",
+            iconSize: 13,
+            color: themeStore.p.tertiary,
+          })
         }
         .width("100%")
+        .alignItems(VerticalAlign.Center)
         .padding({ left: 12, right: 10, top: 8, bottom: this.expanded ? 4 : 8 })
         .onClick(() => {
+          hapticsManager.tap();
           this.expanded = !this.expanded;
         })
 
@@ -166,9 +172,12 @@ export struct QueuedMessagesBar {
                         .layoutWeight(1)
 
                       if (item.attachmentCount > 0) {
-                        Text(`📎${item.attachmentCount}`)
-                          .fontSize(11)
-                          .fontColor(themeStore.p.muted)
+                        Row({ space: 2 }) {
+                          T3Icon({ name: "paperclip", iconSize: 12, color: themeStore.p.muted })
+                          Text(`${item.attachmentCount}`)
+                            .fontSize(11)
+                            .fontColor(themeStore.p.muted)
+                        }
                       }
 
                       if (this.editingRunId === item.runId) {
@@ -210,6 +219,7 @@ export struct QueuedMessagesBar {
                           .opacity(this.canPromoteOrStart(item) ? 1 : 0.45)
                           .onClick(() => {
                             if (this.canPromoteOrStart(item)) {
+                              hapticsManager.impact();
                               this.onSendNow(item.runId);
                             }
                           })
@@ -273,6 +283,7 @@ export struct QueuedMessagesBar {
                         .enabled(this.busyRunId.length === 0)
                         .opacity(this.busyRunId.length === 0 ? 1 : 0.45)
                         .onClick(() => {
+                          hapticsManager.warning();
                           this.onRemove(item.runId);
                         })
                     }
@@ -302,7 +313,8 @@ export struct QueuedMessagesBar {
       }
         .width("100%")
         .backgroundColor(themeStore.p.groupedCard)
-        .borderRadius(16)
+        .borderRadius(18)
+        .shadow({ radius: 14, color: "#22000000", offsetX: 0, offsetY: 4 })
         .border({ width: 1, color: this.queueHeld ? themeStore.p.warningForeground : themeStore.p.border })
       }
       .width("100%")
