@@ -57,7 +57,9 @@ export type T3IconName =
   | "file_text"
   | "bolt"
   | "clock"
+  | "star"
   | "star_filled"
+  | "eye_off"
   | "circle";
 
 const FILLED_ICONS: ReadonlySet<string> = new Set<string>([
@@ -114,7 +116,9 @@ function iconResource(name: T3IconName): Resource {
     case "file_text": return $r("app.media.ic_file_text");
     case "bolt": return $r("app.media.ic_bolt");
     case "clock": return $r("app.media.ic_clock");
+    case "star": return $r("app.media.ic_star");
     case "star_filled": return $r("app.media.ic_star_filled");
+    case "eye_off": return $r("app.media.ic_eye_off");
     case "circle": return $r("app.media.ic_circle");
   }
 }

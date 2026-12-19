@@ -98,6 +98,10 @@ export class PreferencesStore {
   @Trace readAloudMode: ReadAloudModePref = "off";
   @Trace speechCustomWords: string = "";
 
+  // ---- Model Picker ----
+  @Trace favoriteModels: string[] = [];
+  @Trace hiddenModels: string[] = [];
+
   // ---- Labs (Client) ----
   @Trace labsWarningAccepted: boolean = false;
   @Trace boringSidebarEnabled: boolean = true;
@@ -195,6 +199,9 @@ export class PreferencesStore {
     payload["speechRemoveFillerWords"] = this.speechRemoveFillerWords;
     payload["readAloudMode"] = this.readAloudMode;
     payload["speechCustomWords"] = this.speechCustomWords;
+
+    payload["favoriteModels"] = this.favoriteModels;
+    payload["hiddenModels"] = this.hiddenModels;
 
     payload["labsWarningAccepted"] = this.labsWarningAccepted;
     payload["boringSidebarEnabled"] = this.boringSidebarEnabled;
@@ -325,11 +332,86 @@ export class PreferencesStore {
       if (ra === "off" || ra === "manual" || ra === "auto") this.readAloudMode = ra;
       this.speechCustomWords = s("speechCustomWords", this.speechCustomWords);
 
+      if (Array.isArray(parsed["favoriteModels"])) {
+        const favs: string[] = [];
+        const rawFavs = parsed["favoriteModels"] as Object[];
+        for (let i = 0; i < rawFavs.length; i++) {
+          const item = rawFavs[i];
+          if (typeof item === "string" && item.length > 0 && !favs.includes(item)) {
+            favs.push(item);
+          }
+        }
+        this.favoriteModels = favs;
+      }
+      if (Array.isArray(parsed["hiddenModels"])) {
+        const hidden: string[] = [];
+        const rawHiddenModels = parsed["hiddenModels"] as Object[];
+        for (let i = 0; i < rawHiddenModels.length; i++) {
+          const item = rawHiddenModels[i];
+          if (typeof item === "string" && item.length > 0 && !hidden.includes(item)) {
+            hidden.push(item);
+          }
+        }
+        this.hiddenModels = hidden;
+      }
+
       this.labsWarningAccepted = b("labsWarningAccepted", this.labsWarningAccepted);
       this.boringSidebarEnabled = b("boringSidebarEnabled", this.boringSidebarEnabled);
     } catch {
       // Ignore corrupt saved preferences and keep defaults.
     }
+  }
+
+  // ---- Model Picker helpers ----
+
+  isModelFavorite(key: string): boolean {
+    return this.favoriteModels.includes(key);
+  }
+
+  toggleModelFavorite(key: string): void {
+    const next: string[] = [];
+    let existed = false;
+    for (let i = 0; i < this.favoriteModels.length; i++) {
+      if (this.favoriteModels[i] === key) {
+        existed = true;
+      } else {
+        next.push(this.favoriteModels[i]);
+      }
+    }
+    if (!existed && key.length > 0) {
+      next.push(key);
+    }
+    this.favoriteModels = next;
+    this.persist();
+  }
+
+  isModelHidden(key: string): boolean {
+    return this.hiddenModels.includes(key);
+  }
+
+  toggleModelHidden(key: string): void {
+    const next: string[] = [];
+    let existed = false;
+    for (let i = 0; i < this.hiddenModels.length; i++) {
+      if (this.hiddenModels[i] === key) {
+        existed = true;
+      } else {
+        next.push(this.hiddenModels[i]);
+      }
+    }
+    if (!existed && key.length > 0) {
+      next.push(key);
+    }
+    this.hiddenModels = next;
+    this.persist();
+  }
+
+  unhideAllModels(): void {
+    if (this.hiddenModels.length === 0) {
+      return;
+    }
+    this.hiddenModels = [];
+    this.persist();
   }
 
   // ---- Navigation Tab helpers ----
